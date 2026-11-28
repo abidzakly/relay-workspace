@@ -11,9 +11,11 @@ export const cockpit: Messages<typeof en> = {
     terminal: 'Terminal',
     files: 'Berkas',
   },
+  agentDefaultModel: 'Bawaan CLI',
   kind: {
     claude: 'Claude',
     cursor: 'Cursor',
+    antigravity: 'Antigravity',
     shell: 'Shell',
     web: 'Web',
     flutter: 'Jalankan',

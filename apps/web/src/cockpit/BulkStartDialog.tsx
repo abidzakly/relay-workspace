@@ -1,7 +1,14 @@
 import { Check, ChevronDown, GitFork, Loader2, Rocket, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { BULK_START_MAX, type StateCard, type Workspace } from '@relay/shared';
+import {
+  AGENT_LABELS,
+  BULK_START_MAX,
+  type AgentKind,
+  type StateCard,
+  type Workspace,
+} from '@relay/shared';
+import { useInstalledAgents } from '@/lib/agentPicker';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -37,7 +44,7 @@ import { ExistingBranchPrompt, type ExistingBranchChoice } from './ExistingBranc
  * card's branch is pushed, then starts from it, so it builds on that card's work.
  */
 
-type Agent = 'claude' | 'cursor';
+type Agent = AgentKind;
 
 type Answer = ExistingBranchChoice | 'skip';
 
@@ -103,10 +110,10 @@ function startOrder(rows: readonly Row[]): Row[] {
   return out;
 }
 
-const AGENTS: { value: Agent; label: string }[] = [
-  { value: 'claude', label: 'Claude' },
-  { value: 'cursor', label: 'Cursor' },
-];
+/** The installed coding agents as picker entries. */
+function useAgentChoices(keep: readonly Agent[]): { value: Agent; label: string }[] {
+  return useInstalledAgents(keep).map((value) => ({ value, label: AGENT_LABELS[value] }));
+}
 
 export function BulkStartDialog({
   cards,
@@ -125,7 +132,8 @@ export function BulkStartDialog({
 
 function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
   const workspaces = (useWorkspaces().data ?? []).filter((w) => w.kind === 'repo');
-  const preferred: Agent = useSettings().data?.agentPreference === 'cursor' ? 'cursor' : 'claude';
+  const preferred: Agent = useSettings().data?.agentPreference ?? 'claude';
+  const agentChoices = useAgentChoices([preferred]);
   const [rows, setRows] = useState<Row[]>([]);
   const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({});
   const [running, setRunning] = useState(false);
@@ -315,7 +323,7 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
           {!finished && !running && (
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span className="type-micro text-muted-foreground">All agents</span>
-              {AGENTS.map((a) => (
+              {agentChoices.map((a) => (
                 <Button
                   key={a.value}
                   size="sm"
@@ -381,6 +389,7 @@ function BulkRow({
   onChange: (patch: Partial<Row>) => void;
   onAnswer: (a: Answer) => void;
 }) {
+  const rowAgents = useAgentChoices([row.agent]);
   const bases = useBases(row.workspaceId);
   const ws = workspaces.find((w) => w.id === row.workspaceId);
   const figmaProblem = figmaLinkProblem(row.brief.figmaUrl);
@@ -469,7 +478,7 @@ function BulkRow({
               disabled={locked}
               onChange={(e) => onChange({ agent: e.target.value as Agent })}
             >
-              {AGENTS.map((a) => (
+              {rowAgents.map((a) => (
                 <option key={a.value} value={a.value}>
                   {a.label}
                 </option>

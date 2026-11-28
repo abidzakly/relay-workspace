@@ -12,7 +12,7 @@ import {
 import { useState, type KeyboardEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import {
-  AGENT_MODEL_CHOICES,
+  type AgentKind,
   agentModelLabel,
   MR_CHAT_MAX_HISTORY,
   MR_CHAT_MAX_MESSAGE,
@@ -22,7 +22,7 @@ import {
 } from '@relay/shared';
 import { describeError } from '@/lib/api';
 import { sessionHref, sessionStateLabel, useMrSessions } from '@/lib/mrSessions';
-import { useSettings } from '@/lib/settingsApi';
+import { AgentOptions, useAgentPicker } from '@/lib/agentPicker';
 import {
   useThreadAgent,
   useThreadChat,
@@ -86,20 +86,12 @@ export function ThreadAgentActions({
   const start = useThreadAgent();
   const explain = useThreadExplain();
   const chat = useThreadChat();
-  const settings = useSettings().data;
   const [open, setOpen] = useState(false);
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [draft, setDraft] = useState('');
-  const [agentPick, setAgentPick] = useState<'claude' | 'cursor' | null>(null);
+  const [agentPick, setAgentPick] = useState<AgentKind | null>(null);
   const [modelPick, setModelPick] = useState<string | null>(null);
-  const agent = agentPick ?? settings?.agentPreference ?? 'claude';
-  const models = AGENT_MODEL_CHOICES[agent];
-  const cfg = settings?.agentModels;
-  const defaultModel = agent === 'claude' ? cfg?.planModel : cfg?.cursorModel;
-  const model =
-    modelPick && models.some((m) => m.id === modelPick)
-      ? modelPick
-      : (defaultModel ?? models[0].id);
+  const { agent, model, models, agents, cfg } = useAgentPicker(agentPick, modelPick);
   const ids = { repoId: repo, iid, discussionId };
   // Ask AI (first answer, Try again, follow-ups) runs on the agent and model the pickers show, like Review and Fix.
   const picked = { agent, model };
@@ -311,12 +303,11 @@ export function ThreadAgentActions({
           value={agent}
           disabled={start.isPending}
           onChange={(e) => {
-            setAgentPick(e.target.value as 'claude' | 'cursor');
+            setAgentPick(e.target.value as AgentKind);
             setModelPick(null);
           }}
         >
-          <option value="claude">Claude</option>
-          <option value="cursor">Cursor</option>
+          <AgentOptions agents={agents} />
         </Select>
         <Select
           aria-label="Model for Ask AI, Review and Fix"

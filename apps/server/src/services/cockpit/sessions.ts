@@ -28,6 +28,8 @@ import { loadNodePty, type NodePtyModule, type NodePtyProcess } from '../ptyBack
 import { CLAUDE_BIN, CLAUDE_SESSION_MODEL } from './claudeCli';
 import { ClaudeConversation } from './claudeConversation';
 import { CursorConversation } from './cursorConversation';
+import { ANTIGRAVITY_BIN, ANTIGRAVITY_MODEL } from './antigravityCli';
+import { AntigravityConversation } from './antigravityConversation';
 import { CURSOR_BIN, CURSOR_MODEL } from './cursorCli';
 import { CockpitHostError } from './host';
 import type { PersistedSpec, SessionStore } from './sessionStore';
@@ -284,6 +286,32 @@ export function writeCursorTestRunDir(t: TestRunProfile): string {
   return dir;
 }
 
+/**
+ * An Antigravity device test reads its MCP servers from `<cwd>/.agents/mcp_config.json` (agy has no MCP flag), so like
+ * Cursor it gets its own empty dir in the OS temp dir as cwd. Returns that dir.
+ */
+export function writeAntigravityTestRunDir(t: TestRunProfile): string {
+  const dir = mkdtempSync(join(tmpdir(), `cockpit-bench-agy-${t.runId.slice(0, 8)}-`));
+  mkdirSync(join(dir, '.agents'), { mode: 0o700 });
+  writeFileSync(
+    join(dir, '.agents', 'mcp_config.json'),
+    JSON.stringify({ mcpServers: testRunMcpServers(t) }),
+    { mode: 0o600 },
+  );
+  return dir;
+}
+
+/**
+ * Per-run agy permissions of a device test: the bench and Marionette tools, reads, nothing that edits or runs a shell
+ * (the same tool set as `TEST_RUN_ALLOWED_TOOLS` for Claude).
+ */
+export const ANTIGRAVITY_TEST_SETTINGS = {
+  permissions: {
+    allow: ['mcp(bench/*)', 'mcp(marionette/*)'],
+    deny: ['write_file(*)', 'command(*)', 'execute_url(*)', 'download_url(*)'],
+  },
+};
+
 function testRunMcpServers(t: TestRunProfile): Record<string, unknown> {
   const serverRoot = serverPackageRoot();
   const script = join(serverRoot, 'src', 'agentTools', 'benchMcp.ts');
@@ -482,6 +510,13 @@ export function commandFor(
         args: ['--model', agentModel ?? CURSOR_MODEL],
         title: 'Cursor',
       };
+    case 'antigravity':
+      // The driver adds the stream formats, mode, per-run permissions and `--conversation`. Unset model = agy's own.
+      return {
+        file: ANTIGRAVITY_BIN,
+        args: agentModel && agentModel !== ANTIGRAVITY_MODEL ? ['--model', agentModel] : [],
+        title: 'Antigravity',
+      };
     case 'shell': {
       const fallback = defaultShell();
       return /\/(zsh|bash|fish|sh)$/.test(shell)
@@ -507,9 +542,11 @@ function devServerEnv(port: number): Record<string, string> {
   return { ...env, ...webEnv(port) };
 }
 
-type Conversation = ClaudeConversation | CursorConversation;
+type Conversation = ClaudeConversation | CursorConversation | AntigravityConversation;
 const isConversation = (p: NodePtyProcess | null): p is Conversation =>
-  p instanceof ClaudeConversation || p instanceof CursorConversation;
+  p instanceof ClaudeConversation ||
+  p instanceof CursorConversation ||
+  p instanceof AntigravityConversation;
 
 function stopProcess(proc: NodePtyProcess): void {
   if (isConversation(proc)) {
@@ -596,7 +633,7 @@ export class SessionManager {
       if (isConversation(s.proc)) continue;
       const quiet = s.info.lastOutputAt !== null && now - s.info.lastOutputAt >= IDLE_MS;
       if (quiet && s.info.state === 'running') {
-        const agent = s.info.kind === 'claude' || s.info.kind === 'cursor';
+        const agent = isConversationKind(s.info.kind);
         this.setState(s, { state: 'idle', waiting: agent && s.bytesSinceInput >= MIN_BURST });
       }
     }
@@ -612,18 +649,14 @@ export class SessionManager {
     if (!this.pty && !isConversationKind(i.kind))
       throw new CockpitHostError('pty_unavailable', 'node-pty is not installed on the host.', 409);
     this.checkCapacity();
-    if (i.testRun && i.kind !== 'claude' && i.kind !== 'cursor') {
-      throw new CockpitHostError(
-        'validation',
-        'A device test runs in a Claude or Cursor session.',
-        422,
-      );
+    if (i.testRun && !isConversationKind(i.kind)) {
+      throw new CockpitHostError('validation', 'A device test runs in an agent session.', 422);
     }
     const spawned = this.spawn(i);
     const id = randomUUID();
     // A device test runs on a throwaway token and directory: nothing of it is kept.
     const spec: PersistedSpec | undefined =
-      this.store && !i.testRun && (i.kind === 'claude' || i.kind === 'cursor')
+      this.store && !i.testRun && isConversationKind(i.kind)
         ? {
             cwd: i.cwd,
             wsId: i.wsId,
@@ -668,6 +701,7 @@ export class SessionManager {
     resume?: { id: string | undefined; mode: ConversationMode | undefined },
   ): Spawned {
     const cursorTest = i.testRun && i.kind === 'cursor' ? i.testRun : null;
+    const agyTest = i.testRun && i.kind === 'antigravity' ? i.testRun : null;
     const mcpConfig =
       i.testRun && i.kind === 'claude' ? writeTestRunMcpConfig(i.testRun) : undefined;
     // Figma is for coding sessions; a device test keeps its own strict tool set.
@@ -685,68 +719,92 @@ export class SessionManager {
       figmaConfig && i.figma ? { config: figmaConfig, write: i.figma.write } : undefined,
       i.web,
     );
+    if (agyTest) {
+      // A device test runs on agy's default model, like Cursor's on its own short list.
+      cmd.args = [];
+      cmd.title = 'Antigravity · device test';
+    }
     if (resume && i.kind === 'claude') {
       const at = cmd.args.indexOf('--permission-mode');
       if (at >= 0 && resume.mode) cmd.args[at + 1] = resume.mode;
       if (resume.id) cmd.args.push('--resume', resume.id);
     }
-    const cwd = cursorTest ? writeCursorTestRunDir(cursorTest) : i.cwd;
+    const cwd = cursorTest
+      ? writeCursorTestRunDir(cursorTest)
+      : agyTest
+        ? writeAntigravityTestRunDir(agyTest)
+        : i.cwd;
+    const testDir = cursorTest ?? agyTest;
     // flutter and fvm are `.bat` launchers on Windows, which ConPTY cannot start directly.
     const ptyCmd = ptySpec(cmd.file, cmd.args);
     let proc: NodePtyProcess;
     try {
       proc =
-        i.kind === 'cursor'
-          ? new CursorConversation({
+        i.kind === 'antigravity'
+          ? new AntigravityConversation({
               file: cmd.file,
               args: cmd.args,
               cwd,
               env: sessionEnv(),
               ...(i.model ? { model: i.model } : {}),
-              ...(cursorTest
-                ? { startMode: 'acceptEdits' as const }
+              ...(agyTest
+                ? { startMode: 'acceptEdits' as const, fixedSettings: ANTIGRAVITY_TEST_SETTINGS }
                 : {
                     startMode: resume?.mode ?? ('plan' as const),
-                    forceAfterPlan: true,
                     ...(resume?.id ? { resumeId: resume.id } : {}),
                   }),
             })
-          : i.kind === 'web' && i.web
-            ? new ChainedPty(
-                i.web.steps,
-                (step, cols, rows) => {
-                  const spec = ptySpec(step.file, step.args);
-                  return this.pty!.spawn(spec.file, spec.args, {
+          : i.kind === 'cursor'
+            ? new CursorConversation({
+                file: cmd.file,
+                args: cmd.args,
+                cwd,
+                env: sessionEnv(),
+                ...(i.model ? { model: i.model } : {}),
+                ...(cursorTest
+                  ? { startMode: 'acceptEdits' as const }
+                  : {
+                      startMode: resume?.mode ?? ('plan' as const),
+                      forceAfterPlan: true,
+                      ...(resume?.id ? { resumeId: resume.id } : {}),
+                    }),
+              })
+            : i.kind === 'web' && i.web
+              ? new ChainedPty(
+                  i.web.steps,
+                  (step, cols, rows) => {
+                    const spec = ptySpec(step.file, step.args);
+                    return this.pty!.spawn(spec.file, spec.args, {
+                      name: 'xterm-256color',
+                      cols,
+                      rows,
+                      cwd,
+                      env: devServerEnv(i.web!.port),
+                    });
+                  },
+                  { cols: i.cols, rows: i.rows },
+                )
+              : i.kind === 'claude'
+                ? new ClaudeConversation({
+                    file: cmd.file,
+                    args: cmd.args,
+                    cwd: i.cwd,
+                    env: sessionEnv(),
+                    ...(i.model ? { model: i.model } : {}),
+                    ...(i.execModel ? { execModel: i.execModel } : {}),
+                    ...(i.execEffort ? { execEffort: i.execEffort } : {}),
+                    ...(i.execSwitch ? { execSwitch: i.execSwitch } : {}),
+                    ...(resume?.mode ? { startMode: resume.mode } : {}),
+                  })
+                : this.pty!.spawn(ptyCmd.file, ptyCmd.args, {
                     name: 'xterm-256color',
-                    cols,
-                    rows,
+                    cols: i.cols,
+                    rows: i.rows,
                     cwd,
-                    env: devServerEnv(i.web!.port),
+                    env: sessionEnv(),
                   });
-                },
-                { cols: i.cols, rows: i.rows },
-              )
-            : i.kind === 'claude'
-              ? new ClaudeConversation({
-                  file: cmd.file,
-                  args: cmd.args,
-                  cwd: i.cwd,
-                  env: sessionEnv(),
-                  ...(i.model ? { model: i.model } : {}),
-                  ...(i.execModel ? { execModel: i.execModel } : {}),
-                  ...(i.execEffort ? { execEffort: i.execEffort } : {}),
-                  ...(i.execSwitch ? { execSwitch: i.execSwitch } : {}),
-                  ...(resume?.mode ? { startMode: resume.mode } : {}),
-                })
-              : this.pty!.spawn(ptyCmd.file, ptyCmd.args, {
-                  name: 'xterm-256color',
-                  cols: i.cols,
-                  rows: i.rows,
-                  cwd,
-                  env: sessionEnv(),
-                });
     } catch (e) {
-      if (cursorTest) rmSync(cwd, { recursive: true, force: true });
+      if (testDir) rmSync(cwd, { recursive: true, force: true });
       if (mcpConfig) rmSync(mcpConfig, { force: true });
       if (figmaConfig) rmSync(figmaConfig, { force: true });
       if (i.testRun?.web) rmSync(webRunDir(i.testRun.runId), { recursive: true, force: true });
@@ -761,7 +819,7 @@ export class SessionManager {
       title: cmd.title,
       cleanup: () => {
         // The run token in the Cursor test dir dies with the session.
-        if (cursorTest) rmSync(cwd, { recursive: true, force: true });
+        if (testDir) rmSync(cwd, { recursive: true, force: true });
         // So does the Claude one's MCP config.
         if (mcpConfig) rmSync(mcpConfig, { force: true });
         if (figmaConfig) rmSync(figmaConfig, { force: true });

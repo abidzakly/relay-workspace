@@ -10,6 +10,9 @@ import {
   type SessionMrLink,
   type SessionStartInput,
   isConversationKind,
+  AGENT_KINDS,
+  ENGINE_CAPS,
+  type AgentKind,
 } from '@relay/shared';
 import type { EventBus } from '../../sync/eventBus';
 import type { Logger } from '../../util/logger';
@@ -51,7 +54,7 @@ export interface SessionServiceDeps {
   notifier?: Notifier;
   ai?: AiService;
   /** Settings' coding agent for new sessions that nobody picked an agent for. Default Claude. */
-  preferredAgent?: () => 'claude' | 'cursor';
+  preferredAgent?: () => AgentKind;
   /** Settings' plan / execution models. Default: Opus 5.5 plans, Sonnet 5.5 (medium) executes. */
   agentModels?: () => AgentModels;
   /**
@@ -73,7 +76,7 @@ export interface SessionServiceDeps {
   pollMs?: number;
 }
 
-const AGENT_KINDS = new Set(['claude', 'cursor']);
+const AGENT_KIND_SET = new Set<string>(AGENT_KINDS);
 /** Bracketed paste: a multi-line prompt arrives as one paste, Enter then submits it. */
 export const asPrompt = (text: string): string =>
   `\x1b[200~${text.replace(/\r\n/g, '\n')}\x1b[201~`;
@@ -121,11 +124,17 @@ export class CockpitSessionService {
     card?: { id: string; title: string },
   ): Promise<CockpitSession> {
     const parsed = SessionStartSchema.parse(req);
-    if (parsed.kind === 'claude' || parsed.kind === 'cursor') {
+    if (isConversationKind(parsed.kind)) {
       // Plan on the big model, execute on the cheaper one. A model picked by the caller other than the plan model
-      // stays as picked.
+      // stays as picked. Antigravity has no default of its own here: unset = agy's default.
       const cfg = this.d.agentModels?.() ?? AgentModelsSchema.parse({});
-      parsed.model ??= parsed.kind === 'claude' ? cfg.planModel : cfg.cursorModel;
+      const fallback =
+        parsed.kind === 'claude'
+          ? cfg.planModel
+          : parsed.kind === 'cursor'
+            ? cfg.cursorModel
+            : cfg.antigravityModel;
+      if (fallback) parsed.model ??= fallback;
       if (
         parsed.kind === 'claude' &&
         parsed.model === cfg.planModel &&
@@ -137,7 +146,7 @@ export class CockpitSessionService {
       }
     }
     const figma =
-      parsed.kind === 'claude' && parsed.figma !== false
+      isConversationKind(parsed.kind) && ENGINE_CAPS[parsed.kind].mcp && parsed.figma !== false
         ? (this.d.figma?.profileFor({ write: parsed.figma?.write ?? false }) ?? undefined)
         : undefined;
     let s: CockpitSession;
@@ -208,7 +217,7 @@ export class CockpitSessionService {
       text = withAttachmentPaths(text, await this.saveAttachments(s, attachments));
     }
     let n: number | null = null;
-    if (AGENT_KINDS.has(s.kind)) {
+    if (AGENT_KIND_SET.has(s.kind)) {
       try {
         n = (await this.d.host.wsCheckpoint(this.d.workspaces.ref(s.workspaceId))).n;
       } catch (e) {
@@ -266,7 +275,7 @@ export class CockpitSessionService {
   /** A new agent session of the configured preference (Settings → AI). */
   async startPreferred(
     workspaceId: string,
-    pick: { kind?: 'claude' | 'cursor'; model?: string; figma?: { write: boolean } } = {},
+    pick: { kind?: AgentKind; model?: string; figma?: { write: boolean } } = {},
   ): Promise<CockpitSession> {
     const kind = pick.kind ?? this.preferredKind();
     const s = await this.start({
@@ -281,7 +290,7 @@ export class CockpitSessionService {
   }
 
   /** Settings → AI coding agent. */
-  preferredKind(): 'claude' | 'cursor' {
+  preferredKind(): AgentKind {
     return this.d.preferredAgent?.() ?? 'claude';
   }
 
@@ -293,7 +302,7 @@ export class CockpitSessionService {
   ): Promise<{ sessionId: string }> {
     const sessions = await this.d.host.sessions();
     let s = sessions.find(
-      (x) => x.workspaceId === workspaceId && AGENT_KINDS.has(x.kind) && x.state !== 'exited',
+      (x) => x.workspaceId === workspaceId && AGENT_KIND_SET.has(x.kind) && x.state !== 'exited',
     );
     if (!s) s = await this.startPreferred(workspaceId);
     // Only an in-app Test Bench path: a notification link must never point elsewhere.
@@ -334,7 +343,7 @@ export class CockpitSessionService {
     for (const s of items) {
       const was = this.waiting.get(s.id) ?? false;
       this.waiting.set(s.id, s.waiting);
-      if (s.waiting && !was && AGENT_KINDS.has(s.kind)) await this.turnDone(s);
+      if (s.waiting && !was && AGENT_KIND_SET.has(s.kind)) await this.turnDone(s);
       if (s.state === 'exited' && was) this.changed(s.id);
       if (s.kind === 'web') {
         const preview = s.preview ? `${s.preview.url} ${s.preview.frameBlocked}` : '';

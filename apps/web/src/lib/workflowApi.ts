@@ -7,6 +7,7 @@ import type {
   ExplainThreadResult,
   MrChatMessage,
   QueuedCardStart,
+  AgentKind,
 } from '@relay/shared';
 import { del, get, post } from './api';
 import { sessionKeys } from './sessionApi';
@@ -74,7 +75,7 @@ interface ThreadExplainInput {
   repoId: string;
   iid: number;
   discussionId: string;
-  agent?: 'claude' | 'cursor';
+  agent?: AgentKind;
   model?: string;
 }
 
@@ -114,7 +115,7 @@ export function useThreadAgent() {
       iid: number;
       discussionId: string;
       mode: ThreadAgentMode;
-      agent?: 'claude' | 'cursor';
+      agent?: AgentKind;
       model?: string;
       /** The thread's "Ask AI" chat so far, handed to the agent as context. */
       conversation?: MrChatMessage[];
@@ -137,7 +138,7 @@ export interface ReviseResult {
 
 /** The brief from the Make more changes / Propose changes dialog. */
 export interface ReviseBrief {
-  agent?: 'claude' | 'cursor';
+  agent?: AgentKind;
   model?: string;
   extraPrompt?: string;
   figmaUrl?: string;
@@ -172,7 +173,7 @@ export function useCardStart() {
       cardId: string;
       workspaceId: string;
       base: string;
-      agent: 'claude' | 'cursor' | null;
+      agent: AgentKind | null;
       replace?: boolean;
       /** The card's branch already exists: `replace` resets it to the base, `reuse` checks it out as it is. */
       existing?: 'replace' | 'reuse';
@@ -213,7 +214,7 @@ export function useEnqueueCardStart() {
       cardId: string;
       parentCardId: string;
       workspaceId: string;
-      agent: 'claude' | 'cursor';
+      agent: AgentKind;
       extraPrompt?: string;
       figmaUrl?: string;
       figmaWrite?: boolean;

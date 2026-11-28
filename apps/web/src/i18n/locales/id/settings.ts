@@ -115,6 +115,9 @@ export const settings: Messages<typeof en> = {
     automatic: 'Otomatis',
     builtInDefault: 'Bawaan',
     agentDefault: 'Bawaan CLI',
+    antigravityModel: 'Model Antigravity',
+    antigravityModelHint:
+      'Antigravity membuat rencana di mode plan tanpa edit atau command, lalu memakai satu model saat rencana Anda setujui.',
     notInPlan:
       'Paket {{agent}} Anda tidak mencakup model ini. Run akan memakai model bawaan sampai Anda memilih yang lain.',
     customPlaceholder: 'mis. {{example}}',

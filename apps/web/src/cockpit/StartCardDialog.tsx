@@ -1,6 +1,7 @@
 import { Loader2, Rocket, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import type { Workspace } from '@relay/shared';
+import { type Workspace, type AgentKind } from '@relay/shared';
+import { AgentOptions, useInstalledAgents } from '@/lib/agentPicker';
 import { PickRow, PickTag } from '@/components/PickRow';
 import { Button } from '@/components/ui/button';
 import {
@@ -60,8 +61,9 @@ export function StartCardDialog({
   const [workspaceId, setWorkspaceId] = useState(ws.id);
   const [base, setBase] = useState('');
   const preferred = useSettings().data?.agentPreference ?? 'claude';
-  const [picked, setAgent] = useState<'claude' | 'cursor' | '' | null>(null);
+  const [picked, setAgent] = useState<AgentKind | '' | null>(null);
   const agent = picked ?? preferred;
+  const agents = useInstalledAgents([preferred, agent || null]);
   const allCards = state.data?.cards;
   const cardId = givenCardId ?? pickedCardId;
   const card = allCards?.find((c) => c.id === cardId) ?? null;
@@ -270,8 +272,7 @@ export function StartCardDialog({
           <label className="grid gap-1 text-xs text-muted-foreground">
             Agent
             <Select value={agent} onChange={(e) => setAgent(e.target.value as typeof agent)}>
-              <option value="claude">Claude</option>
-              <option value="cursor">Cursor</option>
+              <AgentOptions agents={agents} />
               <option value="">No agent</option>
             </Select>
           </label>

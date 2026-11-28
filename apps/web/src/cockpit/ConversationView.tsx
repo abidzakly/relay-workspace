@@ -21,7 +21,14 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import { agentModelLabel, type ConversationCommand, type ConversationMode } from '@relay/shared';
+import {
+  AGENT_LABELS,
+  ENGINE_CAPS,
+  agentModelLabel,
+  isConversationKind,
+  type ConversationCommand,
+  type ConversationMode,
+} from '@relay/shared';
 import { Markdown } from '@/components/Markdown';
 import { MicButton } from '@/components/MicButton';
 import { useModelFallbackStore } from '@/components/ModelFallbackAlert';
@@ -718,10 +725,13 @@ export function ConversationView({ s, returnTo }: { s: SessionView; returnTo?: s
                   </option>
                 ))}
               </Select>
-              {s.kind === 'cursor' ? (
-                // Cursor keeps the model it started on (one headless run per turn, no live switch).
-                <span className="text-xs text-muted-foreground" title="Cursor model">
-                  {doc.model ?? 'Cursor'}
+              {isConversationKind(s.kind) && !ENGINE_CAPS[s.kind].liveModelSwitch ? (
+                // Cursor and Antigravity keep the model they started on (one headless run per turn, no live switch).
+                <span
+                  className="text-xs text-muted-foreground"
+                  title={`${AGENT_LABELS[s.kind]} model`}
+                >
+                  {doc.model ?? AGENT_LABELS[s.kind]}
                 </span>
               ) : (
                 <Select

@@ -112,6 +112,9 @@ export const settings = {
     automatic: 'Automatic',
     builtInDefault: 'Built-in default',
     agentDefault: "The CLI's default",
+    antigravityModel: 'Antigravity model',
+    antigravityModelHint:
+      'Antigravity plans in plan mode with no edits or commands, then keeps one model when you approve the plan.',
     notInPlan:
       'Your {{agent}} plan does not include this model. Runs will fall back to the default until you pick another.',
     customPlaceholder: 'e.g. {{example}}',

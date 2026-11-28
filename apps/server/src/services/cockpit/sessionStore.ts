@@ -8,7 +8,12 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import { CockpitSessionSchema, CONVERSATION_MODES, type CockpitSession } from '@relay/shared';
+import {
+  AgentKindSchema,
+  CockpitSessionSchema,
+  CONVERSATION_MODES,
+  type CockpitSession,
+} from '@relay/shared';
 import { z } from 'zod';
 import type { Logger } from '../../util/logger';
 
@@ -23,7 +28,7 @@ const ID_RE = /^[0-9a-f-]{36}$/;
 export const PersistedSpecSchema = z.object({
   cwd: z.string().min(1),
   wsId: z.string().min(1),
-  kind: z.enum(['claude', 'cursor']),
+  kind: AgentKindSchema,
   model: z.string().optional(),
   execModel: z.string().optional(),
   execEffort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),

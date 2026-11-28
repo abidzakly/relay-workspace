@@ -3,6 +3,7 @@ import { ArrowRight, Bot, ChevronDown } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import {
   AGENT_EFFORTS,
+  AGENT_LABELS,
   AI_ENGINES,
   ENGINE_CAPS,
   agentModelLabel,
@@ -16,6 +17,7 @@ import {
 import { useAiCheckStore } from '@/components/AiCheck';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
+import { useInstalledAgents } from '@/lib/agentPicker';
 import { useSaveGlobal } from '@/lib/settingsApi';
 import { cn } from '@/lib/utils';
 import { AiEngineChain } from './AiEngineChain';
@@ -54,6 +56,7 @@ export function AiCard({ settings }: { settings: GlobalConfigPublic }) {
   const { t } = useTranslation();
   const save = useSaveGlobal();
   const open = useAiCheckStore((s) => s.setOpen);
+  const agents = useInstalledAgents([settings.agentPreference]);
   const patchModels = (p: Partial<GlobalConfigPublic['agentModels']>) =>
     save.mutate({ patch: (s) => ({ ...s, agentModels: { ...s.agentModels, ...p } }) });
   const setChoice = (key: AiModelKey, next: AiModelChoice) =>
@@ -94,10 +97,7 @@ export function AiCard({ settings }: { settings: GlobalConfigPublic }) {
           label="Coding agent"
           value={settings.agentPreference}
           disabled={save.isPending}
-          options={[
-            { value: 'claude', label: 'Claude' },
-            { value: 'cursor', label: 'Cursor' },
-          ]}
+          options={agents.map((value) => ({ value, label: AGENT_LABELS[value] }))}
           onChange={(agentPreference) => save.mutate({ patch: (s) => ({ ...s, agentPreference }) })}
         />
         <div className="grid gap-3 rounded-surface border border-hairline p-4">
@@ -161,6 +161,31 @@ export function AiCard({ settings }: { settings: GlobalConfigPublic }) {
             onChange={(cursorModel) => cursorModel && patchModels({ cursorModel })}
           />
         </div>
+        {agents.includes('antigravity') && (
+          <div className="grid gap-2 rounded-surface border border-hairline p-4">
+            <p className="text-xs text-muted-foreground">
+              {t('settings.aiEngines.antigravityModelHint')}
+            </p>
+            <ModelPicker
+              agent="antigravity"
+              label={t('settings.aiEngines.antigravityModel')}
+              defaultLabel={t('settings.aiEngines.agentDefault')}
+              value={settings.agentModels.antigravityModel}
+              disabled={save.isPending}
+              onChange={(antigravityModel) =>
+                save.mutate({
+                  patch: (s) => {
+                    const { antigravityModel: _old, ...rest } = s.agentModels;
+                    return {
+                      ...s,
+                      agentModels: antigravityModel ? { ...rest, antigravityModel } : rest,
+                    };
+                  },
+                })
+              }
+            />
+          </div>
+        )}
       </Block>
 
       <Block

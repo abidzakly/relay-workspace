@@ -3,8 +3,9 @@ import { dirname, resolve } from 'node:path';
 import { git, guardFile } from './workspaceFs';
 
 /**
- * The user's standing rules for agents, carried into every workspace: `CLAUDE.local.md` for Claude Code and a Cursor
- * rule for cursor-agent. Both are listed in `.git/info/exclude`, so they are never committed and `.gitignore` stays
+ * The user's standing rules for agents, carried into every workspace: `CLAUDE.local.md` for Claude Code, a Cursor
+ * rule for cursor-agent and `GEMINI.md` for Antigravity (agy also reads `AGENTS.md`, which repos often track, so its
+ * own file is used). All are listed in `.git/info/exclude`, so they are never committed and `.gitignore` stays
  * untouched. Safe to repeat: nothing is written when a file is already up to date.
  */
 
@@ -18,6 +19,7 @@ Until the user says otherwise:
 `;
 
 const CLAUDE_FILE = 'CLAUDE.local.md';
+const GEMINI_FILE = 'GEMINI.md';
 // The marker names keep the name from before the rename to Relay, so blocks already written into workspaces are found.
 const CURSOR_FILE = '.cursor/rules/core-dashboard-no-tests.mdc';
 const BEGIN = '<!-- core-dashboard:agent-rules -->';
@@ -67,13 +69,17 @@ export async function ensureAgentRules(cwd: string): Promise<void> {
   );
   await mkdir(dirname(excludePath), { recursive: true });
   const exclude = await readFile(excludePath, 'utf8').catch(() => '');
-  await writeIfChanged(excludePath, withExcludes(exclude, [`/${CLAUDE_FILE}`, `/${CURSOR_FILE}`]));
+  await writeIfChanged(
+    excludePath,
+    withExcludes(exclude, [`/${CLAUDE_FILE}`, `/${CURSOR_FILE}`, `/${GEMINI_FILE}`]),
+  );
 
   const tracked = (rel: string) =>
     git(cwd, ['ls-files', '--', rel]).then((out) => out.trim().length > 0);
 
-  if (!(await tracked(CLAUDE_FILE))) {
-    const abs = await guardFile(cwd, CLAUDE_FILE, false);
+  for (const file of [CLAUDE_FILE, GEMINI_FILE]) {
+    if (await tracked(file)) continue;
+    const abs = await guardFile(cwd, file, false);
     await writeIfChanged(abs, withRulesBlock(await readFile(abs, 'utf8').catch(() => null)));
   }
   if (!(await tracked(CURSOR_FILE))) {

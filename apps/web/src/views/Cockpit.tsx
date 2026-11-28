@@ -3,7 +3,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
-import { isConversationKind, type SessionKind, type Workspace } from '@relay/shared';
+import { AGENT_LABELS, isConversationKind, type SessionKind, type Workspace } from '@relay/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -11,6 +11,7 @@ import { describeError } from '@/lib/api';
 import { useRemoveWorkspace, useWorkspaces } from '@/lib/cockpitApi';
 import { useSessions, useStartSession, type SessionView } from '@/lib/sessionApi';
 import { isBenchPath, readBenchReturns, rememberBenchReturn } from '@/lib/benchReturn';
+import { useInstalledAgents } from '@/lib/agentPicker';
 import { cn } from '@/lib/utils';
 import { AgentView } from '@/cockpit/AgentView';
 import { ConversationView } from '@/cockpit/ConversationView';
@@ -61,9 +62,15 @@ function NewSession({
   const start = useStartSession();
   const [ws, setWs] = useState(initialWs ?? workspaces[0]?.id ?? '');
   useEffect(() => setWs(initialWs ?? workspaces[0]?.id ?? ''), [initialWs, workspaces]);
+  // The installed coding agents (Settings > AI shows how to add the others), then a plain shell.
+  const agents = useInstalledAgents();
   const kinds: { kind: SessionKind; label: string; hint: string; icon: typeof Bot }[] = [
-    { kind: 'claude', label: 'Claude', hint: 'plan first', icon: Bot },
-    { kind: 'cursor', label: 'Cursor', hint: 'plan first, chat', icon: Bot },
+    ...agents.map((kind) => ({
+      kind,
+      label: AGENT_LABELS[kind],
+      hint: kind === 'claude' ? 'plan first' : 'plan first, chat',
+      icon: Bot,
+    })),
     { kind: 'shell', label: 'Shell', hint: 'zsh -l', icon: SquareTerminal },
   ];
   return (
@@ -88,7 +95,7 @@ function NewSession({
             </button>
           ))}
         </div>
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-3 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))]">
           {kinds.map((k) => (
             <Button
               key={k.kind}
@@ -168,7 +175,7 @@ export function Cockpit() {
     () =>
       inWs.filter((s) =>
         tab === 'agent'
-          ? s.kind === 'claude' || s.kind === 'cursor'
+          ? isConversationKind(s.kind)
           : tab === 'terminal'
             ? // A web dev server is a terminal too: its log, with input.
               s.kind === 'shell' || s.kind === 'web'

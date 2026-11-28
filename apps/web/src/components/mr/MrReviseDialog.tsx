@@ -1,7 +1,8 @@
 import { Loader2, Wand2 } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
-import { AGENT_MODEL_CHOICES, agentModelLabel } from '@relay/shared';
+import { agentModelLabel, type AgentKind } from '@relay/shared';
+import { AgentOptions, useAgentPicker } from '@/lib/agentPicker';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -22,7 +23,6 @@ import {
 import { DirtyTreePanel } from '@/cockpit/DirtyTreePanel';
 import { ApiError, describeError } from '@/lib/api';
 import { useWorkspaces } from '@/lib/cockpitApi';
-import { useSettings } from '@/lib/settingsApi';
 import { useBranchRevise, useMrRevise, type ReviseResult } from '@/lib/workflowApi';
 
 /**
@@ -49,23 +49,15 @@ export function MrReviseDialog({
   const mrRevise = useMrRevise();
   const branchRevise = useBranchRevise();
   const revise = iid === null ? branchRevise : mrRevise;
-  const settings = useSettings().data;
   const workspaces = useWorkspaces();
   const ws = workspaces.data?.find((w) => w.repoId === repo && w.kind === 'repo') ?? null;
   const [brief, setBrief] = useState<Brief>(EMPTY_BRIEF);
-  const [agentPick, setAgentPick] = useState<'claude' | 'cursor' | null>(null);
+  const [agentPick, setAgentPick] = useState<AgentKind | null>(null);
   const [modelPick, setModelPick] = useState<string | null>(null);
   const [encoding, setEncoding] = useState(false);
   const [encodeError, setEncodeError] = useState<string | null>(null);
 
-  const agent = agentPick ?? settings?.agentPreference ?? 'claude';
-  const models = AGENT_MODEL_CHOICES[agent];
-  const cfg = settings?.agentModels;
-  const defaultModel = agent === 'claude' ? cfg?.planModel : cfg?.cursorModel;
-  const model =
-    modelPick && models.some((m) => m.id === modelPick)
-      ? modelPick
-      : (defaultModel ?? models[0].id);
+  const { agent, model, models, agents, cfg } = useAgentPicker(agentPick, modelPick);
 
   const busy = revise.isPending || encoding;
   const figmaProblem = figmaLinkProblem(brief.figmaUrl);
@@ -129,12 +121,11 @@ export function MrReviseDialog({
                   value={agent}
                   disabled={busy}
                   onChange={(e) => {
-                    setAgentPick(e.target.value as 'claude' | 'cursor');
+                    setAgentPick(e.target.value as AgentKind);
                     setModelPick(null);
                   }}
                 >
-                  <option value="claude">Claude</option>
-                  <option value="cursor">Cursor</option>
+                  <AgentOptions agents={agents} />
                 </Select>
               </label>
               <label className="grid gap-1 text-xs text-muted-foreground">

@@ -1,3 +1,4 @@
+import { isConversationKind } from '@relay/shared';
 import { Layers, Loader2, Smartphone, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { lazy, Suspense, useRef } from 'react';
@@ -26,7 +27,7 @@ export function AgentView({ s, returnTo }: { s: SessionView; returnTo?: string |
   const term = useRef<TerminalHandle>(null);
   const kill = useKillSession();
   const touch = useCoarsePointer();
-  const agent = s.kind === 'claude' || s.kind === 'cursor';
+  const agent = isConversationKind(s.kind);
   const turn = s.turn;
   const exited = s.state === 'exited';
   const mood = terminalMood(s);

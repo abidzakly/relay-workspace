@@ -2,7 +2,7 @@ import { Check, Hand, Hammer, type LucideIcon, Moon, Sparkles, X } from 'lucide-
 import { motion } from 'motion/react';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { CockpitSession } from '@relay/shared';
+import { type CockpitSession, isConversationKind } from '@relay/shared';
 import { LAND } from '@/lib/motion/patterns';
 import { emit } from '@/lib/reward/engine';
 import { cn } from '@/lib/utils';
@@ -75,7 +75,7 @@ export function useFinishedSessionReward(
     for (const s of sessions) {
       const before = last.current.get(s.id);
       last.current.set(s.id, s.state);
-      const agent = s.kind === 'claude' || s.kind === 'cursor';
+      const agent = isConversationKind(s.kind);
       if (!agent || before === undefined || before === 'exited') continue;
       if (s.state !== 'exited' || s.exitCode !== 0) continue;
       emit({

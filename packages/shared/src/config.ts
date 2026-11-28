@@ -1,6 +1,12 @@
 /* eslint-disable no-control-regex -- control characters are matched on purpose: these values end up in argv */
 import { z } from 'zod';
-import { AgentModelsSchema, AiChainSchema, AiModelsSchema, AiTemplateSchema } from './ai';
+import {
+  AgentKindSchema,
+  AgentModelsSchema,
+  AiChainSchema,
+  AiModelsSchema,
+  AiTemplateSchema,
+} from './ai';
 import { promptOverrideProblem } from './aiPrompts';
 import { FeaturesSchema } from './features';
 import {
@@ -261,7 +267,7 @@ const globalCommon = {
     })
     .default({}),
   /** Interactive coding agent for new sessions started by "Fix with agent" / "Review" (Deck, Test Bench, MR threads). */
-  agentPreference: z.enum(['claude', 'cursor']).default('claude'),
+  agentPreference: AgentKindSchema.default('claude'),
   /**
    * Claude sessions plan on `planModel`; when a plan is approved the session switches to `execModel` (and
    * `execEffort`). Cursor runs in a TUI without an approval channel, so it keeps one model (`cursorModel`).
