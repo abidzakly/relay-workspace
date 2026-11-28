@@ -62,6 +62,8 @@ export interface AgentAccounts {
 export interface AgentModelCatalog {
   claude: ModelFamily[];
   cursor: ModelFamily[];
+  /** From `agy models`; empty when the Antigravity CLI is missing or did not answer (its default model is used). */
+  antigravity: ModelFamily[];
   /** `live`: the Cursor list came from the CLI for this account. `builtin`: the snapshot. */
   source: 'live' | 'builtin';
   accounts: AgentAccounts;
@@ -84,6 +86,31 @@ export function parseCursorModelList(text: string): CursorModelEntry[] {
     if (!m || !ID_RE.test(m[1]!) || seen.has(m[1]!)) continue;
     seen.add(m[1]!);
     out.push({ id: m[1]!, label: m[2]!.replace(/\s+/g, ' ').trim() });
+  }
+  return out;
+}
+
+/**
+ * One model id per line, optionally followed by a label (`id`, `id - Label`, `id  Label`): the Antigravity CLI's
+ * `agy models`. Headers, bullets and blank lines are skipped.
+ */
+export function parseModelIdList(text: string): CursorModelEntry[] {
+  const out: CursorModelEntry[] = [];
+  const seen = new Set<string>();
+  for (const raw of text.split('\n')) {
+    const line = raw
+      .replace(/[\u200b-\u200f\ufeff]/g, '')
+      .replace(/^[\s*•-]+/, '')
+      .trim();
+    const m = /^(\S+)(?:\s+(?:[-–:]\s+)?(.+))?$/.exec(line);
+    if (!m || line.endsWith(':') || !ID_RE.test(m[1]!) || !/[0-9-]/.test(m[1]!)) continue;
+    if (seen.has(m[1]!)) continue;
+    seen.add(m[1]!);
+    const label = m[2]
+      ?.replace(/[()[\]]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    out.push({ id: m[1]!, label: label || m[1]! });
   }
   return out;
 }

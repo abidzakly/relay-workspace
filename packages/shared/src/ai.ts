@@ -27,21 +27,119 @@ export const AI_TEMPLATES = [
 export const AiTemplateSchema = z.enum(AI_TEMPLATES);
 export type AiTemplate = z.infer<typeof AiTemplateSchema>;
 
-export const AI_ENGINES = ['claude_cli', 'anthropic_api', 'cursor_cli'] as const;
+/** Coding agents Relay can drive through their CLI, for one-shot AI answers and for interactive sessions. */
+export const AGENT_KINDS = ['claude', 'cursor', 'antigravity'] as const;
+export const AgentKindSchema = z.enum(AGENT_KINDS);
+export type AgentKind = z.infer<typeof AgentKindSchema>;
+
+export const AI_ENGINES = ['claude_cli', 'anthropic_api', 'cursor_cli', 'antigravity_cli'] as const;
 export type AiEngine = (typeof AI_ENGINES)[number];
+export const AiEngineSchema = z.enum(AI_ENGINES);
+
+/**
+ * The order engines are tried in when a feature has no engine of its own, and the order Settings shows them in.
+ * The Anthropic API is always last: it costs money per call, the CLIs run on the user's own plans.
+ */
+export const ENGINE_ORDER: readonly AiEngine[] = [
+  'claude_cli',
+  'cursor_cli',
+  'antigravity_cli',
+  'anthropic_api',
+];
+
+/**
+ * The user's fallback chain (Settings > AI): the order engines are tried in, and the ones switched off. Engines not
+ * in `order` (new ones, or an empty setting) follow in `ENGINE_ORDER`. An unavailable engine is skipped either way.
+ */
+export const AiChainSchema = z.object({
+  order: z.array(AiEngineSchema).default([]),
+  off: z.array(AiEngineSchema).default([]),
+});
+export type AiChain = z.infer<typeof AiChainSchema>;
+
+/** Every engine once, in the user's order, then the rest in `ENGINE_ORDER`. */
+export function resolveEngineOrder(chain: Pick<AiChain, 'order'> | undefined): AiEngine[] {
+  const out: AiEngine[] = [];
+  for (const e of [...(chain?.order ?? []), ...ENGINE_ORDER]) {
+    if ((AI_ENGINES as readonly string[]).includes(e) && !out.includes(e)) out.push(e);
+  }
+  return out;
+}
+
+/** One engine's place in the chain, as `GET /api/ai/engines` reports it (in the resolved order). */
+export interface AiEngineInfo {
+  engine: AiEngine;
+  /** Installed and logged in (a CLI), or a key is set (an API). */
+  available: boolean;
+  /** Why it is not available, e.g. "agy --version failed". */
+  reason: string | null;
+  /** Switched on in Settings. */
+  on: boolean;
+}
+
+/** The CLI engine of an agent: `claude` gives `claude_cli`. */
+export const engineOf = (kind: AgentKind): AiEngine => `${kind}_cli`;
+
+/** The agent behind a CLI engine; `null` for the Anthropic API. */
+export function kindOf(engine: AiEngine): AgentKind | null {
+  const kind = engine.endsWith('_cli') ? engine.slice(0, -'_cli'.length) : '';
+  return (AGENT_KINDS as readonly string[]).includes(kind) ? (kind as AgentKind) : null;
+}
+
+/** What each agent supports, so code asks `ENGINE_CAPS[kind].mcp` instead of `kind === 'claude'`. */
+export interface EngineCaps {
+  /** Takes a thinking effort (`--effort` or an equivalent). */
+  effort: boolean;
+  /** Sessions get Relay's MCP tools (Postrack, Figma). */
+  mcp: boolean;
+  /** A running session can switch model between turns. */
+  liveModelSwitch: boolean;
+  /** Sessions plan first and wait for Approve before they edit. */
+  planApproval: boolean;
+  /** An answer it gave as a fallback (not chosen in Settings) is cached like one from the first engine. */
+  cacheAsFallback: boolean;
+  /** Image attachments go to the agent as images, not only as file paths. */
+  images: boolean;
+}
+export const ENGINE_CAPS: Readonly<Record<AgentKind, EngineCaps>> = {
+  claude: {
+    effort: true,
+    mcp: true,
+    liveModelSwitch: true,
+    planApproval: true,
+    cacheAsFallback: true,
+    images: false,
+  },
+  cursor: {
+    effort: false,
+    mcp: false,
+    liveModelSwitch: false,
+    planApproval: true,
+    cacheAsFallback: false,
+    images: false,
+  },
+  antigravity: {
+    effort: true,
+    mcp: false,
+    liveModelSwitch: false,
+    planApproval: true,
+    cacheAsFallback: false,
+    images: false,
+  },
+};
 
 /** Settings keys for the per-feature agent/model choice: `default` plus one per template. */
 export const AI_MODEL_KEYS = ['default', ...AI_TEMPLATES] as const;
 export type AiModelKey = (typeof AI_MODEL_KEYS)[number];
 export const AiModelChoiceSchema = z.object({
-  /** Preferred agent (tried first); unset = automatic (Claude, then Cursor). */
-  engine: z.enum(AI_ENGINES).optional(),
+  /** Preferred agent (tried first); unset = automatic, in `ENGINE_ORDER`. */
+  engine: AiEngineSchema.optional(),
   /** Model id for that agent; unset = built-in default. */
   model: z
     .string()
     .regex(/^[a-z0-9.-]{1,64}$/i)
     .optional(),
-  /** Claude engines only: thinking effort; unset = by tier (low for quick answers, medium otherwise). */
+  /** Engines with `ENGINE_CAPS[kind].effort` (and the API): thinking effort; unset = by tier (low for quick answers, medium otherwise). */
   effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
 });
 export type AiModelChoice = z.infer<typeof AiModelChoiceSchema>;
@@ -65,6 +163,8 @@ export const AgentModelsSchema = z.object({
   /** On Approve: `ask` offers the execution model next to "keep the plan model"; `auto` switches silently. */
   execSwitch: z.enum(['ask', 'auto']).default('ask'),
   cursorModel: AgentModelIdSchema.default('composer-2.5-fast'),
+  /** Antigravity session model; unset = the CLI's own default (its model list changes, so none is pinned here). */
+  antigravityModel: AgentModelIdSchema.optional(),
 });
 export type AgentModels = z.infer<typeof AgentModelsSchema>;
 
@@ -79,21 +179,30 @@ export const AGENT_MODEL_CHOICES = {
     { id: 'composer-2.5-fast', label: 'Composer 2.5 Fast' },
     { id: 'auto', label: 'Auto' },
   ],
-} as const;
+  /** Filled from `agy models` at run time; an empty list means "the CLI's default". */
+  antigravity: [],
+} as const satisfies Record<AgentKind, readonly { id: string; label: string }[]>;
 
 /** Which agent and model produced an AI answer, shown next to the answer. */
 export const AiGeneratedBySchema = z.object({
-  engine: z.enum(AI_ENGINES),
+  engine: AiEngineSchema,
   model: z.string(),
   /** Set when the chosen model was refused (not in the plan, unknown id) and the default answered instead. */
   fallbackFrom: z.string().optional(),
 });
 export type AiGeneratedBy = z.infer<typeof AiGeneratedBySchema>;
 
-const ENGINE_LABELS: Record<AiEngine, string> = {
+export const ENGINE_LABELS: Readonly<Record<AiEngine, string>> = {
   claude_cli: 'Claude Code',
   anthropic_api: 'Anthropic API',
   cursor_cli: 'Cursor',
+  antigravity_cli: 'Antigravity',
+};
+/** Agent names for pickers: "Claude", "Cursor", "Antigravity". */
+export const AGENT_LABELS: Readonly<Record<AgentKind, string>> = {
+  claude: 'Claude',
+  cursor: 'Cursor',
+  antigravity: 'Antigravity',
 };
 const MODEL_LABELS: Readonly<Record<string, string>> = {
   'claude-opus-5-5': 'Opus 5.5',
@@ -286,7 +395,7 @@ export function aiOutputProblem(template: AiTemplate, out: unknown): string | nu
 
 export const AiEngineStatusSchema = z.object({
   /** Which engine answers now (`none` = AI features are off). */
-  engine: z.enum(['claude_cli', 'anthropic_api', 'cursor_cli', 'none']),
+  engine: z.enum([...AI_ENGINES, 'none']),
   reason: z.string().nullable(),
 });
 export type AiEngineStatus = z.infer<typeof AiEngineStatusSchema>;

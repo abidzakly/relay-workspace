@@ -1,70 +1,164 @@
-import { ChevronRight } from 'lucide-react';
-import { Fragment } from 'react';
-import type { AiEngine } from '@relay/shared';
-import { useAgentModels, useAiStatus } from '@/lib/cockpitApi';
+import { useQueryClient } from '@tanstack/react-query';
+import { ArrowDown, ArrowUp, Plug } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { ENGINE_LABELS, resolveEngineOrder, type AiEngine, type AiEngineInfo } from '@relay/shared';
+import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
+import { cockpitKeys, useAgentModels, useAiEngines, useAiStatus } from '@/lib/cockpitApi';
+import { useSaveGlobal } from '@/lib/settingsApi';
 import { cn } from '@/lib/utils';
 
-/** The engines in the order AI actions try them (see AiService.run). */
-const CHAIN: { engine: AiEngine; name: string; role: string }[] = [
-  { engine: 'claude_cli', name: 'Claude CLI', role: 'First choice' },
-  { engine: 'anthropic_api', name: 'Anthropic API', role: 'Fallback' },
-  { engine: 'cursor_cli', name: 'Cursor CLI', role: 'Last resort' },
-];
+/** A CLI engine reads "Claude CLI"; the API keeps its own name. */
+const tileName = (e: AiEngine) =>
+  e === 'anthropic_api' ? ENGINE_LABELS[e] : `${ENGINE_LABELS[e].replace(/ Code$/, '')} CLI`;
 
 /**
- * The fallback chain as three tiles, the one answering now marked. A failing engine (for example a spent Claude usage
- * limit) hands the request to the next tile.
+ * Settings > AI > Engines. "Your engines": only the engines this install can use (a CLI installed and logged in, an
+ * API key set), in the order AI actions try them; each can be switched off and moved. "Relay can also use": the
+ * supported engines that are not set up yet, with how to connect each one. A failing engine (for example a spent
+ * usage limit) hands the request to the next one that is on.
  */
 export function AiEngineChain() {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const engines = useAiEngines();
   const status = useAiStatus();
+  const save = useSaveGlobal();
   const now = status.data?.engine;
+  const list = engines.data ?? [];
+  const yours = list.filter((e) => e.available);
+  const missing = list.filter((e) => !e.available);
+
+  const saveChain = (order: AiEngine[], off: AiEngine[]) =>
+    save.mutate(
+      { patch: (s) => ({ ...s, aiChain: { order, off } }) },
+      { onSuccess: () => void qc.invalidateQueries({ queryKey: cockpitKeys.ai }) },
+    );
+  const offOf = (l: readonly AiEngineInfo[]) => l.filter((e) => !e.on).map((e) => e.engine);
+  const move = (engine: AiEngine, by: -1 | 1) => {
+    // Moves among the engines shown; the hidden ones keep their place after them.
+    const shown = yours.map((e) => e.engine);
+    const i = shown.indexOf(engine);
+    const j = i + by;
+    if (i < 0 || j < 0 || j >= shown.length) return;
+    [shown[i], shown[j]] = [shown[j]!, shown[i]!];
+    saveChain(
+      resolveEngineOrder({ order: [...shown, ...missing.map((e) => e.engine)] }),
+      offOf(list),
+    );
+  };
+  const toggle = (engine: AiEngine, on: boolean) =>
+    saveChain(
+      list.map((e) => e.engine),
+      list.filter((e) => (e.engine === engine ? !on : !e.on)).map((e) => e.engine),
+    );
+  const onCount = yours.filter((e) => e.on).length;
+
   return (
-    <div className="grid gap-3">
-      <ol className="grid gap-2 sm:grid-cols-[1fr_auto_1fr_auto_1fr] sm:items-stretch">
-        {CHAIN.map((c, i) => {
-          const active = now === c.engine;
-          return (
-            <Fragment key={c.engine}>
-              {i > 0 && (
-                <li aria-hidden className="hidden place-items-center text-muted-foreground sm:grid">
-                  <ChevronRight className="size-4" />
+    <div className="grid gap-4">
+      <div className="grid gap-2">
+        <h4 className="text-sm font-medium">{t('settings.aiEngines.yours')}</h4>
+        {engines.isPending ? (
+          <p className="text-xs text-muted-foreground">{t('settings.aiEngines.checking')}</p>
+        ) : yours.length === 0 ? (
+          <p className="text-xs text-muted-foreground">{t('settings.aiEngines.noneYet')}</p>
+        ) : (
+          <ol className="grid gap-2">
+            {yours.map((e, i) => {
+              const active = now === e.engine;
+              return (
+                <li
+                  key={e.engine}
+                  aria-current={active ? 'true' : undefined}
+                  className={cn(
+                    'flex flex-wrap items-center gap-3 rounded-surface border px-4 py-2.5 transition-colors',
+                    active
+                      ? 'border-[color-mix(in_oklch,var(--brand)_45%,transparent)] bg-[color-mix(in_oklch,var(--brand)_8%,var(--card))]'
+                      : 'border-hairline',
+                    !e.on && 'opacity-60',
+                  )}
+                >
+                  <span className="w-5 font-mono text-micro text-muted-foreground tabular-nums">
+                    {i + 1}
+                  </span>
+                  <span className="flex min-w-0 flex-1 items-center gap-2 text-sm font-medium">
+                    <span
+                      aria-hidden
+                      className={cn(
+                        'size-2 shrink-0 rounded-full',
+                        active ? 'bg-success' : 'border border-muted-foreground/50',
+                      )}
+                    />
+                    {tileName(e.engine)}
+                    <span className="font-mono text-micro font-normal tracking-[0.06em] text-muted-foreground uppercase">
+                      {active
+                        ? t('settings.aiEngines.answeringNow')
+                        : e.on
+                          ? null
+                          : t('settings.aiEngines.switchedOff')}
+                    </span>
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={t('settings.aiEngines.moveUp', { name: tileName(e.engine) })}
+                      disabled={i === 0 || save.isPending}
+                      onClick={() => move(e.engine, -1)}
+                    >
+                      <ArrowUp className="size-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={t('settings.aiEngines.moveDown', { name: tileName(e.engine) })}
+                      disabled={i === yours.length - 1 || save.isPending}
+                      onClick={() => move(e.engine, 1)}
+                    >
+                      <ArrowDown className="size-4" />
+                    </Button>
+                    <Switch
+                      aria-label={t('settings.aiEngines.toggle', { name: tileName(e.engine) })}
+                      checked={e.on}
+                      // The last engine that is on stays on: switching it off would turn AI off unnoticed.
+                      disabled={save.isPending || (e.on && onCount === 1)}
+                      onCheckedChange={(on) => toggle(e.engine, on)}
+                    />
+                  </span>
                 </li>
-              )}
+              );
+            })}
+          </ol>
+        )}
+        <p className="text-xs text-muted-foreground">
+          {status.data?.engine === 'none'
+            ? t('settings.aiEngines.noneAvailable')
+            : t('settings.aiEngines.topToBottom')}{' '}
+          <PlanLine />
+        </p>
+      </div>
+      {missing.length > 0 && (
+        <div className="grid gap-2">
+          <h4 className="text-sm font-medium">{t('settings.aiEngines.alsoUse')}</h4>
+          <p className="text-xs text-muted-foreground">{t('settings.aiEngines.alsoUseHint')}</p>
+          <ul className="grid gap-2 sm:grid-cols-2">
+            {missing.map((e) => (
               <li
-                aria-current={active ? 'true' : undefined}
-                className={cn(
-                  'grid gap-1 rounded-surface border px-4 py-3 transition-colors',
-                  active
-                    ? 'border-[color-mix(in_oklch,var(--brand)_45%,transparent)] bg-[color-mix(in_oklch,var(--brand)_8%,var(--card))]'
-                    : 'border-hairline',
-                )}
+                key={e.engine}
+                className="grid gap-1 rounded-surface border border-dashed border-hairline px-4 py-2.5"
               >
                 <span className="flex items-center gap-2 text-sm font-medium">
-                  <span
-                    aria-hidden
-                    className={cn(
-                      'size-2 rounded-full',
-                      active ? 'bg-success' : 'border border-muted-foreground/50',
-                    )}
-                  />
-                  {c.name}
+                  <Plug aria-hidden className="size-3.5 text-muted-foreground" />
+                  {tileName(e.engine)}
                 </span>
-                <span className="font-mono text-micro tracking-[0.06em] text-muted-foreground uppercase">
-                  {active ? 'Answering now' : c.role}
+                <span className="text-xs text-muted-foreground">
+                  {t(`settings.aiEngines.connect.${e.engine}` as const)}
                 </span>
               </li>
-            </Fragment>
-          );
-        })}
-      </ol>
-      <p className="text-xs text-muted-foreground">
-        {!status.data
-          ? 'Checking which engine answers…'
-          : now === 'none'
-            ? 'No engine is available, so AI features are off.'
-            : 'Each AI action tries the engines left to right.'}
-        {status.data?.reason ? ` ${status.data.reason}.` : ''} <PlanLine />
-      </p>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }
@@ -80,6 +174,7 @@ const tierName = (t: string) => TIER_NAME[t.toLowerCase()] ?? t;
 
 /** The local logins' plans, which decide the models offered. */
 function PlanLine() {
+  const { t } = useTranslation();
   const q = useAgentModels();
   const c = q.data;
   if (!c || q.isPlaceholderData) return null;
@@ -87,18 +182,21 @@ function PlanLine() {
     c.accounts.claude?.tier
       ? `Claude ${tierName(c.accounts.claude.tier)}`
       : c.accounts.claude?.authMethod
-        ? 'Claude (API key)'
+        ? t('settings.aiEngines.apiKeyPlan', { agent: 'Claude' })
         : null,
     c.accounts.cursor?.tier ? `Cursor ${tierName(c.accounts.cursor.tier)}` : null,
   ].filter(Boolean);
   return (
     <>
       {parts.length > 0
-        ? `Models offered for your plans: ${parts.join(' · ')}.`
-        : 'Could not read your Claude or Cursor plan, so every known model is offered.'}{' '}
+        ? t('settings.aiEngines.plans', { plans: parts.join(' · ') })
+        : t('settings.aiEngines.noPlans')}{' '}
       {c.source === 'live'
-        ? 'Cursor models come live from your Cursor CLI.'
-        : 'Cursor models are the built-in list.'}
+        ? t('settings.aiEngines.cursorLive')
+        : t('settings.aiEngines.cursorBuiltin')}{' '}
+      {(c.antigravity ?? []).length > 0
+        ? t('settings.aiEngines.antigravityLive')
+        : t('settings.aiEngines.antigravityMissing')}
     </>
   );
 }

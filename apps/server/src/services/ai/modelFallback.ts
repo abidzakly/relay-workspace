@@ -6,6 +6,7 @@
  *  - Claude CLI, model outside the plan (Fable 5.2 on Pro): "Fable 5.2 requires usage credits. Switch to another model…".
  *  - Cursor CLI, stderr: "Cannot use this model: x. Available models: …".
  *  - Anthropic API: 404 `not_found_error` (mapped to "model not found" in the provider).
+ *  - Antigravity CLI: "invalid model selection (--model "x" …): model x is not recognized as a known model…".
  */
 
 const PATTERNS = [
@@ -17,6 +18,11 @@ const PATTERNS = [
   /unrecognized_model/i,
   /not_found_error/i,
   /model not found/i,
+  /invalid model selection/i,
+  /not recognized as a known model/i,
+  /unknown model/i,
+  /invalid model/i,
+  /model .{0,80}\b(?:not (?:found|supported|available)|unavailable)\b/i,
 ];
 
 export function isModelUnavailable(e: unknown): boolean {

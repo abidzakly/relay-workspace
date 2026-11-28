@@ -64,7 +64,7 @@ export const settings: Messages<typeof en> = {
       'Dry-run mencatat apa yang AKAN dilakukan sebuah penulisan tanpa memanggil GitLab, Notion, atau Drive.',
     notifications:
       'Web Push ke browser ini, bahkan saat tab ditutup (proses browser harus tetap berjalan).',
-    ai: 'Claude menjawab lebih dulu; API lalu Cursor mengambil alih saat Claude gagal (misalnya saat batas pemakaiannya habis).',
+    ai: 'Aksi AI mencoba mesin Anda sesuai urutan yang Anda atur; saat satu gagal (misalnya batas pemakaiannya habis), mesin berikutnya yang menyala menjawab.',
     repos:
       'Satu entri per proyek GitLab. Hanya repo yang dinyalakan “Di papan” yang menaruh kartunya di Papan. “Uji koneksi” mengecek GitLab, mengirim satu pengiriman uji sungguhan ke webhook repo, dan mengecek folder Drive-nya, memakai konfigurasi yang tersimpan.',
     workspaces:
@@ -80,6 +80,44 @@ export const settings: Messages<typeof en> = {
     appearance: 'Hanya disimpan di browser ini.',
     visuals:
       'Gambar dan gestur di tiap halaman. Semua tombol dan daftar tetap ada. Hanya disimpan di browser ini.',
+  },
+  aiEngines: {
+    answeringNow: 'Sedang menjawab',
+    checking: 'Mengecek mesin yang menjawab…',
+    noneAvailable: 'Tidak ada mesin yang tersedia, jadi fitur AI mati.',
+    topToBottom: 'Tiap aksi AI mencoba mesin yang menyala, dari atas ke bawah.',
+    yours: 'Mesin Anda',
+    noneYet: 'Belum ada mesin yang terpasang: hubungkan salah satu di bawah.',
+    switchedOff: 'Mati',
+    moveUp: 'Naikkan {{name}}',
+    moveDown: 'Turunkan {{name}}',
+    toggle: 'Pakai {{name}}',
+    alsoUse: 'Relay juga bisa memakai',
+    alsoUseHint:
+      'Relay bisa bekerja dengan semua ini. Pasang salah satu, lalu ia masuk ke daftar mesin Anda.',
+    connect: {
+      claude_cli: 'Pasang Claude Code di Mac, lalu jalankan `claude` dan masuk.',
+      cursor_cli: 'Pasang Cursor CLI di Mac, lalu jalankan `cursor-agent login`.',
+      antigravity_cli:
+        'Pasang Antigravity CLI di Mac, lalu jalankan `agy` sekali dan masuk dengan Google.',
+      anthropic_api:
+        'Isi ANTHROPIC_API_KEY di .env Relay lalu mulai ulang Relay. Ditagih per panggilan.',
+    },
+    plans: 'Model yang ditawarkan untuk paket Anda: {{plans}}.',
+    apiKeyPlan: '{{agent}} (API key)',
+    noPlans:
+      'Paket Claude atau Cursor Anda tidak terbaca, jadi semua model yang dikenal ditawarkan.',
+    cursorLive: 'Model Cursor diambil langsung dari Cursor CLI Anda.',
+    cursorBuiltin: 'Model Cursor memakai daftar bawaan.',
+    antigravityLive: 'Model Antigravity diambil langsung dari `agy models`.',
+    antigravityMissing:
+      'Model Antigravity tidak ditemukan: pasang CLI `agy` di Mac lalu masuk (jalankan `agy`), atau set GEMINI_API_KEY di sana.',
+    automatic: 'Otomatis',
+    builtInDefault: 'Bawaan',
+    agentDefault: 'Bawaan CLI',
+    notInPlan:
+      'Paket {{agent}} Anda tidak mencakup model ini. Run akan memakai model bawaan sampai Anda memilih yang lain.',
+    customPlaceholder: 'mis. {{example}}',
   },
   storageCategories: {
     attachments: 'Lampiran agen',

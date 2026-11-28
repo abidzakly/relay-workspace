@@ -21,6 +21,7 @@ export function registerAiModelRoutes(app: FastifyInstance, host: CockpitHost | 
     return {
       claude: claudeModelsFor(accounts),
       cursor: live?.cursor ? groupCursorModels(live.cursor) : builtinCursorModels(),
+      antigravity: live?.antigravity ? groupCursorModels(live.antigravity) : [],
       source: live?.cursor ? 'live' : 'builtin',
       accounts,
     };

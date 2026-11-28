@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import { BranchNameSchema, EpochMsSchema, RepoIdSchema } from './common';
-import { AiGeneratedBySchema, HunkTierSchema, QuizCardSchema, ExplainHunkOutputSchema } from './ai';
+import {
+  AI_ENGINES,
+  AiGeneratedBySchema,
+  HunkTierSchema,
+  QuizCardSchema,
+  ExplainHunkOutputSchema,
+} from './ai';
 import { DiffFileSchema } from './review';
 
 /**
@@ -118,7 +124,7 @@ export const DeckPayloadSchema = z.object({
   state: DeckStateSchema,
   /** How triage / quiz were produced. */
   ai: z.object({
-    engine: z.enum(['claude_cli', 'anthropic_api', 'cursor_cli', 'none']),
+    engine: z.enum([...AI_ENGINES, 'none']),
     triage: z.enum(['ai', 'heuristic']),
     quiz: z.enum(['ai', 'none']),
     /** Null when no AI ran, or on a deck built before this was recorded. */

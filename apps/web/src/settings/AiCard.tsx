@@ -4,7 +4,9 @@ import { useState, type ReactNode } from 'react';
 import {
   AGENT_EFFORTS,
   AI_ENGINES,
+  ENGINE_CAPS,
   agentModelLabel,
+  kindOf,
   type AgentEffort,
   type AiEngine,
   type AiModelChoice,
@@ -27,7 +29,12 @@ const ENGINE_NAME: Record<AiEngine, string> = {
   claude_cli: 'Claude CLI',
   anthropic_api: 'Anthropic API',
   cursor_cli: 'Cursor CLI',
+  antigravity_cli: 'Antigravity CLI',
 };
+
+/** The agent whose models a choice picks from: the chosen CLI's, else Claude's (the automatic engine and the API). */
+const agentOf = (engine: AiEngine | undefined) =>
+  engine ? (kindOf(engine) ?? 'claude') : 'claude';
 
 /** "Cursor CLI · Composer 2.5 Fast · high", or null when nothing is chosen. */
 function choiceSummary(c: AiModelChoice): string | null {
@@ -336,13 +343,14 @@ function ModelRow({
   disabled: boolean;
   onChange: (next: AiModelChoice) => void;
 }) {
+  const { t } = useTranslation();
   const clean = (c: AiModelChoice): AiModelChoice => ({
     ...(c.engine ? { engine: c.engine } : {}),
     ...(c.model ? { model: c.model } : {}),
-    ...(c.effort && c.engine !== 'cursor_cli' ? { effort: c.effort } : {}),
+    ...(c.effort && ENGINE_CAPS[agentOf(c.engine)].effort ? { effort: c.effort } : {}),
   });
   // With no agent chosen the model applies to the Claude engines (see AiService.run).
-  const agent = choice.engine === 'cursor_cli' ? 'cursor' : 'claude';
+  const agent = agentOf(choice.engine);
   return (
     <div className="flex flex-wrap items-start gap-2">
       <Select
@@ -352,9 +360,8 @@ function ModelRow({
         disabled={disabled}
         onChange={(e) => {
           const engine = (e.target.value || undefined) as AiEngine | undefined;
-          // A model id belongs to one agent family: switching between Claude and Cursor drops it.
-          const family = (x: AiEngine | undefined) => (x === 'cursor_cli' ? 'cursor' : 'claude');
-          const keep = family(engine) === family(choice.engine);
+          // A model id belongs to one agent family: switching to another agent drops it.
+          const keep = agentOf(engine) === agentOf(choice.engine);
           onChange(
             clean({
               ...choice,
@@ -365,7 +372,7 @@ function ModelRow({
           );
         }}
       >
-        <option value="">Automatic</option>
+        <option value="">{t('settings.aiEngines.automatic')}</option>
         {AI_ENGINES.map((e) => (
           <option key={e} value={e}>
             {ENGINE_NAME[e]}
@@ -376,12 +383,16 @@ function ModelRow({
         key={agent}
         agent={agent}
         label={`${name} model`}
-        defaultLabel="Built-in default"
+        defaultLabel={
+          agent === 'antigravity'
+            ? t('settings.aiEngines.agentDefault')
+            : t('settings.aiEngines.builtInDefault')
+        }
         value={choice.model}
         disabled={disabled}
         onChange={(model) => onChange(clean({ ...choice, model }))}
       />
-      {agent === 'claude' && (
+      {ENGINE_CAPS[agent].effort && (
         <Select
           aria-label={`${name} effort`}
           className="w-32"

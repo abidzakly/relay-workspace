@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import {
+  AI_ENGINES,
   AiGeneratedBySchema,
   DeckCardSchema,
   DeckStateSchema,
@@ -106,7 +107,7 @@ const BOSS_QUESTION =
 type SplitLike = Pick<DeckHunk, 'text'>;
 const StoredCards = z.array(DeckCardSchema);
 const AiInfo = z.object({
-  engine: z.enum(['claude_cli', 'anthropic_api', 'cursor_cli', 'none']),
+  engine: z.enum([...AI_ENGINES, 'none']),
   triage: z.enum(['ai', 'heuristic']),
   quiz: z.enum(['ai', 'none']),
   note: z.string().nullable(),

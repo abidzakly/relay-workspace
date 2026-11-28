@@ -1,19 +1,28 @@
 import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import type { Readable } from 'node:stream';
-import { parseCursorModelList, type AgentAccounts, type CursorModelEntry } from '@relay/shared';
+import {
+  parseCursorModelList,
+  parseModelIdList,
+  type AgentAccounts,
+  type CursorModelEntry,
+} from '@relay/shared';
 import { killChild, launchSpec } from '../../util/platform';
 import { aiWorkDir, CLAUDE_BIN } from './claudeCli';
+import { ANTIGRAVITY_BIN } from './antigravityCli';
 import { CURSOR_BIN } from './cursorCli';
 
 /**
  * What the local agent logins allow, read from the CLIs themselves: `cursor-agent --list-models` lists the models the
  * logged-in Cursor account may use, `cursor-agent about` and `claude auth status` name the subscription. Emails in that
- * output are dropped here and never leave this file. Cached, since each call starts a CLI.
+ * output are dropped here and never leave this file. `agy models` lists the Antigravity models (agy retires models
+ * often, so none is hard-coded). Cached, since each call starts a CLI.
  */
 
 export interface HostAgentModels {
   /** null when the Cursor CLI is missing, logged out, or did not answer. */
   cursor: CursorModelEntry[] | null;
+  /** null when the Antigravity CLI is missing or did not answer. Absent on an older host agent. */
+  antigravity?: CursorModelEntry[] | null;
   accounts: AgentAccounts;
 }
 
@@ -77,14 +86,17 @@ export function parseClaudeAuthStatus(
 }
 
 async function read(): Promise<HostAgentModels> {
-  const [list, about, auth] = await Promise.all([
+  const [list, about, auth, agy] = await Promise.all([
     run(CURSOR_BIN, ['--list-models']),
     run(CURSOR_BIN, ['about']),
     run(CLAUDE_BIN, ['auth', 'status']),
+    run(ANTIGRAVITY_BIN, ['models']),
   ]);
   const models = list ? parseCursorModelList(list) : [];
+  const agyModels = agy ? parseModelIdList(agy) : [];
   return {
     cursor: models.length > 0 ? models : null,
+    antigravity: agyModels.length > 0 ? agyModels : null,
     accounts: {
       claude: auth ? parseClaudeAuthStatus(auth) : null,
       cursor: about ? parseCursorAbout(about) : null,

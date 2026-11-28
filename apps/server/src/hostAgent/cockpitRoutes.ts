@@ -1,4 +1,5 @@
 import {
+  AgentKindSchema,
   FigmaToolsProfileSchema,
   FlavorSchema,
   FlutterRunModeSchema,
@@ -19,7 +20,7 @@ import type { LocalCockpitHost } from '../services/cockpit/localHost';
 const AiSchema = z.object({
   prompt: z.string().min(1).max(2_000_000),
   model: z.string().regex(/^[a-z0-9.-]{1,64}$/),
-  engine: z.enum(['claude', 'cursor']).optional(),
+  engine: AgentKindSchema.optional(),
   effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
   timeoutMs: z
     .number()
