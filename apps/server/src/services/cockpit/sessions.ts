@@ -317,11 +317,12 @@ export function writeAntigravityTestRunDir(t: TestRunProfile): string {
 
 /**
  * Per-run agy permissions of a device test: the bench and Marionette tools, reads, nothing that edits or runs a shell
- * (the same tool set as `TEST_RUN_ALLOWED_TOOLS` for Claude).
+ * (the same tool set as `TEST_RUN_ALLOWED_TOOLS` for Claude), the browser tools for a web app.
  */
 export const ANTIGRAVITY_TEST_SETTINGS = {
   permissions: {
-    allow: ['mcp(bench/*)', 'mcp(marionette/*)'],
+    // The browser tools stand in for Marionette when the branch is a web app.
+    allow: ['mcp(bench/*)', 'mcp(marionette/*)', `mcp(${PLAYWRIGHT_MCP_NAME}/*)`],
     deny: ['write_file(*)', 'command(*)', 'execute_url(*)', 'download_url(*)'],
   },
 };
