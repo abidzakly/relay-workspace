@@ -13,6 +13,7 @@ import {
   AGENT_KINDS,
   ENGINE_CAPS,
   type AgentKind,
+  type ClaudeBackendProfile,
 } from '@relay/shared';
 import type { EventBus } from '../../sync/eventBus';
 import type { Logger } from '../../util/logger';
@@ -57,6 +58,8 @@ export interface SessionServiceDeps {
   preferredAgent?: () => AgentKind;
   /** Settings' plan / execution models. Default: Opus 5.5 plans, Sonnet 5.5 (medium) executes. */
   agentModels?: () => AgentModels;
+  /** The provider Claude sessions run on instead of the Anthropic login (GLM, DeepSeek…); null = Anthropic. */
+  claudeBackend?: () => ClaudeBackendProfile | null;
   /**
    * The Figma bridge tools for a new Claude session: a per-session token. `bind` ties the token to the session once
    * it exists, `revoke` drops it when the start fails.
@@ -145,6 +148,14 @@ export class CockpitSessionService {
         parsed.execSwitch ??= cfg.execSwitch;
       }
     }
+    const claudeBackend = parsed.kind === 'claude' ? (this.d.claudeBackend?.() ?? null) : null;
+    if (claudeBackend) {
+      // The provider's own model; Claude's plan/exec switch names Claude models, so it is left out.
+      parsed.model = claudeBackend.model;
+      delete parsed.execModel;
+      delete parsed.execEffort;
+      delete parsed.execSwitch;
+    }
     const figma =
       isConversationKind(parsed.kind) && ENGINE_CAPS[parsed.kind].mcp && parsed.figma !== false
         ? (this.d.figma?.profileFor({ write: parsed.figma?.write ?? false }) ?? undefined)
@@ -165,6 +176,7 @@ export class CockpitSessionService {
         execEffort: parsed.execEffort,
         execSwitch: parsed.execSwitch,
         figma,
+        ...(claudeBackend ? { claudeBackend } : {}),
         ...(card ? { title: card.title, cardId: card.id } : {}),
       });
     } catch (e) {

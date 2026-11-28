@@ -8,6 +8,7 @@ import {
   AiTemplateSchema,
 } from './ai';
 import { promptOverrideProblem } from './aiPrompts';
+import { AiProvidersConfigSchema } from './apiProviders';
 import { FeaturesSchema } from './features';
 import {
   BranchNameSchema,
@@ -256,6 +257,8 @@ const globalCommon = {
   aiModels: AiModelsSchema.default({}),
   /** Fallback chain: the engines' order and the ones switched off (Settings > AI > Your engines). */
   aiChain: AiChainSchema.prefault({}),
+  /** GLM, DeepSeek and custom API settings (keys are encrypted secrets, never here). */
+  aiProviders: AiProvidersConfigSchema,
   /** Settings > AI prompts: replaces a template's built-in prompt. Its `{{placeholders}}` must stay the same. */
   aiPrompts: z
     .partialRecord(AiTemplateSchema, z.string().trim().min(1).max(50_000))

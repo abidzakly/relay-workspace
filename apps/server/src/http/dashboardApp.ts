@@ -56,6 +56,7 @@ import { registerRepoRoutes } from './routes/repos';
 import type { TokenIdentity } from '../services/tokenIdentity';
 import { registerReviewRoutes } from './routes/review';
 import { registerSettingsRoutes } from './routes/settings';
+import { registerApiKeyRoutes } from '../services/ai/apiKeys';
 import { registerShareRoutes } from './routes/share';
 import { registerShowcaseRoutes } from './routes/showcase';
 import { registerSigningRoutes } from './routes/signing';
@@ -74,6 +75,8 @@ import { registerEventStream } from './sse';
 
 export interface DashboardAppOptions {
   store: ConfigStore;
+  /** `ANTHROPIC_API_KEY` is set in `.env` (Settings > AI shows it as set, and cannot clear it). */
+  anthropicKeyFromEnv?: boolean;
   audit: AuditWriter;
   log: Logger;
   /** The port this app will listen on (used for the Host/Origin allowlist). */
@@ -192,6 +195,19 @@ export async function buildDashboardApp(opts: DashboardAppOptions): Promise<Fast
   if (opts.cockpit) registerCockpitRoutes(app, opts.cockpit);
   registerSettingsRoutes(app, opts);
   registerShowcaseRoutes(app, { store: opts.store });
+  registerApiKeyRoutes(app, {
+    store: opts.store,
+    anthropicFromEnv: opts.anthropicKeyFromEnv === true,
+    audit: (provider, set) =>
+      opts.audit.write({
+        actor: 'user',
+        action: 'settings.update',
+        targetType: 'settings',
+        targetId: `ai.${provider}.key`,
+        before: null,
+        after: { keySet: set },
+      }),
+  });
   registerRepoRoutes(app, opts);
   registerConnectionTestRoutes(app, {
     store: opts.store,

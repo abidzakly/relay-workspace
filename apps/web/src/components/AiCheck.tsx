@@ -74,6 +74,13 @@ const ENGINE: Record<AiEngineStatus['engine'], { label: string; tone: string; hi
     tone: 'text-warning',
     hint: 'Claude and Cursor are not available: Antigravity answers AI actions.',
   },
+  zai_api: { label: 'GLM', tone: 'text-warning', hint: 'GLM answers AI actions.' },
+  deepseek_api: { label: 'DeepSeek', tone: 'text-warning', hint: 'DeepSeek answers AI actions.' },
+  compat_api: {
+    label: 'Custom API',
+    tone: 'text-warning',
+    hint: 'Your custom API answers AI actions.',
+  },
   none: { label: 'AI off', tone: 'text-destructive', hint: 'No AI engine is available.' },
 };
 

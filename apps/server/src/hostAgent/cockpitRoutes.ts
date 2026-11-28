@@ -1,5 +1,6 @@
 import {
   AgentKindSchema,
+  ClaudeBackendProfileSchema,
   SessionKindSchema,
   FigmaToolsProfileSchema,
   FlavorSchema,
@@ -138,6 +139,7 @@ const WsSchemas = {
 const SessionStart = z.object({
   testRun: TestRunProfileSchema.optional(),
   figma: FigmaToolsProfileSchema.optional(),
+  claudeBackend: ClaudeBackendProfileSchema.optional(),
   ref: RefSchema,
   kind: SessionKindSchema,
   script: WebScriptSchema.optional(),

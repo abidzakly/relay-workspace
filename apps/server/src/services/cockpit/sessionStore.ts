@@ -36,6 +36,8 @@ export const PersistedSpecSchema = z.object({
   /** The CLI's own session (Claude) or chat (Cursor) id: `--resume`. */
   resumeId: z.string().max(128).optional(),
   mode: z.enum(CONVERSATION_MODES).optional(),
+  /** A Claude session on another provider (GLM, DeepSeek…). Its token is not kept, so it cannot resume by itself. */
+  backend: z.string().max(40).optional(),
 });
 export type PersistedSpec = z.infer<typeof PersistedSpecSchema>;
 

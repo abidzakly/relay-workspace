@@ -1,8 +1,10 @@
 import { z } from 'zod';
 import {
+  ApiProviderSchema,
   SCRIPT_FIELDS,
   SecretSchema,
   ScriptValuesExportSchema,
+  type ApiProvider,
   type ScriptValuesExport,
   type Workspace,
   type WorkspaceCreate,
@@ -10,6 +12,7 @@ import {
 } from '@relay/shared';
 import type { ConfigStore } from '../config/store';
 import { ActionError } from './actionError';
+import { applyApiKeys, collectApiKeys } from './ai/apiKeys';
 
 /**
  * The parts of a config export added after the first version: secrets pasted in Reviews and Release scripts, the
@@ -33,12 +36,15 @@ export const EXTRA_SECRET_FIELDS = {
   reviewsWebhookSecret: SecretSchema.optional(),
   /** Settings > Release scripts, the secret fields, by variable name. */
   scripts: z.record(z.string(), SecretSchema).optional(),
+  /** Settings > AI: model API keys pasted for Anthropic, GLM, DeepSeek or a custom API, by provider. */
+  aiApiKeys: z.partialRecord(ApiProviderSchema, SecretSchema).optional(),
 };
 
 export interface ExtraSecrets {
   reviewerToken?: string;
   reviewsWebhookSecret?: string;
   scripts?: Record<string, string>;
+  aiApiKeys?: Partial<Record<ApiProvider, string>>;
 }
 
 /** Call inside `store.withoutFallbacks`: only what was pasted on this machine. */
@@ -54,15 +60,20 @@ export function collectExtraSecrets(store: ConfigStore): ExtraSecrets {
     if (v) scripts[key] = v;
   }
   if (Object.keys(scripts).length > 0) out.scripts = scripts;
+  const aiKeys = collectApiKeys(store);
+  if (aiKeys) out.aiApiKeys = aiKeys;
   return out;
 }
 
 /** Every value, for the leak check and the restored count. */
 export function extraSecretValues(s: ExtraSecrets | null | undefined): string[] {
   if (!s) return [];
-  return [s.reviewerToken, s.reviewsWebhookSecret, ...Object.values(s.scripts ?? {})].filter(
-    (v): v is string => !!v,
-  );
+  return [
+    s.reviewerToken,
+    s.reviewsWebhookSecret,
+    ...Object.values(s.scripts ?? {}),
+    ...Object.values(s.aiApiKeys ?? {}),
+  ].filter((v): v is string => !!v);
 }
 
 /** A sealed script secret must name a secret field: anything else means the block was not made by Relay. */
@@ -86,6 +97,7 @@ export function applyExtraSecrets(store: ConfigStore, s: ExtraSecrets | null): v
   for (const [key, value] of Object.entries(s.scripts ?? {})) {
     store.setSecret(scriptSecret(key), value);
   }
+  applyApiKeys(store, s.aiApiKeys);
 }
 
 // ───────────────────────────── Release script values ─────────────────────────────

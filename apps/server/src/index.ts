@@ -16,6 +16,7 @@ import { mrs } from './db/schema';
 import { ReviewAssistService } from './services/review/reviewAssist';
 import { and, eq, inArray } from 'drizzle-orm';
 import { buildDashboardApp } from './http/dashboardApp';
+import { claudeBackendProfile, readApiKeys } from './services/ai/apiKeys';
 import { loadPresets } from './config/presets';
 import { moveLegacyDirs } from './config/legacyDirs';
 import { listenDashboard, listenWebhook } from './http/listen';
@@ -330,6 +331,8 @@ async function main(): Promise<void> {
     apiKey: env.ANTHROPIC_API_KEY,
     models: () => store.getGlobalStored().aiModels,
     chain: () => store.getGlobalStored().aiChain,
+    apiKeys: () => readApiKeys(store),
+    providersConfig: () => store.getGlobalStored().aiProviders,
     prompts: () => store.getGlobalStored().aiPrompts,
   });
   const workspaces = new WorkspaceService({ store: app, config: store, host: cockpitHost, bus });
@@ -356,6 +359,7 @@ async function main(): Promise<void> {
     onAttachments: (a) => recordAttachments(app, a),
     preferredAgent: () => store.getGlobalStored().agentPreference,
     agentModels: () => store.getGlobalStored().agentModels,
+    claudeBackend: () => claudeBackendProfile(store),
     mrLinks: new MrSessionLinks({
       load: () => store.getState(MR_SESSION_LINKS_STATE),
       save: (v) => store.setState(MR_SESSION_LINKS_STATE, v),
@@ -534,6 +538,7 @@ async function main(): Promise<void> {
     log,
   });
   const dashboard = await buildDashboardApp({
+    anthropicKeyFromEnv: !!env.ANTHROPIC_API_KEY,
     reviewDesk,
     calendar,
     oauth,

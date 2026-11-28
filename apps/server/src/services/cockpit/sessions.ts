@@ -20,6 +20,7 @@ import {
   type SessionKind,
   type TestRunProfile,
   type ConversationMode,
+  type ClaudeBackendProfile,
   isConversationKind,
 } from '@relay/shared';
 import type { Logger } from '../../util/logger';
@@ -169,6 +170,8 @@ export interface StartInput {
   execSwitch?: 'ask' | 'auto' | undefined;
   /** Shown in the session list (the card title for a card's agent). Unset = the program's name. */
   title?: string | undefined;
+  /** `claude`: run on this provider instead of the Anthropic login (its token goes in the env, never to disk). */
+  claudeBackend?: ClaudeBackendProfile | undefined;
   /** The board card this session works on. */
   cardId?: string | undefined;
 }
@@ -313,6 +316,25 @@ export const ANTIGRAVITY_TEST_SETTINGS = {
     deny: ['write_file(*)', 'command(*)', 'execute_url(*)', 'download_url(*)'],
   },
 };
+
+/**
+ * The environment of a Claude Code session on another provider, as GLM (Z.ai) and DeepSeek document it: their
+ * Anthropic-compatible base URL and key, and every model alias Claude Code uses pointed at the provider's models.
+ * Only this session's process gets it; the user's `~/.claude` settings are not touched.
+ */
+export function claudeBackendEnv(b: ClaudeBackendProfile): Record<string, string> {
+  const { ANTHROPIC_API_KEY: _key, ANTHROPIC_BASE_URL: _url, ...env } = sessionEnv();
+  return {
+    ...env,
+    ANTHROPIC_BASE_URL: b.baseUrl,
+    ANTHROPIC_AUTH_TOKEN: b.token,
+    ANTHROPIC_MODEL: b.model,
+    ANTHROPIC_DEFAULT_OPUS_MODEL: b.model,
+    ANTHROPIC_DEFAULT_SONNET_MODEL: b.model,
+    ANTHROPIC_DEFAULT_HAIKU_MODEL: b.fastModel,
+    CLAUDE_CODE_SUBAGENT_MODEL: b.fastModel,
+  };
+}
 
 /** A TOML string (`-c key=value` parses the value as TOML): JSON's escaping is valid for a basic string. */
 const toml = (v: string) => JSON.stringify(v);
@@ -701,6 +723,9 @@ export class SessionManager {
             ...(i.execModel ? { execModel: i.execModel } : {}),
             ...(i.execEffort ? { execEffort: i.execEffort } : {}),
             ...(i.execSwitch ? { execSwitch: i.execSwitch } : {}),
+            ...(i.claudeBackend && i.kind === 'claude'
+              ? { backend: i.claudeBackend.provider }
+              : {}),
           }
         : undefined;
     const s: Live = {
@@ -845,7 +870,7 @@ export class SessionManager {
                       file: cmd.file,
                       args: cmd.args,
                       cwd: i.cwd,
-                      env: sessionEnv(),
+                      env: i.claudeBackend ? claudeBackendEnv(i.claudeBackend) : sessionEnv(),
                       ...(i.model ? { model: i.model } : {}),
                       ...(i.execModel ? { execModel: i.execModel } : {}),
                       ...(i.execEffort ? { execEffort: i.execEffort } : {}),
@@ -987,6 +1012,14 @@ export class SessionManager {
       throw new CockpitHostError(
         'session_exited',
         'The folder of this session is gone, so it cannot continue. Start a new one.',
+        409,
+      );
+    }
+    if (spec.backend) {
+      // Its provider token is not kept on disk, so Relay starts it again with the current key (Settings > AI).
+      throw new CockpitHostError(
+        'session_exited',
+        'This session ran on another provider and cannot continue after a restart. Start a new one.',
         409,
       );
     }

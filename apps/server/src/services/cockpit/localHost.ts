@@ -233,6 +233,7 @@ export class LocalCockpitHost implements CockpitHost {
       rows: opts.rows,
       testRun: opts.testRun,
       figma: opts.figma,
+      claudeBackend: opts.claudeBackend,
       flutter,
       web,
       model: opts.model,

@@ -4,7 +4,10 @@ import { z } from 'zod';
 import {
   AI_CONCISE_STYLE,
   AI_JSON_INSTRUCTION,
+  API_PROVIDER_PRESETS,
   ENGINE_CAPS,
+  apiProviderOf,
+  type AiProvidersConfig,
   type AgentEffort,
   type AgentKind,
   type AiEngine,
@@ -27,11 +30,23 @@ import type { CockpitHost } from '../cockpit/host';
 export const AI_MODELS = { default: 'claude-opus-5-5', fast: 'claude-haiku-5-5' } as const;
 export type AiTier = keyof typeof AI_MODELS;
 
-/** The model an engine answers on when Settings picks none: Claude's tier model, else the agent's own default. */
-export function builtInModel(engine: AiEngine, tier: AiTier): string {
+/**
+ * The model an engine answers on when Settings picks none: Claude's tier model, the agent's own default for the other
+ * CLIs, and for an API provider the model set in Settings, else its preset's tier model.
+ */
+export function builtInModel(
+  engine: AiEngine,
+  tier: AiTier,
+  providers?: AiProvidersConfig,
+): string {
   if (engine === 'cursor_cli') return CURSOR_MODEL;
   if (engine === 'antigravity_cli') return ANTIGRAVITY_MODEL;
   if (engine === 'codex_cli') return CODEX_MODEL;
+  const p = apiProviderOf(engine);
+  if (p && p !== 'anthropic') {
+    const set = p === 'compat' ? providers?.compat.model : providers?.[p].model;
+    return set ?? API_PROVIDER_PRESETS[p].models?.[tier] ?? AI_MODELS[tier];
+  }
   return AI_MODELS[tier];
 }
 
@@ -176,15 +191,30 @@ export class CodexCliProvider implements AiProvider {
   }
 }
 
+/**
+ * A model API with a key: Anthropic, or an Anthropic-compatible one (GLM on Z.ai, DeepSeek, a custom base URL).
+ * Anthropic gets structured outputs; the compatible ones get the schema in the prompt and the answer validated, like
+ * the CLIs, since they may not support `output_config`.
+ */
 export class AnthropicApiProvider implements AiProvider {
-  readonly engine = 'anthropic_api' as const;
+  readonly engine: AiEngine;
   private readonly client: Anthropic;
+  private readonly name: string;
 
-  constructor(apiKey: string) {
-    this.client = new Anthropic({ apiKey });
+  constructor(
+    apiKey: string,
+    private readonly opts: { engine?: AiEngine; baseURL?: string; label?: string } = {},
+  ) {
+    this.engine = opts.engine ?? 'anthropic_api';
+    this.name = opts.label ?? 'the Anthropic API';
+    // The compatible APIs document a bearer token (Claude Code's ANTHROPIC_AUTH_TOKEN); the SDK takes one or the other.
+    this.client = new Anthropic(
+      opts.baseURL ? { baseURL: opts.baseURL, authToken: apiKey } : { apiKey },
+    );
   }
 
   async complete<S extends z.ZodType>(req: AiCompleteRequest<S>): Promise<z.infer<S>> {
+    if (this.opts.baseURL) return this.completeCompatible(req);
     let res;
     try {
       res = await this.client.messages.parse({
@@ -210,6 +240,44 @@ export class AnthropicApiProvider implements AiProvider {
     }
     if (res.stop_reason === 'refusal') throw new AiError('ai_refused', 'the model declined');
     const parsed = req.schema.safeParse(res.parsed_output);
+    if (!parsed.success) throw new AiError('ai_bad_output', 'the answer did not match the schema');
+    return parsed.data as z.infer<S>;
+  }
+
+  private async completeCompatible<S extends z.ZodType>(
+    req: AiCompleteRequest<S>,
+  ): Promise<z.infer<S>> {
+    const model = req.model ?? AI_MODELS[req.tier];
+    const schema = JSON.stringify(z.toJSONSchema(req.schema));
+    let res;
+    try {
+      res = await this.client.messages.create({
+        model,
+        max_tokens: 16000,
+        system: AI_CONCISE_STYLE,
+        messages: [{ role: 'user', content: `${req.prompt}\n\n${AI_JSON_INSTRUCTION}\n${schema}` }],
+      });
+    } catch (e) {
+      if (
+        e instanceof Anthropic.AuthenticationError ||
+        e instanceof Anthropic.PermissionDeniedError
+      ) {
+        throw new AiError('ai_unavailable', `the key for ${this.name} was rejected`);
+      }
+      if (e instanceof Anthropic.NotFoundError)
+        throw new AiError('ai_failed', `model not found: ${model}`);
+      if (e instanceof Anthropic.RateLimitError) throw new AiError('ai_failed', 'rate limited');
+      if (e instanceof Anthropic.APIError) {
+        const why = e.message.replace(/\s+/g, ' ').slice(0, 160);
+        throw new AiError('ai_failed', `${this.name} error ${e.status}: ${why}`);
+      }
+      throw new AiError('ai_failed', `${this.name} could not be reached`);
+    }
+    const text = res.content
+      .map((c) => (c.type === 'text' ? c.text : ''))
+      .join('')
+      .trim();
+    const parsed = req.schema.safeParse(extractJson(text));
     if (!parsed.success) throw new AiError('ai_bad_output', 'the answer did not match the schema');
     return parsed.data as z.infer<S>;
   }
