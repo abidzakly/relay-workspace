@@ -156,7 +156,7 @@ export const ENGINE_CAPS: Readonly<Record<CliKind, EngineCaps>> = {
   },
   codex: {
     effort: true,
-    mcp: false,
+    mcp: true,
     liveModelSwitch: false,
     planApproval: true,
     cacheAsFallback: false,
@@ -172,7 +172,7 @@ export const ENGINE_CAPS: Readonly<Record<CliKind, EngineCaps>> = {
   },
   antigravity: {
     effort: true,
-    mcp: false,
+    mcp: true,
     liveModelSwitch: false,
     planApproval: true,
     cacheAsFallback: false,
