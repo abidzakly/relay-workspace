@@ -18,11 +18,14 @@ import { useAiCheckStore } from '@/components/AiCheck';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
 import { useInstalledAgents } from '@/lib/agentPicker';
+import { useAgentModels } from '@/lib/cockpitApi';
 import { useSaveGlobal } from '@/lib/settingsApi';
 import { cn } from '@/lib/utils';
 import { AiEngineChain } from './AiEngineChain';
 import { ApiProvidersBlock } from './ApiProvidersBlock';
 import { aiFeatureGroups } from './aiFeatures';
+import { HermesBlock } from './HermesBlock';
+import { HermesModelPicker, useHermesEfforts } from './HermesModelPicker';
 import { ModelPicker } from './ModelPicker';
 import { ErrorAlert, SectionCard } from './SectionCard';
 
@@ -34,6 +37,7 @@ const ENGINE_NAME: Record<AiEngine, string> = {
   cursor_cli: 'Cursor CLI',
   antigravity_cli: 'Antigravity CLI',
   codex_cli: 'Codex CLI',
+  hermes_cli: 'Hermes Agent',
   zai_api: 'GLM (Z.ai)',
   deepseek_api: 'DeepSeek',
   compat_api: 'Custom API',
@@ -62,6 +66,7 @@ export function AiCard({ settings }: { settings: GlobalConfigPublic }) {
   const save = useSaveGlobal();
   const open = useAiCheckStore((s) => s.setOpen);
   const agents = useInstalledAgents([settings.agentPreference]);
+  const hasHermes = !!useAgentModels().data?.hermes;
   const patchModels = (p: Partial<GlobalConfigPublic['agentModels']>) =>
     save.mutate({ patch: (s) => ({ ...s, agentModels: { ...s.agentModels, ...p } }) });
   const setChoice = (key: AiModelKey, next: AiModelChoice) =>
@@ -97,6 +102,12 @@ export function AiCard({ settings }: { settings: GlobalConfigPublic }) {
       <Block title={t('settings.aiProviders.title')}>
         <ApiProvidersBlock settings={settings} />
       </Block>
+
+      {hasHermes && (
+        <Block title={t('settings.hermes.title')}>
+          <HermesBlock />
+        </Block>
+      )}
 
       <Block
         title="Coding agent"
@@ -387,6 +398,8 @@ function ModelRow({
   });
   // With no agent chosen the model applies to the Claude engines (see AiService.run).
   const agent = agentOf(choice.engine);
+  // Hermes lists the thinking levels each model takes; the others take every level.
+  const hermesEfforts = useHermesEfforts(agent === 'hermes' ? choice.model : undefined);
   return (
     <div className="flex flex-wrap items-start gap-2">
       <Select
@@ -415,19 +428,28 @@ function ModelRow({
           </option>
         ))}
       </Select>
-      <ModelPicker
-        key={agent}
-        agent={agent}
-        label={`${name} model`}
-        defaultLabel={
-          agent === 'antigravity'
-            ? t('settings.aiEngines.agentDefault')
-            : t('settings.aiEngines.builtInDefault')
-        }
-        value={choice.model}
-        disabled={disabled}
-        onChange={(model) => onChange(clean({ ...choice, model }))}
-      />
+      {agent === 'hermes' ? (
+        <HermesModelPicker
+          label={`${name} model`}
+          value={choice.model}
+          disabled={disabled}
+          onChange={(model) => onChange(clean({ ...choice, model }))}
+        />
+      ) : (
+        <ModelPicker
+          key={agent}
+          agent={agent}
+          label={`${name} model`}
+          defaultLabel={
+            agent === 'antigravity' || agent === 'codex'
+              ? t('settings.aiEngines.agentDefault')
+              : t('settings.aiEngines.builtInDefault')
+          }
+          value={choice.model}
+          disabled={disabled}
+          onChange={(model) => onChange(clean({ ...choice, model }))}
+        />
+      )}
       {ENGINE_CAPS[agent].effort && (
         <Select
           aria-label={`${name} effort`}
@@ -444,7 +466,7 @@ function ModelRow({
           }
         >
           <option value="">Effort: auto</option>
-          {AGENT_EFFORTS.map((x) => (
+          {AGENT_EFFORTS.filter((x) => !hermesEfforts || hermesEfforts.includes(x)).map((x) => (
             <option key={x} value={x}>
               {x}
             </option>

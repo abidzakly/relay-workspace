@@ -5,11 +5,13 @@ import {
   parseModelIdList,
   type AgentAccounts,
   type CursorModelEntry,
+  type HermesCatalog,
 } from '@relay/shared';
 import { killChild, launchSpec } from '../../util/platform';
 import { aiWorkDir, CLAUDE_BIN } from './claudeCli';
 import { ANTIGRAVITY_BIN } from './antigravityCli';
 import { codexAuthMethod, codexModels } from './codexCli';
+import { hermesCatalog } from './hermesCli';
 import { CURSOR_BIN } from './cursorCli';
 
 /**
@@ -26,6 +28,8 @@ export interface HostAgentModels {
   antigravity?: CursorModelEntry[] | null;
   /** null when Codex is missing or its model cache is unreadable. Absent on an older host agent. */
   codex?: CursorModelEntry[] | null;
+  /** Hermes' providers and models; null when Hermes is missing. Absent on an older host agent. */
+  hermes?: HermesCatalog | null;
   accounts: AgentAccounts;
 }
 
@@ -101,6 +105,7 @@ async function read(): Promise<HostAgentModels> {
     cursor: models.length > 0 ? models : null,
     antigravity: agyModels.length > 0 ? agyModels : null,
     codex: codexModels(),
+    hermes: hermesCatalog(),
     accounts: {
       claude: auth ? parseClaudeAuthStatus(auth) : null,
       cursor: about ? parseCursorAbout(about) : null,

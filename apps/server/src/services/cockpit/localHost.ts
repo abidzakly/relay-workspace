@@ -54,6 +54,16 @@ import { cursorAvailability, runCursorCli } from './cursorCli';
 import { antigravityAvailability, runAntigravityCli } from './antigravityCli';
 import { codexAvailability, runCodexCli } from './codexCli';
 import {
+  hermesAddKey,
+  hermesAvailability,
+  hermesCancelLogin,
+  hermesKeyProviders,
+  hermesLoginState,
+  hermesLogout,
+  hermesStartLogin,
+  runHermesCli,
+} from './hermesCli';
+import {
   CockpitHostError,
   type AiRunRequest,
   type CockpitHost,
@@ -61,6 +71,7 @@ import {
   type SessionStartOpts,
   type WsRef,
   type WsValidation,
+  type HermesOp,
 } from './host';
 import {
   checkpoint,
@@ -108,6 +119,7 @@ export class LocalCockpitHost implements CockpitHost {
       cursor: cursorAvailability(refresh),
       antigravity: antigravityAvailability(refresh),
       codex: codexAvailability(refresh),
+      hermes: hermesAvailability(refresh),
     });
   }
 
@@ -119,8 +131,30 @@ export class LocalCockpitHost implements CockpitHost {
         return runAntigravityCli(req);
       case 'codex':
         return runCodexCli(req);
+      case 'hermes':
+        return runHermesCli(req);
       default:
         return runClaudeCli(req);
+    }
+  }
+
+  hermes(o: HermesOp): Promise<unknown> {
+    switch (o.op) {
+      case 'keyProviders':
+        return Promise.resolve(hermesKeyProviders());
+      case 'addKey':
+        hermesAddKey(o.provider, o.key);
+        return Promise.resolve({ ok: true });
+      case 'logout':
+        hermesLogout(o.provider);
+        return Promise.resolve({ ok: true });
+      case 'startLogin':
+        return Promise.resolve(hermesStartLogin(o.provider));
+      case 'loginState':
+        return Promise.resolve(hermesLoginState(o.id));
+      case 'cancelLogin':
+        hermesCancelLogin(o.id);
+        return Promise.resolve({ ok: true });
     }
   }
 

@@ -114,6 +114,35 @@ export const ClaudeBackendProfileSchema = z
   .strict();
 export type ClaudeBackendProfile = z.infer<typeof ClaudeBackendProfileSchema>;
 
+/** One Hermes auth action (Settings > AI > Hermes): the provider ids are Hermes' own. */
+const HermesProviderSchema = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/i);
+export const HermesOpSchema = z.discriminatedUnion('op', [
+  z.object({ op: z.literal('keyProviders') }),
+  z.object({
+    op: z.literal('addKey'),
+    provider: HermesProviderSchema,
+    key: z.string().trim().min(8).max(500),
+  }),
+  z.object({ op: z.literal('logout'), provider: HermesProviderSchema }),
+  z.object({ op: z.literal('startLogin'), provider: HermesProviderSchema }),
+  z.object({ op: z.literal('loginState'), id: z.string().uuid() }),
+  z.object({ op: z.literal('cancelLogin'), id: z.string().uuid() }),
+]);
+export type HermesOp = z.infer<typeof HermesOpSchema>;
+
+/** A Hermes OAuth login in progress: what Hermes printed (the URL and code), and whether it ended. */
+export interface HermesLoginState {
+  id: string;
+  provider: string;
+  output: string;
+  /** The sign-in page Hermes printed (`Open: …`), once it did. */
+  url: string | null;
+  /** The device code to confirm there (`enter code: …`). */
+  code: string | null;
+  done: boolean;
+  ok: boolean;
+}
+
 /** What `GET /api/ai/providers` reports per provider: never the key itself. */
 export interface ApiProviderInfo {
   provider: ApiProvider;

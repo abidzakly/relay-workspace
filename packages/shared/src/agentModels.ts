@@ -68,9 +68,32 @@ export interface AgentModelCatalog {
   antigravity: ModelFamily[];
   /** From the Codex CLI's model cache for its login; empty when Codex is missing (its default model is used). */
   codex: ModelFamily[];
+  /**
+   * Hermes: every model of every provider it has a login or key for, ids `provider:model`. Absent when Hermes is
+   * missing. `efforts` lists the thinking levels a model takes (empty = unknown, any is sent).
+   */
+  hermes?: HermesCatalog;
   /** `live`: the Cursor list came from the CLI for this account. `builtin`: the snapshot. */
   source: 'live' | 'builtin';
   accounts: AgentAccounts;
+}
+
+export interface HermesModel {
+  /** `provider:model`, e.g. `nous:upstage/solar-mini4:free`. */
+  id: string;
+  label: string;
+  provider: string;
+  efforts: string[];
+  vision: boolean;
+  free: boolean;
+}
+
+export interface HermesCatalog {
+  /** Hermes' own default, `provider:model`; null when not set. */
+  defaultId: string | null;
+  /** Providers with a login or key, as `hermes auth list` reports them. */
+  providers: { id: string; credentials: number }[];
+  models: HermesModel[];
 }
 
 export interface CursorModelEntry {

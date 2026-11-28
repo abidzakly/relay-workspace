@@ -17,6 +17,7 @@ import {
   kindOf,
   resolveEngineOrder,
   type AgentKind,
+  type CliKind,
   type AiChain,
   type AiEngineInfo,
   type Check,
@@ -40,6 +41,7 @@ import {
   AntigravityCliProvider,
   ClaudeCliProvider,
   CodexCliProvider,
+  HermesCliProvider,
   CursorCliProvider,
   builtInModel,
   type AiProvider,
@@ -93,7 +95,7 @@ const takesEffort = (engine: AiEngine): boolean => {
 };
 
 /** Per-agent text for "Test AI connection". */
-const TEST_TEXT: Record<AgentKind, { label: string; failHint: string; skipHint: string }> = {
+const TEST_TEXT: Record<CliKind, { label: string; failHint: string; skipHint: string }> = {
   claude: {
     label: 'Claude CLI',
     failHint:
@@ -110,6 +112,11 @@ const TEST_TEXT: Record<AgentKind, { label: string; failHint: string; skipHint: 
     label: 'Cursor CLI',
     failHint: 'Log in with `cursor-agent login` on the Mac.',
     skipHint: 'Install the Cursor CLI, or restart `pnpm agent` after updating.',
+  },
+  hermes: {
+    label: 'Hermes Agent',
+    failHint: 'Check the provider login or key in Settings > AI (Hermes), or its free-tier limit.',
+    skipHint: 'Install Hermes Agent and add a provider login or key in Settings > AI.',
   },
   antigravity: {
     label: 'Antigravity CLI',
@@ -141,11 +148,11 @@ const DEFAULT_TIER: Record<AiTemplate, AiTier> = {
 };
 
 export class AiService {
-  private readonly clis: Partial<Record<AgentKind, AiProvider>>;
+  private readonly clis: Partial<Record<CliKind, AiProvider>>;
   /** Which CLIs the host reported runnable, cached for a minute. `reason` is Claude's, for `status()`. */
   private cliOk: {
-    ok: Partial<Record<AgentKind, boolean>>;
-    reasons?: Partial<Record<AgentKind, string | null>>;
+    ok: Partial<Record<CliKind, boolean>>;
+    reasons?: Partial<Record<CliKind, string | null>>;
     reason: string | null;
     at: number;
   } | null = null;
@@ -162,6 +169,7 @@ export class AiService {
           codex: new CodexCliProvider(d.host),
           cursor: new CursorCliProvider(d.host),
           antigravity: new AntigravityCliProvider(d.host),
+          hermes: new HermesCliProvider(d.host),
         }
       : {};
   }
@@ -221,8 +229,8 @@ export class AiService {
   }
 
   private noteHealth(h: CockpitHostHealth): void {
-    const ok: Partial<Record<AgentKind, boolean>> = {};
-    const reasons: Partial<Record<AgentKind, string | null>> = {};
+    const ok: Partial<Record<CliKind, boolean>> = {};
+    const reasons: Partial<Record<CliKind, string | null>> = {};
     for (const engine of ENGINE_ORDER) {
       const kind = kindOf(engine);
       if (!kind) continue;
@@ -321,7 +329,7 @@ export class AiService {
       }
       if (health) {
         const h = health;
-        const kinds = ENGINE_ORDER.map(kindOf).filter((k): k is AgentKind => k !== null);
+        const kinds = ENGINE_ORDER.map(kindOf).filter((k): k is CliKind => k !== null);
         const runs = await Promise.all(
           kinds.map((kind) =>
             agentHealth(h, kind).available
@@ -451,6 +459,11 @@ export class AiService {
       .filter((e) => !off.has(e))
       .map((e) => this.providerOf(e))
       .filter((p) => p !== null);
+  }
+
+  /** Drops the cached host health, e.g. after a Hermes login or key change. */
+  forgetHealth(): void {
+    this.cliOk = null;
   }
 
   /** Every engine in the user's order, with whether it can answer and whether it is switched on (Settings > AI). */

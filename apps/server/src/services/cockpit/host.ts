@@ -1,7 +1,8 @@
 import type {
   AgentEffort,
-  AgentKind,
+  CliKind,
   ClaudeBackendProfile,
+  HermesOp,
   FetchFailure,
   FigmaToolsProfile,
   FolderPickResult,
@@ -41,7 +42,7 @@ export interface AiRunRequest {
   model: string;
   timeoutMs: number;
   /** Which CLI answers; default `claude`. */
-  engine?: AgentKind | undefined;
+  engine?: CliKind | undefined;
   /** Thinking effort (`ENGINE_CAPS[engine].effort`): `low` for the fast tier, or the one chosen in Settings. */
   effort?: AgentEffort | undefined;
 }
@@ -55,12 +56,14 @@ export interface CockpitHostHealth {
   antigravity?: { available: boolean; reason: string | null };
   /** `codex` CLI found, runnable and logged in. Absent on a host agent older than the Codex engine. */
   codex?: { available: boolean; reason: string | null };
+  /** `hermes` CLI found, with a provider login or key and a default model. Absent on an older host agent. */
+  hermes?: { available: boolean; reason: string | null };
 }
 
 /** One agent's availability in a health report; a host agent too old to report it counts as unavailable. */
 export function agentHealth(
   h: CockpitHostHealth,
-  kind: AgentKind,
+  kind: CliKind,
 ): { available: boolean; reason: string | null } {
   return (
     h[kind] ?? {
@@ -89,6 +92,8 @@ export class CockpitHostError extends Error {
     this.name = 'CockpitHostError';
   }
 }
+
+export type { HermesOp } from '@relay/shared';
 
 /** Options for `sessionStart`. Flutter fields are ignored for every other kind. */
 export interface SessionStartOpts {
@@ -139,6 +144,8 @@ export interface CockpitHost {
   ai(req: AiRunRequest): Promise<{ text: string }>;
   /** The models the local logins may use and their subscriptions. Optional: an older host agent lacks it. */
   agentModels?(refresh?: boolean): Promise<HostAgentModels>;
+  /** Hermes logins and keys on the Mac (`hermes auth`). Optional: an older host agent lacks it. */
+  hermes?(op: HermesOp): Promise<unknown>;
 
   // ── workspaces
   /** Opens the computer's folder dialog. Optional: an older host agent lacks it (the form then takes a typed path). */
