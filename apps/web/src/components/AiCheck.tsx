@@ -64,6 +64,11 @@ const ENGINE: Record<AiEngineStatus['engine'], { label: string; tone: string; hi
     tone: 'text-warning',
     hint: 'Claude is not available: Cursor answers AI actions.',
   },
+  codex_cli: {
+    label: 'Codex',
+    tone: 'text-warning',
+    hint: 'Claude is not available: Codex answers AI actions.',
+  },
   antigravity_cli: {
     label: 'Antigravity',
     tone: 'text-warning',

@@ -517,6 +517,8 @@ export function commandFor(
         args: agentModel && agentModel !== ANTIGRAVITY_MODEL ? ['--model', agentModel] : [],
         title: 'Antigravity',
       };
+    case 'codex':
+      throw new CockpitHostError('validation', 'Codex sessions are not available yet.', 422);
     case 'shell': {
       const fallback = defaultShell();
       return /\/(zsh|bash|fish|sh)$/.test(shell)

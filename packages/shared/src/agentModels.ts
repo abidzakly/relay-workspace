@@ -57,6 +57,8 @@ export interface AgentAccounts {
   claude: { tier: string | null; authMethod: string | null } | null;
   /** From `cursor-agent about`: e.g. `Team`, `Pro`. */
   cursor: { tier: string | null } | null;
+  /** From `codex login status`: "ChatGPT" or "API key". Absent on an older host agent. */
+  codex?: { authMethod: string } | null;
 }
 
 export interface AgentModelCatalog {
@@ -64,6 +66,8 @@ export interface AgentModelCatalog {
   cursor: ModelFamily[];
   /** From `agy models`; empty when the Antigravity CLI is missing or did not answer (its default model is used). */
   antigravity: ModelFamily[];
+  /** From the Codex CLI's model cache for its login; empty when Codex is missing (its default model is used). */
+  codex: ModelFamily[];
   /** `live`: the Cursor list came from the CLI for this account. `builtin`: the snapshot. */
   source: 'live' | 'builtin';
   accounts: AgentAccounts;

@@ -34,6 +34,7 @@ import {
   AnthropicApiProvider,
   AntigravityCliProvider,
   ClaudeCliProvider,
+  CodexCliProvider,
   CursorCliProvider,
   builtInModel,
   type AiProvider,
@@ -89,6 +90,12 @@ const TEST_TEXT: Record<AgentKind, { label: string; failHint: string; skipHint: 
       'Often a spent usage limit or a logged-out CLI; run `claude` on the Mac. The next engine takes over meanwhile.',
     skipHint: 'Install and log in to the Claude CLI on the Mac.',
   },
+  codex: {
+    label: 'Codex CLI',
+    failHint: 'Often a spent usage limit or a logged-out CLI; run `codex login status` on the Mac.',
+    skipHint:
+      'Install the Codex CLI and run `codex login`, or restart `pnpm agent` after updating.',
+  },
   cursor: {
     label: 'Cursor CLI',
     failHint: 'Log in with `cursor-agent login` on the Mac.',
@@ -143,6 +150,7 @@ export class AiService {
     this.clis = d.host
       ? {
           claude: new ClaudeCliProvider(d.host),
+          codex: new CodexCliProvider(d.host),
           cursor: new CursorCliProvider(d.host),
           antigravity: new AntigravityCliProvider(d.host),
         }

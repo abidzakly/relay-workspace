@@ -39,6 +39,7 @@ export function useAgentModels() {
       claude: [...CLAUDE_MODELS],
       cursor: builtinCursorModels(),
       antigravity: [],
+      codex: [],
       source: 'builtin',
       accounts: { claude: null, cursor: null },
     }),

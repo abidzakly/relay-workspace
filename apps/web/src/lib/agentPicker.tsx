@@ -20,6 +20,8 @@ export function agentDefaultModel(cfg: AgentModels | undefined, agent: AgentKind
       return cfg?.planModel ?? AGENT_MODEL_CHOICES.claude[0].id;
     case 'cursor':
       return cfg?.cursorModel ?? AGENT_MODEL_CHOICES.cursor[0].id;
+    case 'codex':
+      return cfg?.codexModel ?? AGENT_DEFAULT_MODEL;
     default:
       return cfg?.antigravityModel ?? AGENT_DEFAULT_MODEL;
   }
@@ -48,10 +50,10 @@ export function useAgentPicker(agentPick: AgentKind | null, modelPick: string | 
   const agent = agentPick ?? settings?.agentPreference ?? 'claude';
   const cfg = settings?.agentModels;
   const models: { id: string; label: string }[] =
-    agent === 'antigravity'
+    agent === 'antigravity' || agent === 'codex'
       ? [
           { id: AGENT_DEFAULT_MODEL, label: t('cockpit.agentDefaultModel') },
-          ...(catalog?.antigravity ?? []).map((f) => ({ id: f.defaultId, label: f.label })),
+          ...(catalog?.[agent] ?? []).map((f) => ({ id: f.defaultId, label: f.label })),
         ]
       : [...AGENT_MODEL_CHOICES[agent]];
   const fallback = agentDefaultModel(cfg, agent);

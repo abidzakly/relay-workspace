@@ -45,6 +45,8 @@ export const shell: Messages<typeof en> = {
     cursor_cli: 'Cursor',
     cursor_cliHint: 'Claude tidak tersedia: Cursor menjawab aksi AI.',
     antigravity_cli: 'Antigravity',
+    codex_cli: 'Codex',
+    codex_cliHint: 'Claude tidak tersedia: Codex menjawab aksi AI.',
     antigravity_cliHint: 'Claude dan Cursor tidak tersedia: Antigravity menjawab aksi AI.',
     none: 'AI mati',
     noneHint: 'Tidak ada mesin AI yang tersedia.',

@@ -6,6 +6,7 @@
  *  - Claude CLI, model outside the plan (Fable 5.2 on Pro): "Fable 5.2 requires usage credits. Switch to another model…".
  *  - Cursor CLI, stderr: "Cannot use this model: x. Available models: …".
  *  - Anthropic API: 404 `not_found_error` (mapped to "model not found" in the provider).
+ *  - Codex CLI: "The 'x' model is not supported when using Codex with a ChatGPT account."
  *  - Antigravity CLI: "invalid model selection (--model "x" …): model x is not recognized as a known model…".
  */
 
@@ -18,6 +19,7 @@ const PATTERNS = [
   /unrecognized_model/i,
   /not_found_error/i,
   /model not found/i,
+  /model is not supported when using codex/i,
   /invalid model selection/i,
   /not recognized as a known model/i,
   /unknown model/i,

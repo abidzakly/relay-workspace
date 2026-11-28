@@ -14,6 +14,7 @@ export const cockpit: Messages<typeof en> = {
   agentDefaultModel: 'Bawaan CLI',
   kind: {
     claude: 'Claude',
+    codex: 'Codex',
     cursor: 'Cursor',
     antigravity: 'Antigravity',
     shell: 'Shell',

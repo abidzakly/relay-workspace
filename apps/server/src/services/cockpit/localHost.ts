@@ -52,6 +52,7 @@ import { hostAgentModels, type HostAgentModels } from './agentAccount';
 import { claudeAvailability, runClaudeCli } from './claudeCli';
 import { cursorAvailability, runCursorCli } from './cursorCli';
 import { antigravityAvailability, runAntigravityCli } from './antigravityCli';
+import { codexAvailability, runCodexCli } from './codexCli';
 import {
   CockpitHostError,
   type AiRunRequest,
@@ -106,6 +107,7 @@ export class LocalCockpitHost implements CockpitHost {
       claude: claudeAvailability(refresh),
       cursor: cursorAvailability(refresh),
       antigravity: antigravityAvailability(refresh),
+      codex: codexAvailability(refresh),
     });
   }
 
@@ -115,6 +117,8 @@ export class LocalCockpitHost implements CockpitHost {
         return runCursorCli(req);
       case 'antigravity':
         return runAntigravityCli(req);
+      case 'codex':
+        return runCodexCli(req);
       default:
         return runClaudeCli(req);
     }

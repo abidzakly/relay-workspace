@@ -17,11 +17,12 @@ export function registerAiModelRoutes(app: FastifyInstance, host: CockpitHost | 
   app.get('/api/ai/models', async (req): Promise<AgentModelCatalog> => {
     const refresh = (req.query as { refresh?: string } | undefined)?.refresh === '1';
     const live = await (host?.agentModels?.(refresh) ?? Promise.resolve(null)).catch(() => null);
-    const accounts = live?.accounts ?? { claude: null, cursor: null };
+    const accounts = live?.accounts ?? { claude: null, cursor: null, codex: null };
     return {
       claude: claudeModelsFor(accounts),
       cursor: live?.cursor ? groupCursorModels(live.cursor) : builtinCursorModels(),
       antigravity: live?.antigravity ? groupCursorModels(live.antigravity) : [],
+      codex: live?.codex ? groupCursorModels(live.codex) : [],
       source: live?.cursor ? 'live' : 'builtin',
       accounts,
     };
