@@ -9,9 +9,11 @@ export const cockpit = {
     terminal: 'Terminal',
     files: 'Files',
   },
+  agentDefaultModel: "The CLI's default",
   kind: {
     claude: 'Claude',
     cursor: 'Cursor',
+    antigravity: 'Antigravity',
     shell: 'Shell',
     web: 'Web',
     flutter: 'Run',

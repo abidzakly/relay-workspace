@@ -86,7 +86,7 @@ const QueueBody = z
     cardId: z.string().min(1).max(64),
     parentCardId: z.string().min(1).max(64),
     workspaceId: WorkspaceIdSchema,
-    agent: z.enum(['claude', 'cursor']),
+    agent: AgentKindSchema,
     existing: z.enum(['replace', 'reuse']).optional(),
     extraPrompt: z.string().max(8_000).optional(),
     figmaUrl: z.string().max(4_000).optional(),
@@ -113,7 +113,7 @@ const CardStartBody = z
     cardId: z.string().min(1).max(64),
     workspaceId: WorkspaceIdSchema,
     base: z.string().min(1).max(255),
-    agent: z.enum(['claude', 'cursor']).nullable(),
+    agent: AgentKindSchema.nullable(),
     replace: z.boolean().optional(),
     /** The card's branch already exists: `replace` resets it to the base, `reuse` checks it out as it is. */
     existing: z.enum(['replace', 'reuse']).optional(),
@@ -171,7 +171,7 @@ const ThreadAgentBody = z
     discussionId: z.string().regex(DISCUSSION_ID_RE),
     mode: z.enum(['review', 'fix']),
     /** Unset = Settings' coding agent / plan model. */
-    agent: z.enum(['claude', 'cursor']).optional(),
+    agent: AgentKindSchema.optional(),
     model: z
       .string()
       .regex(/^[a-z0-9.-]{1,64}$/i)
@@ -189,7 +189,7 @@ const MrReviseBody = z
     repoId: RepoIdSchema,
     iid: z.number().int().positive(),
     /** Unset = Settings' coding agent / plan model. */
-    agent: z.enum(['claude', 'cursor']).optional(),
+    agent: AgentKindSchema.optional(),
     model: z
       .string()
       .regex(/^[a-z0-9.-]{1,64}$/i)

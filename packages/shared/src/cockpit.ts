@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AgentEffortSchema, type AgentKind } from './ai';
+import { AGENT_KINDS, AgentEffortSchema, type AgentKind } from './ai';
 import { EpochMsSchema, FlavorSchema, RepoIdSchema } from './common';
 
 /** Mobile Dev Cockpit shared shapes. */
@@ -90,18 +90,18 @@ export const WsFileWriteSchema = z
 
 // ───────────────────────────── sessions ─────────────────────────────
 
-export const SESSION_KINDS = ['claude', 'cursor', 'shell', 'web', 'flutter'] as const;
+export const SESSION_KINDS = [...AGENT_KINDS, 'shell', 'web', 'flutter'] as const;
 export const SessionKindSchema = z.enum(SESSION_KINDS);
 export type SessionKind = z.infer<typeof SessionKindSchema>;
 
 export const SESSION_STATES = ['running', 'idle', 'exited'] as const;
 
 /** Agents shown as a conversation document (stream-json) rather than a terminal. */
-export const isConversationKind = (kind: SessionKind): boolean =>
-  kind === 'claude' || kind === 'cursor';
+export const isConversationKind = (kind: SessionKind): kind is AgentKind =>
+  (AGENT_KINDS as readonly string[]).includes(kind);
 
 /**
- * An agent session (Claude or Cursor) is a document, not a terminal (`-p` over stream-json). Output: one `ConversationEvent` JSON per
+ * An agent session (any `AGENT_KINDS` entry) is a document, not a terminal (`-p` over stream-json). Output: one `ConversationEvent` JSON per
  * line on the session stream. Input: one `ConversationCommand` JSON per session input.
  */
 export const CONVERSATION_MODES = ['plan', 'acceptEdits'] as const;
@@ -208,7 +208,7 @@ export type SessionMrLink = z.infer<typeof SessionMrLinkSchema>;
  * An AI device-test session: Claude with only the bench and Marionette MCP tools, no file edits
  * and no shell. The bench tools reach the dashboard on `benchUrl` with a token scoped to this one run.
  */
-export const TEST_RUN_ENGINES = ['claude', 'cursor'] as const;
+export const TEST_RUN_ENGINES = AGENT_KINDS;
 export const TestRunEngineSchema = z.enum(TEST_RUN_ENGINES);
 export type TestRunEngine = z.infer<typeof TestRunEngineSchema>;
 /** Cursor models an AI device test may use: Auto (balanced) and Composer 2.5 Fast, nothing else. */
@@ -369,7 +369,7 @@ export interface QueuedCardStart {
   /** The parent card's Branch formula: the base of this card's branch. */
   parentBranch: string | null;
   workspaceId: string;
-  agent: 'claude' | 'cursor';
+  agent: AgentKind;
   status: 'queued' | 'starting' | 'started' | 'failed';
   error: string | null;
   errorCode: string | null;

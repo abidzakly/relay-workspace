@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
-import type { CardStartAttachment, QueuedCardStart } from '@relay/shared';
+import type { AgentKind, CardStartAttachment, QueuedCardStart } from '@relay/shared';
 import type { AppDb } from '../../db';
 import { branchPushes, cardStartQueue, mrs } from '../../db/schema';
 import type { EventBus } from '../../sync/eventBus';
@@ -21,7 +21,7 @@ import type { WorkspaceService } from './workspaces';
 const CHECK_MS = 60_000;
 
 interface Payload {
-  agent: 'claude' | 'cursor';
+  agent: AgentKind;
   existing?: ExistingBranch;
   extraPrompt?: string;
   figmaUrl?: string;

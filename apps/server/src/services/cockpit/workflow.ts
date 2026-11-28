@@ -15,6 +15,9 @@ import {
   type MrChatMessage,
   parseFigmaUrl,
   type RunBranchResult,
+  AGENT_KINDS,
+  ENGINE_CAPS,
+  isConversationKind,
 } from '@relay/shared';
 import type { ConfigStore } from '../../config/store';
 import type { AppDb } from '../../db';
@@ -68,13 +71,13 @@ export interface AttentionItem {
 const SUGGEST_CANDIDATES_MAX = 12;
 const SUGGEST_FILES_MAX = 60;
 
-const AGENT_KINDS = new Set(['claude', 'cursor']);
+const AGENT_KIND_SET = new Set<string>(AGENT_KINDS);
 
 type BriefSource = 'card' | 'mine' | 'figma';
 
 /** What the user put in the Make more changes / Propose changes dialog. */
 interface ReviseBrief {
-  agent?: 'claude' | 'cursor' | undefined;
+  agent?: AgentKind | undefined;
   model?: string | undefined;
   extraPrompt?: string | undefined;
   figmaUrl?: string | undefined;
@@ -204,7 +207,7 @@ export class CockpitWorkflowService {
   /** A running agent would have its files swapped underneath it. */
   private async refuseWhileAgentRuns(workspaceId: string): Promise<void> {
     const live = (await this.d.sessions.list()).some(
-      (s) => s.workspaceId === workspaceId && AGENT_KINDS.has(s.kind) && s.state !== 'exited',
+      (s) => s.workspaceId === workspaceId && AGENT_KIND_SET.has(s.kind) && s.state !== 'exited',
     );
     if (live) {
       throw new ActionError(
@@ -218,7 +221,7 @@ export class CockpitWorkflowService {
   /** A workspace another card cannot start in right now: an agent runs there, or its tree has changes. */
   private async busy(workspaceId: string): Promise<boolean> {
     const live = (await this.d.sessions.list()).some(
-      (s) => s.workspaceId === workspaceId && AGENT_KINDS.has(s.kind) && s.state !== 'exited',
+      (s) => s.workspaceId === workspaceId && AGENT_KIND_SET.has(s.kind) && s.state !== 'exited',
     );
     if (live) return true;
     const status = await this.d.host.wsStatus(this.d.workspaces.ref(workspaceId));
@@ -590,7 +593,7 @@ export class CockpitWorkflowService {
     iid: number;
     discussionId: string;
     mode: ThreadAgentMode;
-    agent?: 'claude' | 'cursor' | undefined;
+    agent?: AgentKind | undefined;
     model?: string | undefined;
     /** The thread's "Ask AI" chat so far, handed to the agent as context. */
     conversation?: readonly MrChatMessage[] | undefined;
@@ -682,7 +685,7 @@ export class CockpitWorkflowService {
               x.mr?.repoId === input.repoId &&
               x.mr.iid === input.iid &&
               x.workspaceId === workspaceId &&
-              (x.kind === 'claude' || x.kind === 'cursor') &&
+              isConversationKind(x.kind) &&
               (!input.agent || x.kind === input.agent) &&
               (x.state !== 'exited' || x.restorable === true),
           )
@@ -838,7 +841,7 @@ export class CockpitWorkflowService {
     const s = await this.d.sessions.startPreferred(workspaceId, {
       kind: agent,
       ...(input.model ? { model: input.model } : {}),
-      ...(agent === 'claude' ? { figma: { write: input.figmaWrite === true } } : {}),
+      ...(ENGINE_CAPS[agent].mcp ? { figma: { write: input.figmaWrite === true } } : {}),
     });
     // Cursor runs in its TUI, which needs a moment to draw before the first prompt.
     if (agent === 'cursor') await new Promise((r) => setTimeout(r, 2_500));
@@ -853,7 +856,7 @@ export class CockpitWorkflowService {
         extraPrompt: input.extraPrompt ?? null,
         attachments,
         failedAttachments: failed,
-        figma: agent === 'claude' ? { write: input.figmaWrite === true } : null,
+        figma: ENGINE_CAPS[agent].mcp ? { write: input.figmaWrite === true } : null,
       }),
     );
     return {
@@ -992,7 +995,7 @@ export class CockpitWorkflowService {
     cardId: string;
     workspaceId: string;
     base: string;
-    agent: 'claude' | 'cursor' | null;
+    agent: AgentKind | null;
     /** Legacy spelling of `existing: 'replace'`. */
     replace?: boolean;
     /** The card's branch already exists: reset it to the base, or check it out as it is. Unset = refuse. */
@@ -1111,7 +1114,7 @@ export class CockpitWorkflowService {
         kind: input.agent,
         cols: 100,
         rows: 30,
-        ...(input.agent === 'claude' ? { figma: { write: input.figmaWrite === true } } : {}),
+        ...(ENGINE_CAPS[input.agent].mcp ? { figma: { write: input.figmaWrite === true } } : {}),
       },
       { id: card.id, title: card.title },
     );
@@ -1132,7 +1135,7 @@ export class CockpitWorkflowService {
         extraPrompt: input.extraPrompt ?? null,
         attachments,
         failedAttachments: failed,
-        figma: input.agent === 'claude' ? { write: input.figmaWrite === true } : null,
+        figma: ENGINE_CAPS[input.agent].mcp ? { write: input.figmaWrite === true } : null,
         stackedOn: input.stackedOn ?? null,
       }),
     );

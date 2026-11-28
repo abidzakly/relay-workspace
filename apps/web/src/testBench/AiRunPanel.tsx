@@ -3,12 +3,14 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   CURSOR_TEST_MODELS,
+  TEST_RUN_ENGINES,
   type CursorTestModel,
   type TestBenchState,
   type TestRunEngine,
 } from '@relay/shared';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
+import { AgentOptions, useInstalledAgents } from '@/lib/agentPicker';
 import { describeError } from '@/lib/api';
 import { useResumeAiRun, useStartAiRun, useStopAiRun } from '@/lib/testBenchApi';
 
@@ -25,7 +27,7 @@ function readPrefs(): { engine: TestRunEngine; model: CursorTestModel } {
       model?: string;
     };
     return {
-      engine: v.engine === 'cursor' ? 'cursor' : 'claude',
+      engine: TEST_RUN_ENGINES.find((e) => e === v.engine) ?? 'claude',
       model: CURSOR_TEST_MODELS.find((m) => m === v.model) ?? 'auto',
     };
   } catch {
@@ -60,6 +62,7 @@ export function AiRunPanel({
   const resume = useResumeAiRun(repo, branch);
   const stop = useStopAiRun(repo, branch);
   const [prefs, setPrefs] = useState(readPrefs);
+  const agents = useInstalledAgents([prefs.engine]);
   const setPref = (next: { engine: TestRunEngine; model: CursorTestModel }) => {
     setPrefs(next);
     try {
@@ -85,8 +88,7 @@ export function AiRunPanel({
             value={prefs.engine}
             onChange={(e) => setPref({ ...prefs, engine: e.target.value as TestRunEngine })}
           >
-            <option value="claude">Claude</option>
-            <option value="cursor">Cursor</option>
+            <AgentOptions agents={agents} />
           </Select>
           {prefs.engine === 'cursor' && (
             <Select

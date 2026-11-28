@@ -1,5 +1,6 @@
 import {
   AgentKindSchema,
+  SessionKindSchema,
   FigmaToolsProfileSchema,
   FlavorSchema,
   FlutterRunModeSchema,
@@ -138,7 +139,7 @@ const SessionStart = z.object({
   testRun: TestRunProfileSchema.optional(),
   figma: FigmaToolsProfileSchema.optional(),
   ref: RefSchema,
-  kind: z.enum(['claude', 'cursor', 'shell', 'web', 'flutter']),
+  kind: SessionKindSchema,
   script: WebScriptSchema.optional(),
   deviceId: z
     .string()

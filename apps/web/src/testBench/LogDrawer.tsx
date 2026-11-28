@@ -43,7 +43,7 @@ export function LogDrawer({
   // The run's own session while it is live; afterwards (the run is gone server-side) the workspace's last agent.
   const agent =
     inWs.find((s) => s.id === ai.data?.sessionId) ??
-    latest(inWs.filter((s) => s.kind === 'claude' || s.kind === 'cursor'));
+    latest(inWs.filter((s) => isConversationKind(s.kind)));
   const app =
     inWs.find((s) => s.id === ai.data?.flutterSessionId) ??
     latest(inWs.filter((s) => s.kind === 'flutter' || s.kind === 'web'));
