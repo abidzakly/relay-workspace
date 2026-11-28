@@ -9,7 +9,7 @@ import { git, guardFile } from './workspaceFs';
  * untouched. Safe to repeat: nothing is written when a file is already up to date.
  */
 
-const RULES = `# Tests: skip for now
+export const AGENT_RULES = `# Tests: skip for now
 Until the user says otherwise:
 - Do not create, update, or run tests.
 - Do not check whether a failure already exists on HEAD or the base branch. Skip worktree, stash, or checkout comparisons for this purpose.
@@ -29,11 +29,11 @@ description: Standing rules from Relay
 alwaysApply: true
 ---
 
-${RULES}`;
+${AGENT_RULES}`;
 
 /** `existing` with the rules block added or refreshed; everything else in the file is kept. Pure. */
 export function withRulesBlock(existing: string | null): string {
-  const block = `${BEGIN}\n${RULES}${END}\n`;
+  const block = `${BEGIN}\n${AGENT_RULES}${END}\n`;
   if (!existing) return block;
   const start = existing.indexOf(BEGIN);
   const end = existing.indexOf(END, start);

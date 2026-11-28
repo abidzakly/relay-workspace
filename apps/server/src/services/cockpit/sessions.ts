@@ -30,6 +30,8 @@ import { ClaudeConversation } from './claudeConversation';
 import { CursorConversation } from './cursorConversation';
 import { ANTIGRAVITY_BIN, ANTIGRAVITY_MODEL } from './antigravityCli';
 import { AntigravityConversation } from './antigravityConversation';
+import { CODEX_BIN, CODEX_MODEL } from './codexCli';
+import { CodexConversation } from './codexConversation';
 import { CURSOR_BIN, CURSOR_MODEL } from './cursorCli';
 import { CockpitHostError } from './host';
 import type { PersistedSpec, SessionStore } from './sessionStore';
@@ -312,6 +314,31 @@ export const ANTIGRAVITY_TEST_SETTINGS = {
   },
 };
 
+/** A TOML string (`-c key=value` parses the value as TOML): JSON's escaping is valid for a basic string. */
+const toml = (v: string) => JSON.stringify(v);
+
+/**
+ * `-c` overrides that give a Codex device test the bench and Marionette MCP servers for this run only (no
+ * `.codex/config.toml` is written anywhere). The run's token is scoped to this one run.
+ */
+export function codexTestRunArgs(t: TestRunProfile): string[] {
+  const out: string[] = [];
+  for (const [name, raw] of Object.entries(testRunMcpServers(t))) {
+    const srv = raw as { command: string; args?: string[]; env?: Record<string, string> };
+    out.push('-c', `mcp_servers.${name}.command=${toml(srv.command)}`);
+    // Headless Codex cannot ask: the run's own bench and Marionette tools are approved up front (nothing else is).
+    out.push('-c', `mcp_servers.${name}.default_tools_approval_mode="approve"`);
+    out.push('-c', `mcp_servers.${name}.args=[${(srv.args ?? []).map(toml).join(',')}]`);
+    if (srv.env) {
+      const env = Object.entries(srv.env)
+        .map(([k, v]) => `${k}=${toml(v)}`)
+        .join(',');
+      out.push('-c', `mcp_servers.${name}.env={${env}}`);
+    }
+  }
+  return out;
+}
+
 function testRunMcpServers(t: TestRunProfile): Record<string, unknown> {
   const serverRoot = serverPackageRoot();
   const script = join(serverRoot, 'src', 'agentTools', 'benchMcp.ts');
@@ -518,7 +545,12 @@ export function commandFor(
         title: 'Antigravity',
       };
     case 'codex':
-      throw new CockpitHostError('validation', 'Codex sessions are not available yet.', 422);
+      // The driver adds exec/resume, the sandbox and the prompt. Unset model = Codex's own default.
+      return {
+        file: CODEX_BIN,
+        args: agentModel && agentModel !== CODEX_MODEL ? ['-m', agentModel] : [],
+        title: 'Codex',
+      };
     case 'shell': {
       const fallback = defaultShell();
       return /\/(zsh|bash|fish|sh)$/.test(shell)
@@ -544,11 +576,13 @@ function devServerEnv(port: number): Record<string, string> {
   return { ...env, ...webEnv(port) };
 }
 
-type Conversation = ClaudeConversation | CursorConversation | AntigravityConversation;
+type Conversation =
+  ClaudeConversation | CursorConversation | AntigravityConversation | CodexConversation;
 const isConversation = (p: NodePtyProcess | null): p is Conversation =>
   p instanceof ClaudeConversation ||
   p instanceof CursorConversation ||
-  p instanceof AntigravityConversation;
+  p instanceof AntigravityConversation ||
+  p instanceof CodexConversation;
 
 function stopProcess(proc: NodePtyProcess): void {
   if (isConversation(proc)) {
@@ -704,6 +738,7 @@ export class SessionManager {
   ): Spawned {
     const cursorTest = i.testRun && i.kind === 'cursor' ? i.testRun : null;
     const agyTest = i.testRun && i.kind === 'antigravity' ? i.testRun : null;
+    const codexTest = i.testRun && i.kind === 'codex' ? i.testRun : null;
     const mcpConfig =
       i.testRun && i.kind === 'claude' ? writeTestRunMcpConfig(i.testRun) : undefined;
     // Figma is for coding sessions; a device test keeps its own strict tool set.
@@ -726,6 +761,11 @@ export class SessionManager {
       cmd.args = [];
       cmd.title = 'Antigravity · device test';
     }
+    if (codexTest) {
+      // A device test runs on Codex's default model, read-only, with the bench tools of this run.
+      cmd.args = codexTestRunArgs(codexTest);
+      cmd.title = 'Codex · device test';
+    }
     if (resume && i.kind === 'claude') {
       const at = cmd.args.indexOf('--permission-mode');
       if (at >= 0 && resume.mode) cmd.args[at + 1] = resume.mode;
@@ -742,69 +782,83 @@ export class SessionManager {
     let proc: NodePtyProcess;
     try {
       proc =
-        i.kind === 'antigravity'
-          ? new AntigravityConversation({
+        i.kind === 'codex'
+          ? new CodexConversation({
               file: cmd.file,
               args: cmd.args,
               cwd,
               env: sessionEnv(),
               ...(i.model ? { model: i.model } : {}),
-              ...(agyTest
-                ? { startMode: 'acceptEdits' as const, fixedSettings: ANTIGRAVITY_TEST_SETTINGS }
+              ...(codexTest
+                ? { startMode: 'acceptEdits' as const, readOnly: true }
                 : {
                     startMode: resume?.mode ?? ('plan' as const),
                     ...(resume?.id ? { resumeId: resume.id } : {}),
                   }),
             })
-          : i.kind === 'cursor'
-            ? new CursorConversation({
+          : i.kind === 'antigravity'
+            ? new AntigravityConversation({
                 file: cmd.file,
                 args: cmd.args,
                 cwd,
                 env: sessionEnv(),
                 ...(i.model ? { model: i.model } : {}),
-                ...(cursorTest
-                  ? { startMode: 'acceptEdits' as const }
+                ...(agyTest
+                  ? { startMode: 'acceptEdits' as const, fixedSettings: ANTIGRAVITY_TEST_SETTINGS }
                   : {
                       startMode: resume?.mode ?? ('plan' as const),
-                      forceAfterPlan: true,
                       ...(resume?.id ? { resumeId: resume.id } : {}),
                     }),
               })
-            : i.kind === 'web' && i.web
-              ? new ChainedPty(
-                  i.web.steps,
-                  (step, cols, rows) => {
-                    const spec = ptySpec(step.file, step.args);
-                    return this.pty!.spawn(spec.file, spec.args, {
+            : i.kind === 'cursor'
+              ? new CursorConversation({
+                  file: cmd.file,
+                  args: cmd.args,
+                  cwd,
+                  env: sessionEnv(),
+                  ...(i.model ? { model: i.model } : {}),
+                  ...(cursorTest
+                    ? { startMode: 'acceptEdits' as const }
+                    : {
+                        startMode: resume?.mode ?? ('plan' as const),
+                        forceAfterPlan: true,
+                        ...(resume?.id ? { resumeId: resume.id } : {}),
+                      }),
+                })
+              : i.kind === 'web' && i.web
+                ? new ChainedPty(
+                    i.web.steps,
+                    (step, cols, rows) => {
+                      const spec = ptySpec(step.file, step.args);
+                      return this.pty!.spawn(spec.file, spec.args, {
+                        name: 'xterm-256color',
+                        cols,
+                        rows,
+                        cwd,
+                        env: devServerEnv(i.web!.port),
+                      });
+                    },
+                    { cols: i.cols, rows: i.rows },
+                  )
+                : i.kind === 'claude'
+                  ? new ClaudeConversation({
+                      file: cmd.file,
+                      args: cmd.args,
+                      cwd: i.cwd,
+                      env: sessionEnv(),
+                      ...(i.model ? { model: i.model } : {}),
+                      ...(i.execModel ? { execModel: i.execModel } : {}),
+                      ...(i.execEffort ? { execEffort: i.execEffort } : {}),
+                      ...(i.execSwitch ? { execSwitch: i.execSwitch } : {}),
+                      ...(resume?.mode ? { startMode: resume.mode } : {}),
+                    })
+                  : this.pty!.spawn(ptyCmd.file, ptyCmd.args, {
                       name: 'xterm-256color',
-                      cols,
-                      rows,
+                      cols: i.cols,
+                      rows: i.rows,
                       cwd,
-                      env: devServerEnv(i.web!.port),
+                      env: sessionEnv(),
                     });
-                  },
-                  { cols: i.cols, rows: i.rows },
-                )
-              : i.kind === 'claude'
-                ? new ClaudeConversation({
-                    file: cmd.file,
-                    args: cmd.args,
-                    cwd: i.cwd,
-                    env: sessionEnv(),
-                    ...(i.model ? { model: i.model } : {}),
-                    ...(i.execModel ? { execModel: i.execModel } : {}),
-                    ...(i.execEffort ? { execEffort: i.execEffort } : {}),
-                    ...(i.execSwitch ? { execSwitch: i.execSwitch } : {}),
-                    ...(resume?.mode ? { startMode: resume.mode } : {}),
-                  })
-                : this.pty!.spawn(ptyCmd.file, ptyCmd.args, {
-                    name: 'xterm-256color',
-                    cols: i.cols,
-                    rows: i.rows,
-                    cwd,
-                    env: sessionEnv(),
-                  });
     } catch (e) {
       if (testDir) rmSync(cwd, { recursive: true, force: true });
       if (mcpConfig) rmSync(mcpConfig, { force: true });
