@@ -120,6 +120,7 @@ export function runJsonCli(
   args: string[],
   req: Pick<AiRunRequest, 'prompt' | 'timeoutMs'>,
   parse: (out: CliOutput) => string = (o) => parseClaudeEnvelope(o.stdout, name),
+  env: NodeJS.ProcessEnv = process.env,
 ): Promise<{ text: string }> {
   return new Promise((resolve, reject) => {
     const l = launchSpec(bin, args);
@@ -127,7 +128,7 @@ export function runJsonCli(
       windowsVerbatimArguments: l.windowsVerbatimArguments,
       cwd: aiWorkDir(),
       stdio: ['pipe', 'pipe', 'pipe'],
-      env: process.env,
+      env,
     });
     let out = '';
     let err = '';

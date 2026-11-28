@@ -1,5 +1,7 @@
 import {
-  AgentKindSchema,
+  CliKindSchema,
+  HermesOpSchema,
+  MODEL_ID_RE,
   ClaudeBackendProfileSchema,
   SessionKindSchema,
   FigmaToolsProfileSchema,
@@ -21,8 +23,8 @@ import type { LocalCockpitHost } from '../services/cockpit/localHost';
 
 const AiSchema = z.object({
   prompt: z.string().min(1).max(2_000_000),
-  model: z.string().regex(/^[a-z0-9.-]{1,64}$/),
-  engine: AgentKindSchema.optional(),
+  model: z.string().regex(MODEL_ID_RE),
+  engine: CliKindSchema.optional(),
   effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
   timeoutMs: z
     .number()
@@ -372,6 +374,16 @@ export function registerCockpitAgentRoutes(app: FastifyInstance, host: LocalCock
       if (!res.writableEnded) res.end();
     },
   );
+
+  app.post('/v1/cockpit/hermes', async (req, reply) => {
+    const p = HermesOpSchema.safeParse(req.body);
+    if (!p.success) return reply.code(422).send({ error: 'invalid request', code: 'validation' });
+    try {
+      return await host.hermes(p.data);
+    } catch (e) {
+      return sendHostError(reply, e);
+    }
+  });
 
   app.post('/v1/cockpit/ai', { bodyLimit: 8 * 1024 * 1024 }, async (req, reply) => {
     const p = AiSchema.safeParse(req.body);

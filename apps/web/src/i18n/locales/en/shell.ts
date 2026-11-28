@@ -44,6 +44,8 @@ export const shell = {
     cursor_cliHint: 'Claude is not available: Cursor answers AI actions.',
     antigravity_cli: 'Antigravity',
     codex_cli: 'Codex',
+    hermes_cli: 'Hermes',
+    hermes_cliHint: 'Claude is not available: Hermes answers AI actions.',
     codex_cliHint: 'Claude is not available: Codex answers AI actions.',
     antigravity_cliHint: 'Claude and Cursor are not available: Antigravity answers AI actions.',
     zai_api: 'GLM',

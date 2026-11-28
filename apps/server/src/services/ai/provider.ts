@@ -9,12 +9,13 @@ import {
   apiProviderOf,
   type AiProvidersConfig,
   type AgentEffort,
-  type AgentKind,
+  type CliKind,
   type AiEngine,
   type AiTemplate,
 } from '@relay/shared';
 import { ANTIGRAVITY_MODEL } from '../cockpit/antigravityCli';
 import { CODEX_MODEL } from '../cockpit/codexCli';
+import { HERMES_MODEL } from '../cockpit/hermesCli';
 import { CURSOR_MODEL } from '../cockpit/cursorCli';
 import type { CockpitHost } from '../cockpit/host';
 
@@ -42,6 +43,7 @@ export function builtInModel(
   if (engine === 'cursor_cli') return CURSOR_MODEL;
   if (engine === 'antigravity_cli') return ANTIGRAVITY_MODEL;
   if (engine === 'codex_cli') return CODEX_MODEL;
+  if (engine === 'hermes_cli') return HERMES_MODEL;
   const p = apiProviderOf(engine);
   if (p && p !== 'anthropic') {
     const set = p === 'compat' ? providers?.compat.model : providers?.[p].model;
@@ -110,7 +112,7 @@ export function extractJson(text: string): unknown {
 async function completeOnHost<S extends z.ZodType>(
   host: CockpitHost,
   req: AiCompleteRequest<S>,
-  run: { engine: AgentKind; model: string; timeoutMs: number },
+  run: { engine: CliKind; model: string; timeoutMs: number },
 ): Promise<z.infer<S>> {
   const schema = JSON.stringify(z.toJSONSchema(req.schema));
   const prompt = `${req.prompt}
@@ -196,6 +198,22 @@ export class CodexCliProvider implements AiProvider {
  * Anthropic gets structured outputs; the compatible ones get the schema in the prompt and the answer validated, like
  * the CLIs, since they may not support `output_config`.
  */
+export class HermesCliProvider implements AiProvider {
+  readonly engine = 'hermes_cli' as const;
+  constructor(
+    private readonly host: CockpitHost,
+    private readonly timeoutMs = 180_000,
+  ) {}
+
+  complete<S extends z.ZodType>(req: AiCompleteRequest<S>): Promise<z.infer<S>> {
+    return completeOnHost(this.host, req, {
+      engine: 'hermes',
+      model: req.model ?? HERMES_MODEL,
+      timeoutMs: this.timeoutMs,
+    });
+  }
+}
+
 export class AnthropicApiProvider implements AiProvider {
   readonly engine: AiEngine;
   private readonly client: Anthropic;

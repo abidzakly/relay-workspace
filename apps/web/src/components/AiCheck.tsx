@@ -74,6 +74,11 @@ const ENGINE: Record<AiEngineStatus['engine'], { label: string; tone: string; hi
     tone: 'text-warning',
     hint: 'Claude and Cursor are not available: Antigravity answers AI actions.',
   },
+  hermes_cli: {
+    label: 'Hermes',
+    tone: 'text-warning',
+    hint: 'Claude is not available: Hermes answers AI actions.',
+  },
   zai_api: { label: 'GLM', tone: 'text-warning', hint: 'GLM answers AI actions.' },
   deepseek_api: { label: 'DeepSeek', tone: 'text-warning', hint: 'DeepSeek answers AI actions.' },
   compat_api: {

@@ -7,7 +7,7 @@ import {
   AGENT_LABELS,
   agentModelLabel,
   kindOf,
-  type AgentKind,
+  type CliKind,
   type AiGeneratedBy,
 } from '@relay/shared';
 import { SPRING } from '@/lib/motion/presets';
@@ -22,7 +22,7 @@ import { useReducedMotion } from '@/workspace/useMedia';
  */
 
 export interface ModelFallback {
-  agent: AgentKind;
+  agent: CliKind;
   from: string;
   to: string;
   reason?: string | undefined;

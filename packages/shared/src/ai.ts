@@ -33,6 +33,20 @@ export const AGENT_KINDS = ['claude', 'codex', 'cursor', 'antigravity'] as const
 export const AgentKindSchema = z.enum(AGENT_KINDS);
 export type AgentKind = z.infer<typeof AgentKindSchema>;
 
+/**
+ * Every agent CLI Relay can ask for a one-shot answer: the session agents plus Hermes, which has no session (its
+ * shared gateway keeps the environment of whoever started it, so a plan turn cannot be kept from writing).
+ */
+export const CLI_KINDS = [...AGENT_KINDS, 'hermes'] as const;
+export const CliKindSchema = z.enum(CLI_KINDS);
+export type CliKind = z.infer<typeof CliKindSchema>;
+
+/**
+ * A model id as Settings stores it. Wider than the CLIs' own ids: Hermes models read `provider:vendor/model:tag`
+ * (e.g. `nous:upstage/solar-mini4:free`). Each runner checks the shape its CLI takes.
+ */
+export const MODEL_ID_RE = /^[a-z0-9][a-z0-9._:/@+-]{0,159}$/i;
+
 export const AI_ENGINES = [
   'claude_cli',
   'anthropic_api',
@@ -42,6 +56,7 @@ export const AI_ENGINES = [
   'zai_api',
   'deepseek_api',
   'compat_api',
+  'hermes_cli',
 ] as const;
 export type AiEngine = (typeof AI_ENGINES)[number];
 export const AiEngineSchema = z.enum(AI_ENGINES);
@@ -55,6 +70,7 @@ export const ENGINE_ORDER: readonly AiEngine[] = [
   'codex_cli',
   'cursor_cli',
   'antigravity_cli',
+  'hermes_cli',
   'anthropic_api',
   'zai_api',
   'deepseek_api',
@@ -98,12 +114,12 @@ export function apiProviderOf(engine: AiEngine): ApiProvider | null {
 }
 
 /** The CLI engine of an agent: `claude` gives `claude_cli`. */
-export const engineOf = (kind: AgentKind): AiEngine => `${kind}_cli`;
+export const engineOf = (kind: CliKind): AiEngine => `${kind}_cli`;
 
 /** The agent behind a CLI engine; `null` for the Anthropic API. */
-export function kindOf(engine: AiEngine): AgentKind | null {
+export function kindOf(engine: AiEngine): CliKind | null {
   const kind = engine.endsWith('_cli') ? engine.slice(0, -'_cli'.length) : '';
-  return (AGENT_KINDS as readonly string[]).includes(kind) ? (kind as AgentKind) : null;
+  return (CLI_KINDS as readonly string[]).includes(kind) ? (kind as CliKind) : null;
 }
 
 /** What each agent supports, so code asks `ENGINE_CAPS[kind].mcp` instead of `kind === 'claude'`. */
@@ -121,7 +137,15 @@ export interface EngineCaps {
   /** Image attachments go to the agent as images, not only as file paths. */
   images: boolean;
 }
-export const ENGINE_CAPS: Readonly<Record<AgentKind, EngineCaps>> = {
+export const ENGINE_CAPS: Readonly<Record<CliKind, EngineCaps>> = {
+  hermes: {
+    effort: true,
+    mcp: false,
+    liveModelSwitch: false,
+    planApproval: false,
+    cacheAsFallback: false,
+    images: true,
+  },
   claude: {
     effort: true,
     mcp: true,
@@ -163,10 +187,7 @@ export const AiModelChoiceSchema = z.object({
   /** Preferred agent (tried first); unset = automatic, in `ENGINE_ORDER`. */
   engine: AiEngineSchema.optional(),
   /** Model id for that agent; unset = built-in default. */
-  model: z
-    .string()
-    .regex(/^[a-z0-9.-]{1,64}$/i)
-    .optional(),
+  model: z.string().regex(MODEL_ID_RE).optional(),
   /** Engines with `ENGINE_CAPS[kind].effort` (and the API): thinking effort; unset = by tier (low for quick answers, medium otherwise). */
   effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
 });
@@ -229,12 +250,14 @@ export const ENGINE_LABELS: Readonly<Record<AiEngine, string>> = {
   cursor_cli: 'Cursor',
   antigravity_cli: 'Antigravity',
   codex_cli: 'Codex',
+  hermes_cli: 'Hermes',
   zai_api: 'GLM (Z.ai)',
   deepseek_api: 'DeepSeek',
   compat_api: 'Custom API',
 };
 /** Agent names for pickers: "Claude", "Cursor", "Antigravity". */
-export const AGENT_LABELS: Readonly<Record<AgentKind, string>> = {
+export const AGENT_LABELS: Readonly<Record<CliKind, string>> = {
+  hermes: 'Hermes',
   claude: 'Claude',
   codex: 'Codex',
   cursor: 'Cursor',

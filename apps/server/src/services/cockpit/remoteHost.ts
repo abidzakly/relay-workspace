@@ -33,6 +33,7 @@ import {
   type SessionStartOpts,
   type WsRef,
   type WsValidation,
+  type HermesOp,
 } from './host';
 import type { DiffMode, WsStatus } from './workspaceFs';
 
@@ -80,6 +81,10 @@ export class RemoteCockpitHost implements CockpitHost {
     return viaAgent(() =>
       this.agent.json<{ text: string }>('POST', '/v1/cockpit/ai', req, req.timeoutMs + 10_000),
     );
+  }
+
+  hermes(o: HermesOp): Promise<unknown> {
+    return viaAgent(() => this.agent.json<unknown>('POST', '/v1/cockpit/hermes', o, 60_000));
   }
 
   agentModels(refresh = false): Promise<HostAgentModels> {

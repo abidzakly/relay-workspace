@@ -23,6 +23,7 @@ export function registerAiModelRoutes(app: FastifyInstance, host: CockpitHost | 
       cursor: live?.cursor ? groupCursorModels(live.cursor) : builtinCursorModels(),
       antigravity: live?.antigravity ? groupCursorModels(live.antigravity) : [],
       codex: live?.codex ? groupCursorModels(live.codex) : [],
+      ...(live?.hermes ? { hermes: live.hermes } : {}),
       source: live?.cursor ? 'live' : 'builtin',
       accounts,
     };

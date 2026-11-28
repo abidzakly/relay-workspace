@@ -5,6 +5,7 @@ import { CockpitHostError, type CockpitHost } from '../../services/cockpit/host'
 import { registerAiModelRoutes } from './aiModels';
 import {
   AgentKindSchema,
+  HermesOpSchema,
   DeckExplainRequestSchema,
   DeckGradeRequestSchema,
   DeckOpenRequestSchema,
@@ -281,6 +282,20 @@ export function registerCockpitRoutes(app: FastifyInstance, deps: CockpitDeps): 
   if (deps.devices) registerDeviceRoutes(app, deps.devices);
   if (deps.aiRun && deps.evidenceDir) registerBenchRunRoutes(app, deps.aiRun, deps.evidenceDir);
   app.get('/api/ai/status', async () => deps.ai.status());
+  // Hermes logins and keys go to the Mac's Hermes (its own credential pool); the key passes through, never stored.
+  app.post('/api/ai/hermes', async (req) => {
+    const op = parseWith(HermesOpSchema, req.body);
+    if (!deps.host?.hermes) {
+      throw new CockpitHostError(
+        'unsupported',
+        'The host agent is too old for Hermes: restart `pnpm agent`.',
+        409,
+      );
+    }
+    const out = await deps.host.hermes(op);
+    if (op.op !== 'keyProviders' && op.op !== 'loginState') deps.ai.forgetHealth();
+    return out;
+  });
   app.get('/api/ai/engines', async (req) =>
     deps.ai.engines((req.query as { refresh?: string } | undefined)?.refresh === '1'),
   );
