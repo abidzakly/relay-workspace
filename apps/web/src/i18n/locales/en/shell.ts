@@ -43,6 +43,8 @@ export const shell = {
     cursor_cli: 'Cursor',
     cursor_cliHint: 'Claude is not available: Cursor answers AI actions.',
     antigravity_cli: 'Antigravity',
+    codex_cli: 'Codex',
+    codex_cliHint: 'Claude is not available: Codex answers AI actions.',
     antigravity_cliHint: 'Claude and Cursor are not available: Antigravity answers AI actions.',
     none: 'AI off',
     noneHint: 'No AI engine is available.',

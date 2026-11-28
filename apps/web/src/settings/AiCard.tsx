@@ -32,6 +32,7 @@ const ENGINE_NAME: Record<AiEngine, string> = {
   anthropic_api: 'Anthropic API',
   cursor_cli: 'Cursor CLI',
   antigravity_cli: 'Antigravity CLI',
+  codex_cli: 'Codex CLI',
 };
 
 /** The agent whose models a choice picks from: the chosen CLI's, else Claude's (the automatic engine and the API). */
@@ -161,31 +162,33 @@ export function AiCard({ settings }: { settings: GlobalConfigPublic }) {
             onChange={(cursorModel) => cursorModel && patchModels({ cursorModel })}
           />
         </div>
-        {agents.includes('antigravity') && (
-          <div className="grid gap-2 rounded-surface border border-hairline p-4">
-            <p className="text-xs text-muted-foreground">
-              {t('settings.aiEngines.antigravityModelHint')}
-            </p>
-            <ModelPicker
-              agent="antigravity"
-              label={t('settings.aiEngines.antigravityModel')}
-              defaultLabel={t('settings.aiEngines.agentDefault')}
-              value={settings.agentModels.antigravityModel}
-              disabled={save.isPending}
-              onChange={(antigravityModel) =>
-                save.mutate({
-                  patch: (s) => {
-                    const { antigravityModel: _old, ...rest } = s.agentModels;
-                    return {
-                      ...s,
-                      agentModels: antigravityModel ? { ...rest, antigravityModel } : rest,
-                    };
-                  },
-                })
-              }
-            />
-          </div>
-        )}
+        {(['codex', 'antigravity'] as const)
+          .filter((k) => agents.includes(k))
+          .map((k) => {
+            const key = k === 'codex' ? 'codexModel' : 'antigravityModel';
+            return (
+              <div key={k} className="grid gap-2 rounded-surface border border-hairline p-4">
+                <p className="text-xs text-muted-foreground">
+                  {t(`settings.aiEngines.${key}Hint` as const)}
+                </p>
+                <ModelPicker
+                  agent={k}
+                  label={t(`settings.aiEngines.${key}` as const)}
+                  defaultLabel={t('settings.aiEngines.agentDefault')}
+                  value={settings.agentModels[key]}
+                  disabled={save.isPending}
+                  onChange={(model) =>
+                    save.mutate({
+                      patch: (s) => {
+                        const { [key]: _old, ...rest } = s.agentModels;
+                        return { ...s, agentModels: model ? { ...rest, [key]: model } : rest };
+                      },
+                    })
+                  }
+                />
+              </div>
+            );
+          })}
       </Block>
 
       <Block

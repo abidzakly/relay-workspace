@@ -96,6 +96,8 @@ export const settings = {
     alsoUseHint: 'Relay works with any of these. Set one up and it joins your engines.',
     connect: {
       claude_cli: 'Install Claude Code on the Mac, then run `claude` and log in.',
+      codex_cli:
+        'Install the Codex CLI on the Mac, then run `codex login` (ChatGPT) or `codex login --device-auth`.',
       cursor_cli: 'Install the Cursor CLI on the Mac, then run `cursor-agent login`.',
       antigravity_cli:
         'Install the Antigravity CLI on the Mac, then run `agy` once and sign in with Google.',
@@ -112,6 +114,9 @@ export const settings = {
     automatic: 'Automatic',
     builtInDefault: 'Built-in default',
     agentDefault: "The CLI's default",
+    codexModel: 'Codex model',
+    codexModelHint:
+      'Codex plans in a read-only sandbox, then edits inside the workspace (sandboxed, no approvals) when you approve the plan.',
     antigravityModel: 'Antigravity model',
     antigravityModelHint:
       'Antigravity plans in plan mode with no edits or commands, then keeps one model when you approve the plan.',

@@ -28,11 +28,17 @@ export const AiTemplateSchema = z.enum(AI_TEMPLATES);
 export type AiTemplate = z.infer<typeof AiTemplateSchema>;
 
 /** Coding agents Relay can drive through their CLI, for one-shot AI answers and for interactive sessions. */
-export const AGENT_KINDS = ['claude', 'cursor', 'antigravity'] as const;
+export const AGENT_KINDS = ['claude', 'codex', 'cursor', 'antigravity'] as const;
 export const AgentKindSchema = z.enum(AGENT_KINDS);
 export type AgentKind = z.infer<typeof AgentKindSchema>;
 
-export const AI_ENGINES = ['claude_cli', 'anthropic_api', 'cursor_cli', 'antigravity_cli'] as const;
+export const AI_ENGINES = [
+  'claude_cli',
+  'anthropic_api',
+  'cursor_cli',
+  'antigravity_cli',
+  'codex_cli',
+] as const;
 export type AiEngine = (typeof AI_ENGINES)[number];
 export const AiEngineSchema = z.enum(AI_ENGINES);
 
@@ -42,6 +48,7 @@ export const AiEngineSchema = z.enum(AI_ENGINES);
  */
 export const ENGINE_ORDER: readonly AiEngine[] = [
   'claude_cli',
+  'codex_cli',
   'cursor_cli',
   'antigravity_cli',
   'anthropic_api',
@@ -110,6 +117,14 @@ export const ENGINE_CAPS: Readonly<Record<AgentKind, EngineCaps>> = {
     cacheAsFallback: true,
     images: false,
   },
+  codex: {
+    effort: true,
+    mcp: false,
+    liveModelSwitch: false,
+    planApproval: true,
+    cacheAsFallback: false,
+    images: true,
+  },
   cursor: {
     effort: false,
     mcp: false,
@@ -163,6 +178,8 @@ export const AgentModelsSchema = z.object({
   /** On Approve: `ask` offers the execution model next to "keep the plan model"; `auto` switches silently. */
   execSwitch: z.enum(['ask', 'auto']).default('ask'),
   cursorModel: AgentModelIdSchema.default('composer-2.5-fast'),
+  /** Codex session model; unset = the CLI's own default (the list comes from the Codex login). */
+  codexModel: AgentModelIdSchema.optional(),
   /** Antigravity session model; unset = the CLI's own default (its model list changes, so none is pinned here). */
   antigravityModel: AgentModelIdSchema.optional(),
 });
@@ -179,7 +196,8 @@ export const AGENT_MODEL_CHOICES = {
     { id: 'composer-2.5-fast', label: 'Composer 2.5 Fast' },
     { id: 'auto', label: 'Auto' },
   ],
-  /** Filled from `agy models` at run time; an empty list means "the CLI's default". */
+  /** Filled at run time (Codex's model cache, `agy models`); an empty list means "the CLI's default". */
+  codex: [],
   antigravity: [],
 } as const satisfies Record<AgentKind, readonly { id: string; label: string }[]>;
 
@@ -197,10 +215,12 @@ export const ENGINE_LABELS: Readonly<Record<AiEngine, string>> = {
   anthropic_api: 'Anthropic API',
   cursor_cli: 'Cursor',
   antigravity_cli: 'Antigravity',
+  codex_cli: 'Codex',
 };
 /** Agent names for pickers: "Claude", "Cursor", "Antigravity". */
 export const AGENT_LABELS: Readonly<Record<AgentKind, string>> = {
   claude: 'Claude',
+  codex: 'Codex',
   cursor: 'Cursor',
   antigravity: 'Antigravity',
 };

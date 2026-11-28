@@ -12,6 +12,7 @@ export const cockpit = {
   agentDefaultModel: "The CLI's default",
   kind: {
     claude: 'Claude',
+    codex: 'Codex',
     cursor: 'Cursor',
     antigravity: 'Antigravity',
     shell: 'Shell',

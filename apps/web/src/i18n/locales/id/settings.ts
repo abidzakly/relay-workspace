@@ -97,6 +97,8 @@ export const settings: Messages<typeof en> = {
       'Relay bisa bekerja dengan semua ini. Pasang salah satu, lalu ia masuk ke daftar mesin Anda.',
     connect: {
       claude_cli: 'Pasang Claude Code di Mac, lalu jalankan `claude` dan masuk.',
+      codex_cli:
+        'Pasang Codex CLI di Mac, lalu jalankan `codex login` (ChatGPT) atau `codex login --device-auth`.',
       cursor_cli: 'Pasang Cursor CLI di Mac, lalu jalankan `cursor-agent login`.',
       antigravity_cli:
         'Pasang Antigravity CLI di Mac, lalu jalankan `agy` sekali dan masuk dengan Google.',
@@ -115,6 +117,9 @@ export const settings: Messages<typeof en> = {
     automatic: 'Otomatis',
     builtInDefault: 'Bawaan',
     agentDefault: 'Bawaan CLI',
+    codexModel: 'Model Codex',
+    codexModelHint:
+      'Codex membuat rencana di sandbox read-only, lalu mengedit di dalam workspace (sandbox, tanpa persetujuan) saat rencana Anda setujui.',
     antigravityModel: 'Model Antigravity',
     antigravityModelHint:
       'Antigravity membuat rencana di mode plan tanpa edit atau command, lalu memakai satu model saat rencana Anda setujui.',

@@ -11,6 +11,7 @@ import {
   type AiTemplate,
 } from '@relay/shared';
 import { ANTIGRAVITY_MODEL } from '../cockpit/antigravityCli';
+import { CODEX_MODEL } from '../cockpit/codexCli';
 import { CURSOR_MODEL } from '../cockpit/cursorCli';
 import type { CockpitHost } from '../cockpit/host';
 
@@ -30,6 +31,7 @@ export type AiTier = keyof typeof AI_MODELS;
 export function builtInModel(engine: AiEngine, tier: AiTier): string {
   if (engine === 'cursor_cli') return CURSOR_MODEL;
   if (engine === 'antigravity_cli') return ANTIGRAVITY_MODEL;
+  if (engine === 'codex_cli') return CODEX_MODEL;
   return AI_MODELS[tier];
 }
 
@@ -153,6 +155,22 @@ export class AntigravityCliProvider implements AiProvider {
     return completeOnHost(this.host, req, {
       engine: 'antigravity',
       model: req.model ?? ANTIGRAVITY_MODEL,
+      timeoutMs: this.timeoutMs,
+    });
+  }
+}
+
+export class CodexCliProvider implements AiProvider {
+  readonly engine = 'codex_cli' as const;
+  constructor(
+    private readonly host: CockpitHost,
+    private readonly timeoutMs = 180_000,
+  ) {}
+
+  complete<S extends z.ZodType>(req: AiCompleteRequest<S>): Promise<z.infer<S>> {
+    return completeOnHost(this.host, req, {
+      engine: 'codex',
+      model: req.model ?? CODEX_MODEL,
       timeoutMs: this.timeoutMs,
     });
   }

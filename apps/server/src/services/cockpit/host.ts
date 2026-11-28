@@ -52,6 +52,8 @@ export interface CockpitHostHealth {
   cursor?: { available: boolean; reason: string | null };
   /** `agy` CLI found, runnable and logged in. Absent on a host agent older than the Antigravity engine. */
   antigravity?: { available: boolean; reason: string | null };
+  /** `codex` CLI found, runnable and logged in. Absent on a host agent older than the Codex engine. */
+  codex?: { available: boolean; reason: string | null };
 }
 
 /** One agent's availability in a health report; a host agent too old to report it counts as unavailable. */

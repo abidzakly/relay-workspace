@@ -34,7 +34,8 @@ const MODEL_ID_RE = /^[a-z0-9.-]{1,64}$/i;
 const PLACEHOLDER_ID: Record<AgentKind, string> = {
   claude: 'claude-opus-5-5',
   cursor: 'composer-2.5-fast',
-  antigravity: 'gemini-3-pro',
+  antigravity: 'gemini-3.8-flash-medium',
+  codex: 'gpt-5.6-luna',
 };
 
 export function ModelPicker({
