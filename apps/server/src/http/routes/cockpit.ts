@@ -4,6 +4,7 @@ import { AiError } from '../../services/ai/provider';
 import { CockpitHostError, type CockpitHost } from '../../services/cockpit/host';
 import { registerAiModelRoutes } from './aiModels';
 import {
+  AgentKindSchema,
   DeckExplainRequestSchema,
   DeckGradeRequestSchema,
   DeckOpenRequestSchema,
@@ -225,7 +226,7 @@ const ThreadExplainBody = z
     question: z.string().trim().min(1).max(8_000).optional(),
     history: z.array(MrChatMessageSchema).max(MR_CHAT_MAX_HISTORY).optional(),
     /** Picked in the "Ask AI" panel: only this agent answers. Unset = Settings > AI. */
-    agent: z.enum(['claude', 'cursor']).optional(),
+    agent: AgentKindSchema.optional(),
     model: z
       .string()
       .regex(/^[a-z0-9.-]{1,64}$/i)
@@ -280,6 +281,9 @@ export function registerCockpitRoutes(app: FastifyInstance, deps: CockpitDeps): 
   if (deps.devices) registerDeviceRoutes(app, deps.devices);
   if (deps.aiRun && deps.evidenceDir) registerBenchRunRoutes(app, deps.aiRun, deps.evidenceDir);
   app.get('/api/ai/status', async () => deps.ai.status());
+  app.get('/api/ai/engines', async (req) =>
+    deps.ai.engines((req.query as { refresh?: string } | undefined)?.refresh === '1'),
+  );
   // Real round trips: not read-only in cost (a few tokens), changes no configuration, so no audit row.
   app.post('/api/ai/test', async () => deps.ai.test());
   registerAiModelRoutes(app, deps.host);

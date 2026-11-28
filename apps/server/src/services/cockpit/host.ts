@@ -1,5 +1,6 @@
 import type {
   AgentEffort,
+  AgentKind,
   FetchFailure,
   FigmaToolsProfile,
   FolderPickResult,
@@ -39,8 +40,8 @@ export interface AiRunRequest {
   model: string;
   timeoutMs: number;
   /** Which CLI answers; default `claude`. */
-  engine?: 'claude' | 'cursor' | undefined;
-  /** Claude's thinking effort: `low` for the fast tier, or the one chosen in Settings. Cursor ignores it. */
+  engine?: AgentKind | undefined;
+  /** Thinking effort (`ENGINE_CAPS[engine].effort`): `low` for the fast tier, or the one chosen in Settings. */
   effort?: AgentEffort | undefined;
 }
 
@@ -49,6 +50,21 @@ export interface CockpitHostHealth {
   claude: { available: boolean; reason: string | null };
   /** `cursor-agent` CLI found and runnable. Absent on a host agent older than the Cursor fallback. */
   cursor?: { available: boolean; reason: string | null };
+  /** `agy` CLI found, runnable and logged in. Absent on a host agent older than the Antigravity engine. */
+  antigravity?: { available: boolean; reason: string | null };
+}
+
+/** One agent's availability in a health report; a host agent too old to report it counts as unavailable. */
+export function agentHealth(
+  h: CockpitHostHealth,
+  kind: AgentKind,
+): { available: boolean; reason: string | null } {
+  return (
+    h[kind] ?? {
+      available: false,
+      reason: 'The host agent is too old to report this CLI; restart `pnpm agent`.',
+    }
+  );
 }
 
 /** `wsCheckoutBranch`: `fetchFailed` set = origin unreachable, the local copy was used. Absent from older agents. */

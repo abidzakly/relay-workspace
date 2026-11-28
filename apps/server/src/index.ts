@@ -319,7 +319,7 @@ async function main(): Promise<void> {
   });
   gamification.start();
 
-  // Mobile Dev Cockpit: local host, or the Mac through the agent in Docker. AI = Claude CLI, API key as fallback.
+  // Mobile Dev Cockpit: local host, or the Mac through the agent in Docker. AI = the user's chain (Settings > AI).
   const cockpitHost = agent
     ? new RemoteCockpitHost(agent)
     : new LocalCockpitHost({ log, sessionsDir: join(resolveDataDir(env), 'cockpit-sessions') });
@@ -329,6 +329,7 @@ async function main(): Promise<void> {
     host: cockpitHost,
     apiKey: env.ANTHROPIC_API_KEY,
     models: () => store.getGlobalStored().aiModels,
+    chain: () => store.getGlobalStored().aiChain,
     prompts: () => store.getGlobalStored().aiPrompts,
   });
   const workspaces = new WorkspaceService({ store: app, config: store, host: cockpitHost, bus });

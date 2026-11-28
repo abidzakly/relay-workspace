@@ -3,7 +3,13 @@ import { ArrowRight, Settings2, Sparkles, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { create } from 'zustand';
-import { agentModelLabel, type AiGeneratedBy } from '@relay/shared';
+import {
+  AGENT_LABELS,
+  agentModelLabel,
+  kindOf,
+  type AgentKind,
+  type AiGeneratedBy,
+} from '@relay/shared';
 import { SPRING } from '@/lib/motion/presets';
 import { cn } from '@/lib/utils';
 import { useReducedMotion } from '@/workspace/useMedia';
@@ -16,7 +22,7 @@ import { useReducedMotion } from '@/workspace/useMedia';
  */
 
 export interface ModelFallback {
-  agent: 'claude' | 'cursor';
+  agent: AgentKind;
   from: string;
   to: string;
   reason?: string | undefined;
@@ -45,13 +51,12 @@ export const useModelFallbackStore = create<{
 export function notifyGeneratedByFallback(by: AiGeneratedBy): void {
   if (!by.fallbackFrom) return;
   useModelFallbackStore.getState().push({
-    agent: by.engine === 'cursor_cli' ? 'cursor' : 'claude',
+    agent: kindOf(by.engine) ?? 'claude',
     from: by.fallbackFrom,
     to: by.model,
   });
 }
 
-const AGENT = { claude: 'Claude', cursor: 'Cursor' } as const;
 const toLabel = (id: string) =>
   id === 'default' ? 'its default model' : id === 'auto' ? 'Auto' : agentModelLabel(id);
 
@@ -113,8 +118,8 @@ function FallbackCard({ f }: { f: Shown }) {
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium leading-5">{agentModelLabel(f.from)} isn’t available</p>
           <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
-            {AGENT[f.agent]} {f.reason ? `says it is ${f.reason}` : 'refused this model'}, so it
-            switched to <span className="text-foreground">{toLabel(f.to)}</span> and carried on.
+            {AGENT_LABELS[f.agent]} {f.reason ? `says it is ${f.reason}` : 'refused this model'}, so
+            it switched to <span className="text-foreground">{toLabel(f.to)}</span> and carried on.
           </p>
           <div className="mt-2 flex items-center gap-1.5 text-2xs">
             <span className="rounded-full bg-muted px-2 py-0.5 text-muted-foreground line-through decoration-warning/70">

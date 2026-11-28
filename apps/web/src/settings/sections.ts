@@ -122,6 +122,10 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     keywords: [
       'claude',
       'cursor',
+      'antigravity',
+      'agy',
+      'gemini',
+      'google',
       'anthropic',
       'api',
       'coding agent',

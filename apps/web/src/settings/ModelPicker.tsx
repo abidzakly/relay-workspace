@@ -1,5 +1,8 @@
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
+  AGENT_LABELS,
+  type AgentKind,
   builtinCursorModels,
   CLAUDE_MODELS,
   familyCapabilities,
@@ -27,6 +30,13 @@ const DEFAULT = '__default';
 const STANDARD = 'standard';
 const MODEL_ID_RE = /^[a-z0-9.-]{1,64}$/i;
 
+/** An example id in the custom-id field, per agent. */
+const PLACEHOLDER_ID: Record<AgentKind, string> = {
+  claude: 'claude-opus-5-5',
+  cursor: 'composer-2.5-fast',
+  antigravity: 'gemini-3-pro',
+};
+
 export function ModelPicker({
   agent,
   value,
@@ -36,7 +46,7 @@ export function ModelPicker({
   defaultLabel,
   className,
 }: {
-  agent: 'claude' | 'cursor';
+  agent: AgentKind;
   /** undefined = the built-in default (only with `defaultLabel`). */
   value: string | undefined;
   onChange: (id: string | undefined) => void;
@@ -46,10 +56,12 @@ export function ModelPicker({
   defaultLabel?: string;
   className?: string;
 }) {
+  const { t } = useTranslation();
   const catalog = useAgentModels().data;
-  const families: ModelFamily[] = (agent === 'claude' ? catalog?.claude : catalog?.cursor) ?? [];
+  const families: ModelFamily[] = catalog?.[agent] ?? [];
+  // Antigravity has no built-in list (its models change often): only what `agy models` reports.
   const everything: readonly ModelFamily[] =
-    agent === 'claude' ? CLAUDE_MODELS : builtinCursorModels();
+    agent === 'claude' ? CLAUDE_MODELS : agent === 'cursor' ? builtinCursorModels() : families;
 
   const hit = value ? findModel(families, value) : null;
   // Known to the catalog but not offered to this login: keep it visible, marked.
@@ -65,7 +77,7 @@ export function ModelPicker({
     ...families.map((f) => ({
       value: f.key,
       label: f.label,
-      hint: [agent === 'cursor' ? MODEL_VENDOR_LABEL[f.vendor] : null, f.note]
+      hint: [agent !== 'claude' ? MODEL_VENDOR_LABEL[f.vendor] : null, f.note]
         .filter(Boolean)
         .join(' · '),
     })),
@@ -149,7 +161,9 @@ export function ModelPicker({
         <Input
           key={value ?? ''}
           aria-label={`${label} id`}
-          placeholder={agent === 'claude' ? 'e.g. claude-opus-5-5' : 'e.g. composer-2.5-fast'}
+          placeholder={t('settings.aiEngines.customPlaceholder', {
+            example: PLACEHOLDER_ID[agent],
+          })}
           defaultValue={value ?? ''}
           disabled={disabled}
           autoFocus={customOpen}
@@ -164,8 +178,7 @@ export function ModelPicker({
       )}
       {outside && !custom && (
         <p className="text-xs text-warning">
-          Your {agent === 'claude' ? 'Claude' : 'Cursor'} plan does not include this model. Runs
-          will fall back to the default until you pick another.
+          {t('settings.aiEngines.notInPlan', { agent: AGENT_LABELS[agent] })}
         </p>
       )}
     </div>

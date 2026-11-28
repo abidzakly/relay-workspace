@@ -2,9 +2,18 @@ import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import {
+  AGENT_LABELS,
   AI_OUTPUT_SCHEMAS,
+  ENGINE_CAPS,
+  ENGINE_ORDER,
   aiOutputProblem,
   buildTestResult,
+  engineOf,
+  kindOf,
+  resolveEngineOrder,
+  type AgentKind,
+  type AiChain,
+  type AiEngineInfo,
   type Check,
   type ConnectionTestResult,
   type AiEngine,
@@ -19,14 +28,14 @@ import {
 import type { AppDb } from '../../db';
 import { aiCache } from '../../db/schema';
 import type { Logger } from '../../util/logger';
-import { CURSOR_MODEL } from '../cockpit/cursorCli';
-import type { CockpitHost } from '../cockpit/host';
+import { agentHealth, type CockpitHost, type CockpitHostHealth } from '../cockpit/host';
 import {
-  AI_MODELS,
   AiError,
   AnthropicApiProvider,
+  AntigravityCliProvider,
   ClaudeCliProvider,
   CursorCliProvider,
+  builtInModel,
   type AiProvider,
   type AiTier,
 } from './provider';
@@ -34,8 +43,8 @@ import { isModelUnavailable, modelUnavailableReason } from './modelFallback';
 import { renderTemplate } from './templates';
 
 /**
- * The one entry point for AI: picks the engine (Claude CLI first, API key fallback), falls
- * back to the Cursor CLI when Claude fails, renders the template, validates the output with zod + range checks, and
+ * The one entry point for AI: tries the engines in `ENGINE_ORDER` (the CLIs on the Mac, then the API key), renders
+ * the template, validates the output with zod + range checks, and
  * caches answers in `ai_cache`.
  */
 
@@ -47,6 +56,8 @@ export interface AiServiceDeps {
   apiKey?: string | undefined;
   /** Per-feature agent/model choice from Settings; read on every run so edits apply at once. */
   models?: () => AiModels;
+  /** The user's fallback chain (order, engines switched off); read on every run. Unset = `ENGINE_ORDER`, all on. */
+  chain?: () => AiChain;
   /** Prompt overrides from Settings > AI prompts; read on every run. */
   prompts?: () => AiPrompts;
   now?: () => number;
@@ -56,9 +67,40 @@ export interface AiServiceDeps {
 
 /** An agent the user picked for one call (e.g. the thread "Ask AI" picker); `claude` = the CLI, else the API key. */
 export interface PinnedAgent {
-  kind: 'claude' | 'cursor';
+  kind: AgentKind;
   model?: string | undefined;
 }
+
+/** Claude models answer on the Claude CLI and on the API key alike. */
+const claudeModels = (engine: AiEngine): boolean =>
+  engine === 'claude_cli' || engine === 'anthropic_api';
+
+/** Takes a thinking effort: the API, and every CLI whose agent supports one. */
+const takesEffort = (engine: AiEngine): boolean => {
+  const kind = kindOf(engine);
+  return kind ? ENGINE_CAPS[kind].effort : true;
+};
+
+/** Per-agent text for "Test AI connection". */
+const TEST_TEXT: Record<AgentKind, { label: string; failHint: string; skipHint: string }> = {
+  claude: {
+    label: 'Claude CLI',
+    failHint:
+      'Often a spent usage limit or a logged-out CLI; run `claude` on the Mac. The next engine takes over meanwhile.',
+    skipHint: 'Install and log in to the Claude CLI on the Mac.',
+  },
+  cursor: {
+    label: 'Cursor CLI',
+    failHint: 'Log in with `cursor-agent login` on the Mac.',
+    skipHint: 'Install the Cursor CLI, or restart `pnpm agent` after updating.',
+  },
+  antigravity: {
+    label: 'Antigravity CLI',
+    failHint: 'Run `agy` on the Mac and sign in with Google (or set GEMINI_API_KEY there).',
+    skipHint:
+      'Install the Antigravity CLI (`agy`) and sign in, or restart `pnpm agent` after updating.',
+  },
+};
 
 /** How long an engine that failed is asked last. */
 const ENGINE_COOLDOWN_MS = 5 * 60_000;
@@ -82,11 +124,15 @@ const DEFAULT_TIER: Record<AiTemplate, AiTier> = {
 };
 
 export class AiService {
-  private readonly cli: ClaudeCliProvider | null;
+  private readonly clis: Partial<Record<AgentKind, AiProvider>>;
   private readonly api: AnthropicApiProvider | null;
-  private readonly cursor: CursorCliProvider | null;
-  private cliOk: { ok: boolean; cursorOk: boolean; reason: string | null; at: number } | null =
-    null;
+  /** Which CLIs the host reported runnable, cached for a minute. `reason` is Claude's, for `status()`. */
+  private cliOk: {
+    ok: Partial<Record<AgentKind, boolean>>;
+    reasons?: Partial<Record<AgentKind, string | null>>;
+    reason: string | null;
+    at: number;
+  } | null = null;
   /**
    * Engines that just failed (a spent usage limit, a timeout), skipped until this time while another engine can answer.
    * Without it, every AI action waited for the failing engine to give up before the next one was asked.
@@ -94,13 +140,31 @@ export class AiService {
   private readonly cooling = new Map<AiEngine, number>();
 
   constructor(private readonly d: AiServiceDeps) {
-    this.cli = d.host ? new ClaudeCliProvider(d.host) : null;
-    this.cursor = d.host ? new CursorCliProvider(d.host) : null;
+    this.clis = d.host
+      ? {
+          claude: new ClaudeCliProvider(d.host),
+          cursor: new CursorCliProvider(d.host),
+          antigravity: new AntigravityCliProvider(d.host),
+        }
+      : {};
     this.api = d.apiKey ? new AnthropicApiProvider(d.apiKey) : null;
   }
 
   private now(): number {
     return (this.d.now ?? Date.now)();
+  }
+
+  private noteHealth(h: CockpitHostHealth): void {
+    const ok: Partial<Record<AgentKind, boolean>> = {};
+    const reasons: Partial<Record<AgentKind, string | null>> = {};
+    for (const engine of ENGINE_ORDER) {
+      const kind = kindOf(engine);
+      if (!kind) continue;
+      const a = agentHealth(h, kind);
+      ok[kind] = a.available;
+      reasons[kind] = a.reason;
+    }
+    this.cliOk = { ok, reasons, reason: h.claude.reason, at: this.now() };
   }
 
   /** Engine in use. The CLI check is cached for a minute. */
@@ -155,27 +219,22 @@ export class AiService {
     const prompt = 'Reply with the text ok, nothing else.';
 
     const checks: Check[] = [];
-    let claudeOk = false;
-    let cursorOk = false;
+    /** Engines that answered the ping. */
+    const answered = new Set<AiEngine>();
     if (!host) {
       checks.push(
         skip(
           'ai.host',
           'Mac host',
-          'No cockpit host: the Claude and Cursor CLIs are off.',
+          'No cockpit host: the coding agent CLIs are off.',
           'Run `pnpm agent` on the Mac.',
         ),
       );
     } else {
-      let health;
+      let health: CockpitHostHealth | undefined;
       try {
         health = await host.health(true);
-        this.cliOk = {
-          ok: health.claude.available,
-          cursorOk: health.cursor?.available ?? false,
-          reason: health.claude.reason,
-          at: this.now(),
-        };
+        this.noteHealth(health);
         checks.push({
           id: 'ai.host',
           group: 'ai',
@@ -195,61 +254,41 @@ export class AiService {
         });
       }
       if (health) {
-        const runs = await Promise.all([
-          health.claude.available
-            ? timed(() =>
-                host.ai({ prompt, model: AI_MODELS.fast, timeoutMs: 45_000, engine: 'claude' }),
-              )
-            : null,
-          health.cursor?.available
-            ? timed(() =>
-                host.ai({ prompt, model: CURSOR_MODEL, timeoutMs: 45_000, engine: 'cursor' }),
-              )
-            : null,
-        ]);
-        if (runs[0]) {
-          checks.push(
-            check(
-              'ai.claude',
-              'Claude CLI',
-              runs[0],
-              'Often a spent usage limit or a logged-out CLI; run `claude` on the Mac. Cursor takes over meanwhile.',
-            ),
-          );
-          claudeOk = runs[0].error === null;
-        } else {
-          checks.push(
-            skip(
-              'ai.claude',
-              'Claude CLI',
-              health.claude.reason ?? 'Not available.',
-              'Install and log in to the Claude CLI on the Mac.',
-            ),
-          );
-        }
-        if (runs[1]) {
-          checks.push(
-            check(
-              'ai.cursor',
-              'Cursor CLI',
-              runs[1],
-              'Log in with `cursor-agent login` on the Mac.',
-            ),
-          );
-          cursorOk = runs[1].error === null;
-        } else {
-          checks.push(
-            skip(
-              'ai.cursor',
-              'Cursor CLI',
-              health.cursor?.reason ?? 'The host agent is too old to report Cursor.',
-              'Install the Cursor CLI, or restart `pnpm agent` after updating.',
-            ),
-          );
-        }
+        const h = health;
+        const kinds = ENGINE_ORDER.map(kindOf).filter((k): k is AgentKind => k !== null);
+        const runs = await Promise.all(
+          kinds.map((kind) =>
+            agentHealth(h, kind).available
+              ? timed(() =>
+                  host.ai({
+                    prompt,
+                    model: builtInModel(engineOf(kind), 'fast'),
+                    timeoutMs: 45_000,
+                    engine: kind,
+                  }),
+                )
+              : null,
+          ),
+        );
+        kinds.forEach((kind, i) => {
+          const r = runs[i];
+          const text = TEST_TEXT[kind];
+          if (r) {
+            checks.push(check(`ai.${kind}`, text.label, r, text.failHint));
+            if (r.error === null) answered.add(engineOf(kind));
+          } else {
+            checks.push(
+              skip(
+                `ai.${kind}`,
+                text.label,
+                agentHealth(h, kind).reason ?? 'Not available.',
+                text.skipHint,
+              ),
+            );
+          }
+        });
       }
     }
-    let apiOk = false;
     if (this.api) {
       const r = await timed(() =>
         this.api!.complete({
@@ -267,64 +306,96 @@ export class AiService {
           'Check ANTHROPIC_API_KEY, its credit, and the rate limit.',
         ),
       );
-      apiOk = r.error === null;
+      if (r.error === null) answered.add('anthropic_api');
     } else {
       checks.push(skip('ai.api', 'Anthropic API key', 'ANTHROPIC_API_KEY is not set (optional).'));
     }
 
     // What the user cares about: does an AI action get an answer, and from whom.
-    const primary = claudeOk || apiOk;
+    const chainCfg = this.d.chain?.();
+    const offSet = new Set(chainCfg?.off ?? []);
+    const order = resolveEngineOrder(chainCfg).filter((e) => answered.has(e) && !offSet.has(e));
+    const name = (e: AiEngine) => {
+      const kind = kindOf(e);
+      return kind ? AGENT_LABELS[kind] : 'the Anthropic API';
+    };
+    const [first, ...rest] = order;
+    const fallback = rest.length > 0 ? `fallback: ${rest.map(name).join(', ')}` : 'no fallback';
     checks.push(
-      primary
+      !first
         ? {
             id: 'ai.fallback',
             group: 'ai',
             label: 'AI actions',
-            status: 'pass',
-            message: cursorOk
-              ? `Answered by ${claudeOk ? 'Claude' : 'the API'}; Cursor is the fallback.`
-              : `Answered by ${claudeOk ? 'Claude' : 'the API'}; no fallback (Cursor is down).`,
+            status: 'fail',
+            message: 'No engine answers: decks fall back to heuristics, AI actions fail.',
+            hint: 'Fix at least one of the engines above.',
           }
-        : cursorOk
+        : claudeModels(first)
           ? {
               id: 'ai.fallback',
               group: 'ai',
               label: 'AI actions',
-              status: 'warn',
-              message: 'Claude is down: AI actions fall back to Cursor (composer, not Opus/Haiku).',
-              hint: 'Fix Claude to get the Claude models back.',
+              status: 'pass',
+              message: `Answered by ${name(first)}; ${fallback}.`,
             }
           : {
               id: 'ai.fallback',
               group: 'ai',
               label: 'AI actions',
-              status: 'fail',
-              message: 'No engine answers: decks fall back to heuristics, AI actions fail.',
-              hint: 'Fix at least one of the engines above.',
+              status: 'warn',
+              message: `Claude is down: AI actions go to ${name(first)} (not Opus/Haiku); ${fallback}.`,
+              hint: 'Fix Claude to get the Claude models back.',
             },
     );
     return buildTestResult(checks, t);
   }
 
-  /** Engines to try, in order: Claude (CLI, else API key), then Cursor. */
+  /** Re-reads host health when the cached one is over a minute old. */
+  private async refreshHealth(): Promise<void> {
+    if (!this.d.host || (this.cliOk && this.now() - this.cliOk.at <= 60_000)) return;
+    try {
+      this.noteHealth(await this.d.host.health());
+    } catch (e) {
+      this.cliOk = { ok: {}, reason: (e as Error).message, at: this.now() };
+    }
+  }
+
+  /** The provider of an engine when it can answer now (CLI runnable, or key set), else null. */
+  private providerOf(engine: AiEngine): AiProvider | null {
+    const kind = kindOf(engine);
+    if (!kind) return engine === 'anthropic_api' ? this.api : null;
+    return this.cliOk?.ok[kind] ? (this.clis[kind] ?? null) : null;
+  }
+
+  /** Engines to try: the user's chain order, without the ones switched off or unavailable. */
   private async chain(): Promise<AiProvider[]> {
     if (this.d.providers) return this.d.providers;
-    if (this.d.host && (!this.cliOk || this.now() - this.cliOk.at > 60_000)) {
-      try {
-        const h = await this.d.host.health();
-        this.cliOk = {
-          ok: h.claude.available,
-          cursorOk: h.cursor?.available ?? false,
-          reason: h.claude.reason,
-          at: this.now(),
-        };
-      } catch (e) {
-        this.cliOk = { ok: false, cursorOk: false, reason: (e as Error).message, at: this.now() };
-      }
-    }
-    const claude = this.cli && this.cliOk?.ok ? this.cli : this.api;
-    const cursor = this.cliOk?.cursorOk ? this.cursor : null;
-    return [claude, cursor].filter((p) => p !== null);
+    await this.refreshHealth();
+    const chain = this.d.chain?.();
+    const off = new Set(chain?.off ?? []);
+    return resolveEngineOrder(chain)
+      .filter((e) => !off.has(e))
+      .map((e) => this.providerOf(e))
+      .filter((p) => p !== null);
+  }
+
+  /** Every engine in the user's order, with whether it can answer and whether it is switched on (Settings > AI). */
+  async engines(refresh = false): Promise<AiEngineInfo[]> {
+    if (refresh) this.cliOk = null;
+    await this.refreshHealth();
+    const chain = this.d.chain?.();
+    const off = new Set(chain?.off ?? []);
+    return resolveEngineOrder(chain).map((engine) => {
+      const available = this.providerOf(engine) !== null;
+      const kind = kindOf(engine);
+      const reason = available
+        ? null
+        : kind
+          ? (this.cliOk?.reasons?.[kind] ?? (this.d.host ? 'Not available.' : 'No cockpit host.'))
+          : 'ANTHROPIC_API_KEY is not set.';
+      return { engine, available, reason, on: !off.has(engine) };
+    });
   }
 
   /**
@@ -339,24 +410,24 @@ export class AiService {
     const tier = opts.tier ?? DEFAULT_TIER[template];
     const models = this.d.models?.() ?? {};
     // An agent picked for this one call replaces Settings' choice for it.
-    const choice: AiModelChoice = opts.agent
-      ? opts.agent.kind === 'cursor'
-        ? { engine: 'cursor_cli', ...(opts.agent.model ? { model: opts.agent.model } : {}) }
-        : opts.agent.model
-          ? { model: opts.agent.model }
-          : {}
+    // `claude` (CLI or API key) keeps the automatic engine; any other agent is pinned by its CLI engine.
+    const pinned = opts.agent;
+    const choice: AiModelChoice = pinned
+      ? {
+          ...(pinned.kind === 'claude' ? {} : { engine: engineOf(pinned.kind) }),
+          ...(pinned.model ? { model: pinned.model } : {}),
+        }
       : (models[template] ?? models.default ?? {});
     // The chosen model applies to the chosen agent; with no agent chosen, to the Claude engines.
     const modelFor = (engine: AiEngine): string =>
-      (choice.model && (choice.engine ? choice.engine === engine : engine !== 'cursor_cli')
+      (choice.model && (choice.engine ? choice.engine === engine : claudeModels(engine))
         ? choice.model
-        : undefined) ?? (engine === 'cursor_cli' ? CURSOR_MODEL : AI_MODELS[tier]);
-    const builtIn = (engine: AiEngine): string =>
-      engine === 'cursor_cli' ? CURSOR_MODEL : AI_MODELS[tier];
+        : undefined) ?? builtInModel(engine, tier);
+    const builtIn = (engine: AiEngine): string => builtInModel(engine, tier);
     const by = (engine: AiEngine): AiGeneratedBy => ({ engine, model: modelFor(engine) });
-    // Effort is Claude's flag; Cursor's effort is part of its model id.
+    // Effort is a flag only some agents take (Cursor's effort is part of its model id).
     const effortFor = (engine: AiEngine) =>
-      engine !== 'cursor_cli' && (!choice.engine || choice.engine === engine)
+      takesEffort(engine) && (!choice.engine || choice.engine === engine)
         ? choice.effort
         : undefined;
     const prompt = renderTemplate(template, vars, this.d.prompts?.()[template]);
@@ -386,15 +457,17 @@ export class AiService {
     }
     let chained = [...(await this.chain())];
     // A picked agent is the only one asked: no fallback to another (maybe cooling) engine whose error would hide its own.
-    if (opts.agent) {
-      const cursor = opts.agent.kind === 'cursor';
-      chained = chained.filter((p) => (p.engine === 'cursor_cli') === cursor);
+    if (pinned) {
+      const claude = pinned.kind === 'claude';
+      chained = chained.filter((p) =>
+        claude ? claudeModels(p.engine) : p.engine === engineOf(pinned.kind),
+      );
       if (chained.length === 0) {
         throw new AiError(
           'ai_unavailable',
-          cursor
-            ? 'Cursor is not available: install and log in to the Cursor CLI on the Mac, or pick Claude.'
-            : 'Claude is not available: log in to the Claude CLI on the Mac or set ANTHROPIC_API_KEY, or pick Cursor.',
+          claude
+            ? 'Claude is not available: log in to the Claude CLI on the Mac or set ANTHROPIC_API_KEY, or pick another agent.'
+            : `${AGENT_LABELS[pinned.kind]} is not available: install and log in to its CLI on the Mac, or pick another agent.`,
         );
       }
     }
@@ -407,7 +480,7 @@ export class AiService {
     if (providers.length === 0) {
       throw new AiError(
         'ai_unavailable',
-        'No AI engine: install/login the Claude or Cursor CLI on the Mac, or set ANTHROPIC_API_KEY.',
+        'No AI engine: install and log in to a coding agent CLI on the Mac (Claude, Cursor, Antigravity), or set ANTHROPIC_API_KEY.',
       );
     }
     const schema = AI_OUTPUT_SCHEMAS[template];
@@ -467,8 +540,8 @@ export class AiService {
         'ai run',
       );
       this.cooling.delete(provider.engine);
-      // A Cursor fallback is not cached: the same prompt gets Opus again once Claude is back. Cursor chosen in
-      // Settings is the answer the user wants, so it is.
+      // A fallback from an agent without `cacheAsFallback` (Cursor, Antigravity) is not cached: the same prompt gets
+      // Opus again once Claude is back. That agent chosen in Settings is the answer the user wants, so it is.
       // A fallback answer is not cached under the chosen model's key: the user should see the notice again until the
       // setting is fixed.
       if (fallbackFrom) {
@@ -479,7 +552,8 @@ export class AiService {
           generatedBy: { engine: provider.engine, model: builtIn(provider.engine), fallbackFrom },
         };
       }
-      if (provider.engine !== 'cursor_cli' || choice.engine === 'cursor_cli')
+      const kind = kindOf(provider.engine);
+      if (!kind || ENGINE_CAPS[kind].cacheAsFallback || choice.engine === provider.engine)
         this.remember(key, template, provider.engine, output);
       return { output, cached: false, engine: provider.engine, generatedBy: by(provider.engine) };
     }

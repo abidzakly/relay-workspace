@@ -1,6 +1,6 @@
 /* eslint-disable no-control-regex -- control characters are matched on purpose: these values end up in argv */
 import { z } from 'zod';
-import { AgentModelsSchema, AiModelsSchema, AiTemplateSchema } from './ai';
+import { AgentModelsSchema, AiChainSchema, AiModelsSchema, AiTemplateSchema } from './ai';
 import { promptOverrideProblem } from './aiPrompts';
 import { FeaturesSchema } from './features';
 import {
@@ -248,6 +248,8 @@ const globalCommon = {
     .prefault({}),
   /** Agent + model per AI feature (`default` applies to every feature without its own entry). */
   aiModels: AiModelsSchema.default({}),
+  /** Fallback chain: the engines' order and the ones switched off (Settings > AI > Your engines). */
+  aiChain: AiChainSchema.prefault({}),
   /** Settings > AI prompts: replaces a template's built-in prompt. Its `{{placeholders}}` must stay the same. */
   aiPrompts: z
     .partialRecord(AiTemplateSchema, z.string().trim().min(1).max(50_000))

@@ -1,7 +1,12 @@
 import { Bot, Loader2, RefreshCw } from 'lucide-react';
 import { create } from 'zustand';
 import { useTranslation } from 'react-i18next';
-import type { AiEngineStatus, ConnectionTestResult } from '@relay/shared';
+import {
+  ENGINE_LABELS,
+  ENGINE_ORDER,
+  type AiEngineStatus,
+  type ConnectionTestResult,
+} from '@relay/shared';
 import { ConnectionChecklist } from '@/components/ConnectionChecklist';
 import { Button } from '@/components/ui/button';
 import {
@@ -12,7 +17,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { describeError } from '@/lib/api';
-import { useAiStatus, useTestAi } from '@/lib/cockpitApi';
+import { useAiEngines, useAiStatus, useTestAi } from '@/lib/cockpitApi';
 import { cn } from '@/lib/utils';
 
 /** One dialog for the whole app (mounted in `Layout`); the sidebar, the HUD, Settings and the palette open it. */
@@ -58,6 +63,11 @@ const ENGINE: Record<AiEngineStatus['engine'], { label: string; tone: string; hi
     label: 'Cursor',
     tone: 'text-warning',
     hint: 'Claude is not available: Cursor answers AI actions.',
+  },
+  antigravity_cli: {
+    label: 'Antigravity',
+    tone: 'text-warning',
+    hint: 'Claude and Cursor are not available: Antigravity answers AI actions.',
   },
   none: { label: 'AI off', tone: 'text-destructive', hint: 'No AI engine is available.' },
 };
@@ -113,20 +123,28 @@ export function AiCheckDialog() {
   const test = useTestAi();
   const run = () => test.mutate(undefined, { onSuccess: setLast });
   const result = test.data ?? last;
+  const { t } = useTranslation();
+  const engines = useAiEngines();
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>AI connection</DialogTitle>
           <DialogDescription>
-            Sends one short message to each engine. Claude is tried first; Cursor answers when it
-            fails.
+            {t('shell.ai.checkDescription', {
+              order: (
+                engines.data?.filter((e) => e.available && e.on).map((e) => e.engine) ??
+                ENGINE_ORDER
+              )
+                .map((e) => ENGINE_LABELS[e])
+                .join(' → '),
+            })}
           </DialogDescription>
         </DialogHeader>
         {test.isPending ? (
           <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
             <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden="true" />
-            Testing Claude and Cursor…
+            {t('shell.ai.checkTesting')}
           </p>
         ) : null}
         {test.isError ? (

@@ -42,10 +42,15 @@ export const shell = {
     anthropic_apiHint: 'The Anthropic API answers AI actions.',
     cursor_cli: 'Cursor',
     cursor_cliHint: 'Claude is not available: Cursor answers AI actions.',
+    antigravity_cli: 'Antigravity',
+    antigravity_cliHint: 'Claude and Cursor are not available: Antigravity answers AI actions.',
     none: 'AI off',
     noneHint: 'No AI engine is available.',
     title: '{{hint}} Click to test the connection.',
     label: 'AI engine: {{label}}. Check connection',
+    checkDescription:
+      'Sends one short message to each engine. They are tried in this order: {{order}}.',
+    checkTesting: 'Testing every engine…',
   },
   connection: {
     live: 'Live',

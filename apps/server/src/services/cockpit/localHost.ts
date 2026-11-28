@@ -51,6 +51,7 @@ import type { Logger } from '../../util/logger';
 import { hostAgentModels, type HostAgentModels } from './agentAccount';
 import { claudeAvailability, runClaudeCli } from './claudeCli';
 import { cursorAvailability, runCursorCli } from './cursorCli';
+import { antigravityAvailability, runAntigravityCli } from './antigravityCli';
 import {
   CockpitHostError,
   type AiRunRequest,
@@ -104,11 +105,19 @@ export class LocalCockpitHost implements CockpitHost {
     return Promise.resolve({
       claude: claudeAvailability(refresh),
       cursor: cursorAvailability(refresh),
+      antigravity: antigravityAvailability(refresh),
     });
   }
 
   ai(req: AiRunRequest): Promise<{ text: string }> {
-    return req.engine === 'cursor' ? runCursorCli(req) : runClaudeCli(req);
+    switch (req.engine) {
+      case 'cursor':
+        return runCursorCli(req);
+      case 'antigravity':
+        return runAntigravityCli(req);
+      default:
+        return runClaudeCli(req);
+    }
   }
 
   agentModels(refresh = false): Promise<HostAgentModels> {

@@ -1,5 +1,5 @@
 import { useEffect, useReducer } from 'react';
-import type { ConversationEvent, ConversationMode } from '@relay/shared';
+import type { AgentKind, ConversationEvent, ConversationMode } from '@relay/shared';
 
 /**
  * An agent session (Claude or Cursor) as a document. The session stream carries one `ConversationEvent` JSON per line; this folds them
@@ -24,7 +24,7 @@ export type DocItem =
   | { kind: 'tools'; tools: DocTool[] }
   | { kind: 'ask'; ask: DocAsk }
   | { kind: 'notice'; level: 'info' | 'error'; text: string }
-  | { kind: 'fallback'; agent: 'claude' | 'cursor'; from: string; to: string; reason: string };
+  | { kind: 'fallback'; agent: AgentKind; from: string; to: string; reason: string };
 
 export interface ConversationDoc {
   items: DocItem[];

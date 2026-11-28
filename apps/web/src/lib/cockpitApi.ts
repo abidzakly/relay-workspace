@@ -3,6 +3,7 @@ import {
   builtinCursorModels,
   CLAUDE_MODELS,
   type AgentModelCatalog,
+  type AiEngineInfo,
   type AiEngineStatus,
   type CommitMessageResult,
   type ConnectionTestResult,
@@ -37,6 +38,7 @@ export function useAgentModels() {
     placeholderData: (): AgentModelCatalog => ({
       claude: [...CLAUDE_MODELS],
       cursor: builtinCursorModels(),
+      antigravity: [],
       source: 'builtin',
       accounts: { claude: null, cursor: null },
     }),
@@ -47,6 +49,15 @@ export function useAiStatus() {
   return useQuery({
     queryKey: cockpitKeys.ai,
     queryFn: () => get<AiEngineStatus>('/api/ai/status'),
+    staleTime: 60_000,
+  });
+}
+
+/** Every engine in the user's chain order, with availability and the on/off switch (Settings > AI). */
+export function useAiEngines() {
+  return useQuery({
+    queryKey: [...cockpitKeys.ai, 'engines'] as const,
+    queryFn: () => get<AiEngineInfo[]>('/api/ai/engines'),
     staleTime: 60_000,
   });
 }

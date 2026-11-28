@@ -102,12 +102,24 @@ export function aiWorkDir(): string {
   return aiDir;
 }
 
-/** Runs a headless agent CLI in an empty folder with the prompt on stdin; resolves with its envelope's text. */
+/** What a headless CLI printed, for a `runJsonCli` parser. */
+export interface CliOutput {
+  stdout: string;
+  /** The first 2 KB of stderr. */
+  stderr: string;
+  code: number | null;
+}
+
+/**
+ * Runs a headless agent CLI in an empty folder with the prompt on stdin; resolves with its answer text. `parse` reads
+ * the CLI's output format (default: the Claude/Cursor JSON envelope) and throws `CockpitHostError` when it failed.
+ */
 export function runJsonCli(
   name: string,
   bin: string,
   args: string[],
   req: Pick<AiRunRequest, 'prompt' | 'timeoutMs'>,
+  parse: (out: CliOutput) => string = (o) => parseClaudeEnvelope(o.stdout, name),
 ): Promise<{ text: string }> {
   return new Promise((resolve, reject) => {
     const l = launchSpec(bin, args);
@@ -152,7 +164,7 @@ export function runJsonCli(
         return;
       }
       try {
-        resolve({ text: parseClaudeEnvelope(out, name) });
+        resolve({ text: parse({ stdout: out, stderr: err, code }) });
       } catch (e) {
         reject(e as Error);
       }

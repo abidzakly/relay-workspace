@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import {
   DeckStateSchema,
+  type AgentKind,
   type BaseSuggestResult,
   type CardContentPreview,
   type CardStartAttachment,
@@ -518,7 +519,7 @@ export class CockpitWorkflowService {
     question?: string | undefined;
     history?: readonly MrChatMessage[] | undefined;
     /** Picked in the thread's "Ask AI" panel; unset = Settings > AI (with its fallback). */
-    agent?: 'claude' | 'cursor' | undefined;
+    agent?: AgentKind | undefined;
     model?: string | undefined;
   }): Promise<ExplainThreadResult | ExplainThreadChatResult> {
     const mr = this.d.store.db

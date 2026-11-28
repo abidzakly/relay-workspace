@@ -64,7 +64,7 @@ export const settings = {
     safety: 'Dry-run records what a write WOULD do without calling GitLab, Notion or Drive.',
     notifications:
       'Web Push to this browser, even with the tab closed (the browser process must be running).',
-    ai: 'Claude answers first; the API and then Cursor take over when it fails (for example when its usage limit is spent).',
+    ai: 'AI actions try your engines in the order you set; when one fails (for example when its usage limit is spent), the next one that is on answers.',
     repos:
       "One entry per GitLab project. Only repos switched “On the board” put their cards on the Board. “Test connection” checks GitLab, sends a real test delivery to the repo's webhook, and checks its Drive folder, using the saved config.",
     workspaces:
@@ -80,6 +80,41 @@ export const settings = {
     appearance: 'Stored in this browser only.',
     visuals:
       'The pictures and gestures on each page. Every button and list stays either way. Stored in this browser only.',
+  },
+  aiEngines: {
+    answeringNow: 'Answering now',
+    checking: 'Checking which engine answers…',
+    noneAvailable: 'No engine is available, so AI features are off.',
+    topToBottom: 'Each AI action tries the engines that are on, top to bottom.',
+    yours: 'Your engines',
+    noneYet: 'No engine is set up yet: connect one below.',
+    switchedOff: 'Off',
+    moveUp: 'Move {{name}} up',
+    moveDown: 'Move {{name}} down',
+    toggle: 'Use {{name}}',
+    alsoUse: 'Relay can also use',
+    alsoUseHint: 'Relay works with any of these. Set one up and it joins your engines.',
+    connect: {
+      claude_cli: 'Install Claude Code on the Mac, then run `claude` and log in.',
+      cursor_cli: 'Install the Cursor CLI on the Mac, then run `cursor-agent login`.',
+      antigravity_cli:
+        'Install the Antigravity CLI on the Mac, then run `agy` once and sign in with Google.',
+      anthropic_api: "Set ANTHROPIC_API_KEY in Relay's .env and restart Relay. Billed per call.",
+    },
+    plans: 'Models offered for your plans: {{plans}}.',
+    apiKeyPlan: '{{agent}} (API key)',
+    noPlans: 'Could not read your Claude or Cursor plan, so every known model is offered.',
+    cursorLive: 'Cursor models come live from your Cursor CLI.',
+    cursorBuiltin: 'Cursor models are the built-in list.',
+    antigravityLive: 'Antigravity models come live from `agy models`.',
+    antigravityMissing:
+      'No Antigravity models found: install the `agy` CLI on the Mac and sign in (run `agy`), or set GEMINI_API_KEY there.',
+    automatic: 'Automatic',
+    builtInDefault: 'Built-in default',
+    agentDefault: "The CLI's default",
+    notInPlan:
+      'Your {{agent}} plan does not include this model. Runs will fall back to the default until you pick another.',
+    customPlaceholder: 'e.g. {{example}}',
   },
   storageCategories: {
     attachments: 'Agent attachments',
