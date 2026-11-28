@@ -101,7 +101,12 @@ export const settings = {
       cursor_cli: 'Install the Cursor CLI on the Mac, then run `cursor-agent login`.',
       antigravity_cli:
         'Install the Antigravity CLI on the Mac, then run `agy` once and sign in with Google.',
-      anthropic_api: "Set ANTHROPIC_API_KEY in Relay's .env and restart Relay. Billed per call.",
+      anthropic_api:
+        'Paste a key under Model APIs below, or set ANTHROPIC_API_KEY in .env. Billed per call.',
+      zai_api: 'Paste a GLM Coding Plan key from Z.ai under Model APIs below.',
+      deepseek_api: 'Paste a DeepSeek key under Model APIs below. Billed per token.',
+      compat_api:
+        'Any Anthropic-compatible API: set its base URL, model and key under Model APIs below.',
     },
     plans: 'Models offered for your plans: {{plans}}.',
     apiKeyPlan: '{{agent}} (API key)',
@@ -123,6 +128,30 @@ export const settings = {
     notInPlan:
       'Your {{agent}} plan does not include this model. Runs will fall back to the default until you pick another.',
     customPlaceholder: 'e.g. {{example}}',
+  },
+  aiProviders: {
+    title: 'Model APIs',
+    hint: 'Paste a key and the provider joins your engines for AI actions. GLM and DeepSeek can also run Claude Code sessions.',
+    claudeBackend: 'Claude Code sessions run on',
+    anthropicLogin: 'Your Anthropic login',
+    claudeBackendHint:
+      'New Claude sessions use this provider and its model; the plan and execution models above do not apply. Such a session cannot continue after Relay restarts.',
+    billing: { subscription: 'Plan', 'per-token': 'Per token', unknown: 'Custom' },
+    fromEnv: 'Key from .env',
+    keySet: 'Key saved',
+    noKey: 'No key',
+    keyLabel: '{{name}} key',
+    pasteKey: 'Paste a key',
+    replaceKey: 'Paste a new key to replace it',
+    save: 'Save key',
+    remove: 'Remove',
+    getKey: 'Get a key',
+    model: 'Model',
+    modelFor: '{{name}} model',
+    presetModels: 'Default ({{default}}, {{fast}} for quick answers)',
+    compatUrl: 'Base URL (Anthropic-compatible)',
+    compatModel: 'Model id',
+    compatName: 'Name',
   },
   storageCategories: {
     attachments: 'Agent attachments',

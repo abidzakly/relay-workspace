@@ -1,6 +1,7 @@
 import type {
   AgentEffort,
   AgentKind,
+  ClaudeBackendProfile,
   FetchFailure,
   FigmaToolsProfile,
   FolderPickResult,
@@ -115,6 +116,8 @@ export interface SessionStartOpts {
   title?: string | undefined;
   /** The board card the session works on. */
   cardId?: string | undefined;
+  /** `claude`: run Claude Code on this provider (GLM, DeepSeek, a custom API) instead of the Anthropic login. */
+  claudeBackend?: ClaudeBackendProfile | undefined;
 }
 
 /** Every workspace call names the directory (the host re-validates it against its roots) and the workspace id. */

@@ -1,16 +1,22 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, Plug } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { ENGINE_LABELS, resolveEngineOrder, type AiEngine, type AiEngineInfo } from '@relay/shared';
+import {
+  ENGINE_LABELS,
+  kindOf,
+  resolveEngineOrder,
+  type AiEngine,
+  type AiEngineInfo,
+} from '@relay/shared';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { cockpitKeys, useAgentModels, useAiEngines, useAiStatus } from '@/lib/cockpitApi';
 import { useSaveGlobal } from '@/lib/settingsApi';
 import { cn } from '@/lib/utils';
 
-/** A CLI engine reads "Claude CLI"; the API keeps its own name. */
+/** A CLI engine reads "Claude CLI"; an API keeps its own name. */
 const tileName = (e: AiEngine) =>
-  e === 'anthropic_api' ? ENGINE_LABELS[e] : `${ENGINE_LABELS[e].replace(/ Code$/, '')} CLI`;
+  kindOf(e) ? `${ENGINE_LABELS[e].replace(/ Code$/, '')} CLI` : ENGINE_LABELS[e];
 
 /**
  * Settings > AI > Engines. "Your engines": only the engines this install can use (a CLI installed and logged in, an

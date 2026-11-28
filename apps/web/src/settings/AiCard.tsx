@@ -21,6 +21,7 @@ import { useInstalledAgents } from '@/lib/agentPicker';
 import { useSaveGlobal } from '@/lib/settingsApi';
 import { cn } from '@/lib/utils';
 import { AiEngineChain } from './AiEngineChain';
+import { ApiProvidersBlock } from './ApiProvidersBlock';
 import { aiFeatureGroups } from './aiFeatures';
 import { ModelPicker } from './ModelPicker';
 import { ErrorAlert, SectionCard } from './SectionCard';
@@ -33,6 +34,9 @@ const ENGINE_NAME: Record<AiEngine, string> = {
   cursor_cli: 'Cursor CLI',
   antigravity_cli: 'Antigravity CLI',
   codex_cli: 'Codex CLI',
+  zai_api: 'GLM (Z.ai)',
+  deepseek_api: 'DeepSeek',
+  compat_api: 'Custom API',
 };
 
 /** The agent whose models a choice picks from: the chosen CLI's, else Claude's (the automatic engine and the API). */
@@ -88,6 +92,10 @@ export function AiCard({ settings }: { settings: GlobalConfigPublic }) {
     >
       <Block title="Engines">
         <AiEngineChain />
+      </Block>
+
+      <Block title={t('settings.aiProviders.title')}>
+        <ApiProvidersBlock settings={settings} />
       </Block>
 
       <Block

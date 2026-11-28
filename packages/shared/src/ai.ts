@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { catalogModelLabel } from './agentModels';
+import { API_PROVIDERS, type ApiProvider } from './apiProviders';
 
 /**
  * AI templates. Each template has ONE output schema, validated with zod whichever engine
@@ -38,6 +39,9 @@ export const AI_ENGINES = [
   'cursor_cli',
   'antigravity_cli',
   'codex_cli',
+  'zai_api',
+  'deepseek_api',
+  'compat_api',
 ] as const;
 export type AiEngine = (typeof AI_ENGINES)[number];
 export const AiEngineSchema = z.enum(AI_ENGINES);
@@ -52,6 +56,9 @@ export const ENGINE_ORDER: readonly AiEngine[] = [
   'cursor_cli',
   'antigravity_cli',
   'anthropic_api',
+  'zai_api',
+  'deepseek_api',
+  'compat_api',
 ];
 
 /**
@@ -82,6 +89,12 @@ export interface AiEngineInfo {
   reason: string | null;
   /** Switched on in Settings. */
   on: boolean;
+}
+
+/** The API provider behind an `*_api` engine; null for a CLI. */
+export function apiProviderOf(engine: AiEngine): ApiProvider | null {
+  const p = engine.endsWith('_api') ? engine.slice(0, -'_api'.length) : '';
+  return (API_PROVIDERS as readonly string[]).includes(p) ? (p as ApiProvider) : null;
 }
 
 /** The CLI engine of an agent: `claude` gives `claude_cli`. */
@@ -216,6 +229,9 @@ export const ENGINE_LABELS: Readonly<Record<AiEngine, string>> = {
   cursor_cli: 'Cursor',
   antigravity_cli: 'Antigravity',
   codex_cli: 'Codex',
+  zai_api: 'GLM (Z.ai)',
+  deepseek_api: 'DeepSeek',
+  compat_api: 'Custom API',
 };
 /** Agent names for pickers: "Claude", "Cursor", "Antigravity". */
 export const AGENT_LABELS: Readonly<Record<AgentKind, string>> = {

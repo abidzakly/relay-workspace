@@ -4,6 +4,11 @@ import { z } from 'zod';
 import {
   AGENT_LABELS,
   AI_OUTPUT_SCHEMAS,
+  API_PROVIDERS,
+  API_PROVIDER_PRESETS,
+  apiProviderOf,
+  type AiProvidersConfig,
+  type ApiProvider,
   ENGINE_CAPS,
   ENGINE_ORDER,
   aiOutputProblem,
@@ -54,7 +59,12 @@ export interface AiServiceDeps {
   log: Logger;
   /** null = no cockpit host (CLI engine off). */
   host: CockpitHost | null;
+  /** `ANTHROPIC_API_KEY` from `.env`; a key pasted in Settings wins. */
   apiKey?: string | undefined;
+  /** Keys pasted in Settings > AI, by provider; read on every run. */
+  apiKeys?: () => Partial<Record<ApiProvider, string>>;
+  /** Provider settings (models, the custom base URL); read on every run. */
+  providersConfig?: () => AiProvidersConfig;
   /** Per-feature agent/model choice from Settings; read on every run so edits apply at once. */
   models?: () => AiModels;
   /** The user's fallback chain (order, engines switched off); read on every run. Unset = `ENGINE_ORDER`, all on. */
@@ -132,7 +142,6 @@ const DEFAULT_TIER: Record<AiTemplate, AiTier> = {
 
 export class AiService {
   private readonly clis: Partial<Record<AgentKind, AiProvider>>;
-  private readonly api: AnthropicApiProvider | null;
   /** Which CLIs the host reported runnable, cached for a minute. `reason` is Claude's, for `status()`. */
   private cliOk: {
     ok: Partial<Record<AgentKind, boolean>>;
@@ -155,7 +164,56 @@ export class AiService {
           antigravity: new AntigravityCliProvider(d.host),
         }
       : {};
-    this.api = d.apiKey ? new AnthropicApiProvider(d.apiKey) : null;
+  }
+
+  /** The key, base URL and label an API provider would use now, or why it cannot be used. */
+  private apiSetup(
+    p: ApiProvider,
+  ): { key: string; baseURL: string | undefined; label: string } | { missing: string } {
+    const key = this.d.apiKeys?.()[p] ?? (p === 'anthropic' ? this.d.apiKey : undefined);
+    const preset = API_PROVIDER_PRESETS[p];
+    if (!key) {
+      return {
+        missing:
+          p === 'anthropic'
+            ? 'No key: set ANTHROPIC_API_KEY or paste one in Settings > AI.'
+            : `No ${preset.label} key: paste one in Settings > AI.`,
+      };
+    }
+    if (p === 'compat') {
+      const c = this.d.providersConfig?.().compat;
+      if (!c?.baseUrl || !c.model)
+        return { missing: 'Set the base URL and model in Settings > AI.' };
+      return { key, baseURL: c.baseUrl, label: c.label ?? preset.label };
+    }
+    return { key, baseURL: preset.baseUrl ?? undefined, label: preset.label };
+  }
+
+  /** One client per provider and key, rebuilt only when the key or base URL changes. */
+  private readonly apiClients = new Map<string, AnthropicApiProvider>();
+  private apiProvider(engine: AiEngine): AiProvider | null {
+    const p = apiProviderOf(engine);
+    if (!p) return null;
+    const setup = this.apiSetup(p);
+    if ('missing' in setup) return null;
+    const id = `${engine}\n${setup.key}\n${setup.baseURL ?? ''}`;
+    let client = this.apiClients.get(id);
+    if (!client) {
+      for (const k of this.apiClients.keys())
+        if (k.startsWith(`${engine}\n`)) this.apiClients.delete(k);
+      try {
+        client = new AnthropicApiProvider(setup.key, {
+          engine,
+          ...(setup.baseURL ? { baseURL: setup.baseURL } : {}),
+          label: setup.label,
+        });
+      } catch (e) {
+        this.d.log.warn({ engine, err: (e as Error).message }, 'ai api client not created');
+        return null;
+      }
+      this.apiClients.set(id, client);
+    }
+    return client;
   }
 
   private now(): number {
@@ -297,26 +355,32 @@ export class AiService {
         });
       }
     }
-    if (this.api) {
-      const r = await timed(() =>
-        this.api!.complete({
-          template: 'triage',
-          prompt: 'Reply with {"ok": true}',
-          schema: ping,
-          tier: 'fast',
-        }),
-      );
-      checks.push(
-        check(
-          'ai.api',
-          'Anthropic API key',
-          r,
-          'Check ANTHROPIC_API_KEY, its credit, and the rate limit.',
-        ),
-      );
-      if (r.error === null) answered.add('anthropic_api');
-    } else {
-      checks.push(skip('ai.api', 'Anthropic API key', 'ANTHROPIC_API_KEY is not set (optional).'));
+    const apiRuns = await Promise.all(
+      API_PROVIDERS.map(async (p) => {
+        const engine = `${p}_api` as AiEngine;
+        const provider = this.apiProvider(engine);
+        if (!provider) return { p, engine, r: null };
+        const r = await timed(() =>
+          provider.complete({
+            template: 'triage',
+            prompt: 'Reply with {"ok": true}',
+            schema: ping,
+            tier: 'fast',
+            model: builtInModel(engine, 'fast', this.d.providersConfig?.()),
+          }),
+        );
+        return { p, engine, r };
+      }),
+    );
+    for (const { p, engine, r } of apiRuns) {
+      const label = API_PROVIDER_PRESETS[p].label;
+      const id = p === 'anthropic' ? 'ai.api' : `ai.api.${p}`;
+      if (r) {
+        checks.push(check(id, label, r, 'Check the key, its credit or plan, and the rate limit.'));
+        if (r.error === null) answered.add(engine);
+      } else if (p === 'anthropic') {
+        checks.push(skip(id, label, 'No key set (optional).'));
+      }
     }
 
     // What the user cares about: does an AI action get an answer, and from whom.
@@ -325,7 +389,8 @@ export class AiService {
     const order = resolveEngineOrder(chainCfg).filter((e) => answered.has(e) && !offSet.has(e));
     const name = (e: AiEngine) => {
       const kind = kindOf(e);
-      return kind ? AGENT_LABELS[kind] : 'the Anthropic API';
+      const p = apiProviderOf(e);
+      return kind ? AGENT_LABELS[kind] : p ? API_PROVIDER_PRESETS[p].label : e;
     };
     const [first, ...rest] = order;
     const fallback = rest.length > 0 ? `fallback: ${rest.map(name).join(', ')}` : 'no fallback';
@@ -372,7 +437,7 @@ export class AiService {
   /** The provider of an engine when it can answer now (CLI runnable, or key set), else null. */
   private providerOf(engine: AiEngine): AiProvider | null {
     const kind = kindOf(engine);
-    if (!kind) return engine === 'anthropic_api' ? this.api : null;
+    if (!kind) return this.apiProvider(engine);
     return this.cliOk?.ok[kind] ? (this.clis[kind] ?? null) : null;
   }
 
@@ -401,7 +466,11 @@ export class AiService {
         ? null
         : kind
           ? (this.cliOk?.reasons?.[kind] ?? (this.d.host ? 'Not available.' : 'No cockpit host.'))
-          : 'ANTHROPIC_API_KEY is not set.';
+          : (() => {
+              const p = apiProviderOf(engine);
+              const setup = p ? this.apiSetup(p) : null;
+              return setup && 'missing' in setup ? setup.missing : 'Not available.';
+            })();
       return { engine, available, reason, on: !off.has(engine) };
     });
   }
@@ -417,6 +486,7 @@ export class AiService {
   ): Promise<{ output: AiOutput<T>; cached: boolean; engine: string; generatedBy: AiGeneratedBy }> {
     const tier = opts.tier ?? DEFAULT_TIER[template];
     const models = this.d.models?.() ?? {};
+    const providersCfg = this.d.providersConfig?.();
     // An agent picked for this one call replaces Settings' choice for it.
     // `claude` (CLI or API key) keeps the automatic engine; any other agent is pinned by its CLI engine.
     const pinned = opts.agent;
@@ -430,8 +500,8 @@ export class AiService {
     const modelFor = (engine: AiEngine): string =>
       (choice.model && (choice.engine ? choice.engine === engine : claudeModels(engine))
         ? choice.model
-        : undefined) ?? builtInModel(engine, tier);
-    const builtIn = (engine: AiEngine): string => builtInModel(engine, tier);
+        : undefined) ?? builtInModel(engine, tier, providersCfg);
+    const builtIn = (engine: AiEngine): string => builtInModel(engine, tier, providersCfg);
     const by = (engine: AiEngine): AiGeneratedBy => ({ engine, model: modelFor(engine) });
     // Effort is a flag only some agents take (Cursor's effort is part of its model id).
     const effortFor = (engine: AiEngine) =>

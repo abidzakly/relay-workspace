@@ -103,7 +103,11 @@ export const settings: Messages<typeof en> = {
       antigravity_cli:
         'Pasang Antigravity CLI di Mac, lalu jalankan `agy` sekali dan masuk dengan Google.',
       anthropic_api:
-        'Isi ANTHROPIC_API_KEY di .env Relay lalu mulai ulang Relay. Ditagih per panggilan.',
+        'Tempel key di API model di bawah, atau isi ANTHROPIC_API_KEY di .env. Ditagih per panggilan.',
+      zai_api: 'Tempel key GLM Coding Plan dari Z.ai di API model di bawah.',
+      deepseek_api: 'Tempel key DeepSeek di API model di bawah. Ditagih per token.',
+      compat_api:
+        'API apa pun yang kompatibel Anthropic: isi base URL, model, dan key di API model di bawah.',
     },
     plans: 'Model yang ditawarkan untuk paket Anda: {{plans}}.',
     apiKeyPlan: '{{agent}} (API key)',
@@ -126,6 +130,30 @@ export const settings: Messages<typeof en> = {
     notInPlan:
       'Paket {{agent}} Anda tidak mencakup model ini. Run akan memakai model bawaan sampai Anda memilih yang lain.',
     customPlaceholder: 'mis. {{example}}',
+  },
+  aiProviders: {
+    title: 'API model',
+    hint: 'Tempel key, lalu provider masuk ke mesin Anda untuk aksi AI. GLM dan DeepSeek juga bisa menjalankan sesi Claude Code.',
+    claudeBackend: 'Sesi Claude Code berjalan di',
+    anthropicLogin: 'Login Anthropic Anda',
+    claudeBackendHint:
+      'Sesi Claude baru memakai provider ini dan modelnya; model plan dan eksekusi di atas tidak berlaku. Sesi seperti ini tidak bisa dilanjutkan setelah Relay dimulai ulang.',
+    billing: { subscription: 'Paket', 'per-token': 'Per token', unknown: 'Kustom' },
+    fromEnv: 'Key dari .env',
+    keySet: 'Key tersimpan',
+    noKey: 'Belum ada key',
+    keyLabel: 'Key {{name}}',
+    pasteKey: 'Tempel key',
+    replaceKey: 'Tempel key baru untuk mengganti',
+    save: 'Simpan key',
+    remove: 'Hapus',
+    getKey: 'Dapatkan key',
+    model: 'Model',
+    modelFor: 'Model {{name}}',
+    presetModels: 'Bawaan ({{default}}, {{fast}} untuk jawaban cepat)',
+    compatUrl: 'Base URL (kompatibel Anthropic)',
+    compatModel: 'ID model',
+    compatName: 'Nama',
   },
   storageCategories: {
     attachments: 'Lampiran agen',
