@@ -1,6 +1,14 @@
-import { execFile, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -22,6 +30,7 @@ import {
   type ConversationMode,
   type ClaudeBackendProfile,
   isConversationKind,
+  ENGINE_CAPS,
 } from '@relay/shared';
 import type { Logger } from '../../util/logger';
 import { listEntrypoints } from '../flutterBuild';
@@ -359,6 +368,173 @@ export function codexTestRunArgs(t: TestRunProfile): string[] {
     }
   }
   return out;
+}
+
+/** Relay's tool servers for a coding session (Figma): this repo's proxies with the session's token. */
+export function agentToolsServers(p: {
+  figma?: FigmaToolsProfile | undefined;
+}): Record<string, McpStdioServer> {
+  const serverRoot = serverPackageRoot();
+  const servers: Record<string, McpStdioServer> = {};
+  if (p.figma) {
+    servers[FIGMA_MCP_NAME] = {
+      ...tsxServer(serverRoot, join(serverRoot, 'src', 'agentTools', 'figmaMcp.ts')),
+      env: { FIGMA_RELAY_URL: p.figma.url, FIGMA_SESSION_TOKEN: p.figma.token },
+    };
+  }
+  return servers;
+}
+
+interface McpStdioServer {
+  command: string;
+  args: string[];
+  env?: Record<string, string>;
+}
+
+/** Which of Relay's tools a session gets, by server: the reads always, the writes only when the user allowed them. */
+function agentToolSets(t: { figmaWrite?: boolean | undefined }) {
+  const sets: {
+    server: string;
+    read: readonly string[];
+    write: readonly string[];
+    allowWrite: boolean;
+  }[] = [];
+  if (t.figmaWrite !== undefined) {
+    sets.push({
+      server: FIGMA_MCP_NAME,
+      read: FIGMA_READ_TOOLS,
+      write: FIGMA_WRITE_TOOLS,
+      allowWrite: t.figmaWrite,
+    });
+  }
+  return sets;
+}
+
+/**
+ * `-c` overrides that give a Codex session Relay's tools for this run only (nothing is written to `.codex/`). Headless
+ * Codex cannot ask, so the reads are approved up front, and the writes too only when the user allowed them at start;
+ * otherwise they are disabled.
+ */
+export function codexAgentToolsArgs(
+  servers: Record<string, McpStdioServer>,
+  t: { figmaWrite?: boolean | undefined },
+): string[] {
+  const out: string[] = [];
+  for (const set of agentToolSets(t)) {
+    const srv = servers[set.server];
+    if (!srv) continue;
+    const key = `mcp_servers.${set.server}`;
+    out.push('-c', `${key}.command=${toml(srv.command)}`);
+    out.push('-c', `${key}.args=[${srv.args.map(toml).join(',')}]`);
+    if (srv.env) {
+      out.push(
+        '-c',
+        `${key}.env={${Object.entries(srv.env)
+          .map(([k, v]) => `${k}=${toml(v)}`)
+          .join(',')}}`,
+      );
+    }
+    const approved = set.allowWrite ? [...set.read, ...set.write] : set.read;
+    for (const tool of approved) out.push('-c', `${key}.tools.${tool}.approval_mode="approve"`);
+    if (!set.allowWrite && set.write.length > 0) {
+      out.push('-c', `${key}.disabled_tools=[${set.write.map(toml).join(',')}]`);
+    }
+  }
+  return out;
+}
+
+/** agy permission rules for Relay's tools: reads allowed, writes allowed only when the user said so, else denied. */
+export function antigravityAgentToolsPermissions(t: { figmaWrite?: boolean | undefined }): {
+  allow: string[];
+  deny: string[];
+} {
+  const allow: string[] = [];
+  const deny: string[] = [];
+  for (const set of agentToolSets(t)) {
+    allow.push(...set.read.map((x) => `mcp(${set.server}/${x})`));
+    (set.allowWrite ? allow : deny).push(...set.write.map((x) => `mcp(${set.server}/${x})`));
+  }
+  return { allow, deny };
+}
+
+const AGY_MCP_FILE = join('.agents', 'mcp_config.json');
+
+/**
+ * agy reads MCP servers only from `<workspace>/.agents/mcp_config.json` (or the user's global config, which Relay never
+ * touches). So Relay adds its servers to that file for the session and takes them out again in the returned cleanup;
+ * the user's own entries stay as they are. A file the repository tracks is left alone (the change could be committed),
+ * as is a server name the user already uses. The file is listed in `.git/info/exclude` and kept 0600.
+ */
+export function addAntigravityAgentTools(
+  cwd: string,
+  servers: Record<string, McpStdioServer>,
+): { cleanup: () => void; added: string[] } | null {
+  const file = join(cwd, AGY_MCP_FILE);
+  const tracked = (() => {
+    try {
+      return (
+        execFileSync('git', ['ls-files', '--', AGY_MCP_FILE], { cwd, encoding: 'utf8' }).trim() !==
+        ''
+      );
+    } catch {
+      return false;
+    }
+  })();
+  if (tracked) return null;
+  let config: { mcpServers?: Record<string, unknown> } = {};
+  const existed = existsSync(file);
+  if (existed) {
+    try {
+      config = JSON.parse(readFileSync(file, 'utf8')) as typeof config;
+    } catch {
+      return null;
+    }
+  }
+  const mine = config.mcpServers ?? {};
+  const added = Object.keys(servers).filter((n) => !(n in mine));
+  if (added.length === 0) return null;
+  for (const n of added) mine[n] = servers[n];
+  config.mcpServers = mine;
+  try {
+    const exclude = execFileSync('git', ['rev-parse', '--git-path', 'info/exclude'], {
+      cwd,
+      encoding: 'utf8',
+    }).trim();
+    const excludePath = join(cwd, exclude);
+    const current = existsSync(excludePath) ? readFileSync(excludePath, 'utf8') : '';
+    if (!current.split('\n').includes(`/${AGY_MCP_FILE}`)) {
+      mkdirSync(dirname(excludePath), { recursive: true });
+      writeFileSync(
+        excludePath,
+        `${current.replace(/\n*$/, current ? '\n' : '')}/${AGY_MCP_FILE}\n`,
+      );
+    }
+  } catch {
+    /* not a git repo: nothing to exclude from */
+  }
+  const createdDir = !existsSync(join(cwd, '.agents'));
+  mkdirSync(join(cwd, '.agents'), { recursive: true });
+  writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+  return {
+    added,
+    cleanup: () => {
+      try {
+        const now = JSON.parse(readFileSync(file, 'utf8')) as {
+          mcpServers?: Record<string, unknown>;
+        };
+        for (const n of added) delete now.mcpServers?.[n];
+        if (!existed && Object.keys(now.mcpServers ?? {}).length === 0) {
+          rmSync(file, { force: true });
+          // Only an empty folder Relay made goes; anything the user put there stays.
+          if (createdDir) rmdirSync(join(cwd, '.agents'));
+        } else {
+          writeFileSync(file, `${JSON.stringify(now, null, 2)}\n`, { mode: 0o600 });
+        }
+      } catch {
+        /* already gone */
+      }
+    },
+  };
 }
 
 function testRunMcpServers(t: TestRunProfile): Record<string, unknown> {
@@ -767,8 +943,16 @@ export class SessionManager {
     const mcpConfig =
       i.testRun && i.kind === 'claude' ? writeTestRunMcpConfig(i.testRun) : undefined;
     // Figma is for coding sessions; a device test keeps its own strict tool set.
+    const wantTools =
+      !!i.figma && isConversationKind(i.kind) && ENGINE_CAPS[i.kind].mcp && !i.testRun;
+    const toolFlags = { figmaWrite: i.figma?.write };
     const figmaConfig =
-      i.figma && i.kind === 'claude' && !i.testRun ? writeFigmaMcpConfig(i.figma) : undefined;
+      wantTools && i.kind === 'claude' && i.figma ? writeFigmaMcpConfig(i.figma) : undefined;
+    const toolServers =
+      wantTools && i.kind !== 'claude' ? agentToolsServers({ figma: i.figma }) : null;
+    // agy only reads them from the workspace: added for the session, taken out again in cleanup.
+    const agyTools =
+      toolServers && i.kind === 'antigravity' ? addAntigravityAgentTools(i.cwd, toolServers) : null;
     const cmd = commandFor(
       i.kind,
       i.cwd,
@@ -786,6 +970,8 @@ export class SessionManager {
       cmd.args = [];
       cmd.title = 'Antigravity · device test';
     }
+    if (toolServers && i.kind === 'codex')
+      cmd.args.push(...codexAgentToolsArgs(toolServers, toolFlags));
     if (codexTest) {
       // A device test runs on Codex's default model, read-only, with the bench tools of this run.
       cmd.args = codexTestRunArgs(codexTest);
@@ -831,6 +1017,9 @@ export class SessionManager {
                 ...(agyTest
                   ? { startMode: 'acceptEdits' as const, fixedSettings: ANTIGRAVITY_TEST_SETTINGS }
                   : {
+                      ...(agyTools
+                        ? { toolPermissions: antigravityAgentToolsPermissions(toolFlags) }
+                        : {}),
                       startMode: resume?.mode ?? ('plan' as const),
                       ...(resume?.id ? { resumeId: resume.id } : {}),
                     }),
@@ -886,6 +1075,7 @@ export class SessionManager {
                     });
     } catch (e) {
       if (testDir) rmSync(cwd, { recursive: true, force: true });
+      agyTools?.cleanup();
       if (mcpConfig) rmSync(mcpConfig, { force: true });
       if (figmaConfig) rmSync(figmaConfig, { force: true });
       if (i.testRun?.web) rmSync(webRunDir(i.testRun.runId), { recursive: true, force: true });
@@ -901,6 +1091,8 @@ export class SessionManager {
       cleanup: () => {
         // The run token in the Cursor test dir dies with the session.
         if (testDir) rmSync(cwd, { recursive: true, force: true });
+        // Relay's servers come out of the workspace's agy config; the user's own entries stay.
+        agyTools?.cleanup();
         // So does the Claude one's MCP config.
         if (mcpConfig) rmSync(mcpConfig, { force: true });
         if (figmaConfig) rmSync(figmaConfig, { force: true });

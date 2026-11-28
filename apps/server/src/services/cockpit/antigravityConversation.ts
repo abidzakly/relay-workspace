@@ -112,6 +112,8 @@ export interface AntigravityConversationOptions {
    * no writes, no shell) has no plan to approve.
    */
   fixedSettings?: Json;
+  /** Relay's tools (Postrack, Figma) for this session: rules added to every turn's permissions. */
+  toolPermissions?: { allow: string[]; deny: string[] };
   /** A conversation to continue (`--conversation`), e.g. after the host restarted. */
   resumeId?: string;
   /** Tests inject a fake child. */
@@ -307,7 +309,16 @@ export class AntigravityConversation implements NodePtyProcess {
   }
 
   private settingsFor(mode: ConversationMode): Json {
-    return this.o.fixedSettings ?? (mode === 'plan' ? PLAN_SETTINGS : EXEC_SETTINGS);
+    if (this.o.fixedSettings) return this.o.fixedSettings;
+    const base: { allow?: string[]; deny?: string[] } =
+      mode === 'plan' ? PLAN_SETTINGS.permissions : EXEC_SETTINGS.permissions;
+    const extra = this.o.toolPermissions;
+    if (!extra) return { permissions: base };
+    const allow = [...(base.allow ?? []), ...extra.allow];
+    const deny = [...(base.deny ?? []), ...extra.deny];
+    return {
+      permissions: { ...(allow.length ? { allow } : {}), ...(deny.length ? { deny } : {}) },
+    };
   }
 
   private startTurn(text: string, mode: ConversationMode): void {
