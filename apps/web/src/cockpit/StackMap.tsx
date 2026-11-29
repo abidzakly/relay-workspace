@@ -16,6 +16,7 @@ import {
 import { ChevronRight, FileText, GitFork, Sparkles } from 'lucide-react';
 import { LayoutGroup, motion } from 'motion/react';
 import { useState, type KeyboardEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import type { WorkspaceColor } from '@relay/shared';
 import { RepoMark } from '@/components/RepoMark';
@@ -227,18 +228,24 @@ export function StackMap({
           </LayoutGroup>
         </div>
       </div>
-      <DragOverlay
-        dropAnimation={reduced ? null : { duration: 220, easing: 'cubic-bezier(0.16,1,0.3,1)' }}
-      >
-        {activeRow ? (
-          <div className="w-48 rotate-[-1.5deg] rounded-surface border border-foreground/40 bg-card px-3 py-2 shadow-[0_10px_30px_-12px_rgb(0_0_0/0.35)]">
-            <div className="flex items-start gap-2">
-              <RepoMark color={activeRow.color} className="mt-0.5" />
-              <span className="line-clamp-2 text-sm font-medium">{activeRow.card.title}</span>
+      {/* In a portal: the dialog is centred with a transform, which would make the overlay's fixed position relative
+          to the dialog instead of the viewport, so the card would float away from the pointer. */}
+      {createPortal(
+        <DragOverlay
+          zIndex={70}
+          dropAnimation={reduced ? null : { duration: 220, easing: 'cubic-bezier(0.16,1,0.3,1)' }}
+        >
+          {activeRow ? (
+            <div className="w-48 rotate-[-1.5deg] rounded-surface border border-foreground/40 bg-card px-3 py-2 shadow-[0_10px_30px_-12px_rgb(0_0_0/0.35)]">
+              <div className="flex items-start gap-2">
+                <RepoMark color={activeRow.color} className="mt-0.5" />
+                <span className="line-clamp-2 text-sm font-medium">{activeRow.card.title}</span>
+              </div>
             </div>
-          </div>
-        ) : null}
-      </DragOverlay>
+          ) : null}
+        </DragOverlay>,
+        document.body,
+      )}
     </DndContext>
   );
 }
