@@ -5,6 +5,8 @@ import {
   DeckStateSchema,
   type AgentKind,
   type BaseSuggestResult,
+  type StackSuggestLink,
+  type StackSuggestResult,
   type CardContentPreview,
   type CardStartAttachment,
   type CommitMessageResult,
@@ -92,6 +94,57 @@ interface ReviseResult {
   branch: string;
   attachments: number;
   failedAttachments: number;
+}
+
+/** Characters of each card's Notion content that "Analyze order with AI" reads. */
+const STACK_CONTENT_CHARS = 3000;
+
+const CONFIDENCE_RANK = { high: 3, medium: 2, low: 1 } as const;
+
+/**
+ * Keeps the AI's links that can be applied: both ids in the batch (mapped back to the batch's own spelling), no
+ * self-link, one parent per card (the most confident), and no loop (the weakest link of each loop goes).
+ */
+export function cleanStackLinks(
+  ids: readonly string[],
+  links: readonly StackSuggestLink[],
+): StackSuggestLink[] {
+  const canon = new Map(ids.map((id) => [idKey(id), id] as const));
+  const best = new Map<string, StackSuggestLink>();
+  for (const l of links) {
+    const cardId = canon.get(idKey(l.cardId));
+    const afterCardId = canon.get(idKey(l.afterCardId));
+    if (!cardId || !afterCardId || cardId === afterCardId) continue;
+    const prev = best.get(cardId);
+    if (!prev || CONFIDENCE_RANK[l.confidence] > CONFIDENCE_RANK[prev.confidence]) {
+      best.set(cardId, { ...l, cardId, afterCardId });
+    }
+  }
+  const kept = new Map(best);
+  for (;;) {
+    let loop: StackSuggestLink[] | null = null;
+    for (const start of kept.keys()) {
+      const path: StackSuggestLink[] = [];
+      const seen = new Set<string>();
+      let cur: string | undefined = start;
+      while (cur !== undefined && kept.has(cur) && !seen.has(cur)) {
+        seen.add(cur);
+        const l: StackSuggestLink = kept.get(cur)!;
+        path.push(l);
+        cur = l.afterCardId;
+      }
+      if (cur !== undefined && seen.has(cur)) {
+        loop = path.slice(path.findIndex((l) => l.cardId === cur));
+        break;
+      }
+    }
+    if (!loop) break;
+    const weakest = loop.reduce((a, b) =>
+      CONFIDENCE_RANK[b.confidence] < CONFIDENCE_RANK[a.confidence] ? b : a,
+    );
+    kept.delete(weakest.cardId);
+  }
+  return [...kept.values()];
 }
 
 export class CockpitWorkflowService {
@@ -506,6 +559,57 @@ export class CockpitWorkflowService {
       throw new AiError('ai_bad_output', 'The AI picked a branch that is not on the list.');
     }
     return { ...output, generatedBy };
+  }
+
+  /**
+   * Bulk start's "Analyze order with AI": reads each card (title, type, Notion parent, content) and asks which cards
+   * build on which. The answer is cleaned before it leaves: only ids of this batch, no self-links, one parent per card,
+   * and no loops (the weakest link of a loop is dropped). Read-only.
+   */
+  async suggestStack(input: { cardIds: readonly string[] }): Promise<StackSuggestResult> {
+    const all = listCards(this.d.store);
+    const byKey = new Map(all.map((c) => [idKey(c.id), c] as const));
+    const batch = [...new Set(input.cardIds.map(idKey))]
+      .map((k) => byKey.get(k))
+      .filter((c): c is (typeof all)[number] => c !== undefined);
+    if (batch.length < 2) {
+      throw new ActionError(400, 'too_few_cards', 'Pick at least two cards to order.');
+    }
+    const unread: string[] = [];
+    const described = await Promise.all(
+      batch.map(async (card) => {
+        let content: string | null = null;
+        if (this.d.cardContent) {
+          try {
+            const c = await this.d.cardContent.read(card, {});
+            content = c.card.markdown.slice(0, STACK_CONTENT_CHARS);
+          } catch {
+            unread.push(card.id);
+          }
+        } else unread.push(card.id);
+        const parent = card.parentId ? byKey.get(idKey(card.parentId)) : undefined;
+        return {
+          id: card.id,
+          title: card.title,
+          type: card.type,
+          branch: card.branchName,
+          notionParent: parent ? { id: parent.id, title: parent.title } : null,
+          content,
+        };
+      }),
+    );
+    const { output, generatedBy } = await this.d.ai.run('stack-suggest', {
+      cards: JSON.stringify(described, null, 1),
+    });
+    return {
+      links: cleanStackLinks(
+        batch.map((c) => c.id),
+        output.links,
+      ),
+      summary: output.summary,
+      generatedBy,
+      unread,
+    };
   }
 
   /**

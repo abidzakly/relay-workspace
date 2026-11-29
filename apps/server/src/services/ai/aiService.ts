@@ -140,6 +140,7 @@ const DEFAULT_TIER: Record<AiTemplate, AiTier> = {
   'mr-summary': 'fast',
   'mr-chat': 'fast',
   'base-suggest': 'fast',
+  'stack-suggest': 'default',
   'explain-thread': 'default',
   'explain-thread-chat': 'fast',
   'commit-message': 'fast',
