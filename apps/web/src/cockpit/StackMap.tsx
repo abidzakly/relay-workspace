@@ -13,9 +13,10 @@ import {
   type CollisionDetection,
   type DragStartEvent,
 } from '@dnd-kit/core';
-import { ChevronRight, GitFork, Sparkles } from 'lucide-react';
+import { ChevronRight, FileText, GitFork, Sparkles } from 'lucide-react';
 import { LayoutGroup, motion } from 'motion/react';
 import { useState, type KeyboardEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import type { WorkspaceColor } from '@relay/shared';
 import { RepoMark } from '@/components/RepoMark';
@@ -53,6 +54,8 @@ export function StackMap({
   proposed,
   highlight,
   onStack,
+  orderFilled,
+  onOrderBrief,
 }: {
   rows: readonly MapRow[];
   locked: boolean;
@@ -63,6 +66,10 @@ export function StackMap({
   /** Cards to light up (a proposal under the pointer). */
   highlight: ReadonlySet<string>;
   onStack: (childId: string, parentId: string | null) => void;
+  /** Orders (by first card) whose shared brief has something in it. */
+  orderFilled: ReadonlySet<string>;
+  /** Opens the shared brief of the order that starts with this card. */
+  onOrderBrief: (rootId: string) => void;
 }) {
   const { t } = useTranslation();
   const reduced = useReducedMotion();
@@ -193,7 +200,24 @@ export function StackMap({
               {forest
                 .filter((n) => n.children.length > 0)
                 .map((n, i) => (
-                  <div key={n.row.card.id} className="w-max">
+                  <div key={n.row.card.id} className="flex w-max items-start gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onOrderBrief(n.row.card.id)}
+                      aria-label={t('cockpit.bulkStart.orderBrief.chipLabel', {
+                        title: n.row.card.title,
+                      })}
+                      title={t('cockpit.bulkStart.orderBrief.chip')}
+                      className="relative mt-2 inline-flex size-8 shrink-0 items-center justify-center rounded-surface border border-hairline text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-foreground focus-visible:outline-none"
+                    >
+                      <FileText className="size-4" aria-hidden />
+                      {orderFilled.has(n.row.card.id) && (
+                        <span
+                          aria-hidden
+                          className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-moss ring-2 ring-background"
+                        />
+                      )}
+                    </button>
                     {renderNode(n, i)}
                   </div>
                 ))}
@@ -204,18 +228,24 @@ export function StackMap({
           </LayoutGroup>
         </div>
       </div>
-      <DragOverlay
-        dropAnimation={reduced ? null : { duration: 220, easing: 'cubic-bezier(0.16,1,0.3,1)' }}
-      >
-        {activeRow ? (
-          <div className="w-52 rotate-[-1.5deg] rounded-surface border border-foreground/40 bg-card px-3 py-2 shadow-[0_10px_30px_-12px_rgb(0_0_0/0.35)]">
-            <div className="flex items-start gap-2">
-              <RepoMark color={activeRow.color} className="mt-0.5" />
-              <span className="line-clamp-2 text-sm font-medium">{activeRow.card.title}</span>
+      {/* In a portal: the dialog is centred with a transform, which would make the overlay's fixed position relative
+          to the dialog instead of the viewport, so the card would float away from the pointer. */}
+      {createPortal(
+        <DragOverlay
+          zIndex={70}
+          dropAnimation={reduced ? null : { duration: 220, easing: 'cubic-bezier(0.16,1,0.3,1)' }}
+        >
+          {activeRow ? (
+            <div className="w-48 rotate-[-1.5deg] rounded-surface border border-foreground/40 bg-card px-3 py-2 shadow-[0_10px_30px_-12px_rgb(0_0_0/0.35)]">
+              <div className="flex items-start gap-2">
+                <RepoMark color={activeRow.color} className="mt-0.5" />
+                <span className="line-clamp-2 text-sm font-medium">{activeRow.card.title}</span>
+              </div>
             </div>
-          </div>
-        ) : null}
-      </DragOverlay>
+          ) : null}
+        </DragOverlay>,
+        document.body,
+      )}
     </DndContext>
   );
 }
@@ -302,7 +332,7 @@ function Tile({
         title={t('cockpit.bulkStart.order.keys')}
         onKeyDown={onKeyDown}
         className={cn(
-          'relative w-52 overflow-hidden rounded-surface border bg-card px-3 py-2 text-left transition-[border-color,box-shadow,opacity] duration-200 outline-none',
+          'relative w-48 overflow-hidden rounded-surface border bg-card px-3 py-2 text-left transition-[border-color,box-shadow,opacity] duration-200 outline-none',
           'focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-2 focus-visible:ring-offset-background',
           locked ? 'cursor-default' : 'cursor-grab active:cursor-grabbing',
           dragging && 'opacity-35',

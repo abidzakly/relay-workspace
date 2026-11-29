@@ -80,6 +80,18 @@ export const cockpit = {
       undo: 'Undo',
       unread: 'Judged on the title only (content unreadable): {{titles}}',
     },
+    orderBrief: {
+      title: 'Brief for this order',
+      hint: 'Every card in this order gets it, on top of its own brief.',
+      placeholder:
+        'What every card of this order shares: the feature, the API, the screens, what to keep consistent…',
+      chip: 'Order brief',
+      chipLabel: 'Brief for the order that starts with {{title}}',
+      plus: '+ order brief',
+      filesOver: 'With its order brief this card has more than {{max}} files.',
+      promptOver:
+        'With its order brief this card has more than {{max}} characters of instructions.',
+    },
     row: {
       startsAfter: 'Starts after {{title}}',
       startsAfterLabel: 'Starts after, for {{title}}',

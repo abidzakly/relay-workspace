@@ -62,6 +62,39 @@ export function figmaLinkProblem(text: string): string | null {
 /** The files as the API takes them. */
 export const briefAttachments = toAttachments;
 
+/** Nothing written, linked, attached or picked. */
+export function briefIsEmpty(b: Brief): boolean {
+  return !b.extraPrompt.trim() && !b.figmaUrl.trim() && b.files.length === 0;
+}
+
+/**
+ * A card's brief on top of its order's brief (bulk start: one brief shared by every card of a stack). Instructions:
+ * the order's, then the card's. Figma links and files: both, without repeats. `filesOver` / `promptOver` = more than one start takes.
+ */
+export function mergeBriefs(
+  order: Brief | null,
+  card: Brief,
+): Brief & { filesOver: boolean; promptOver: boolean } {
+  if (!order || briefIsEmpty(order)) return { ...card, filesOver: false, promptOver: false };
+  const text = [order.extraPrompt.trim(), card.extraPrompt.trim()].filter(Boolean).join('\n\n');
+  const links = [
+    ...new Set([...order.figmaUrl.split(/\s+/), ...card.figmaUrl.split(/\s+/)].filter(Boolean)),
+  ];
+  const key = (f: BriefFile) => `${f.file.name}:${f.file.size}`;
+  const seen = new Set<string>();
+  const files = [...order.files, ...card.files].filter((f) =>
+    seen.has(key(f)) ? false : (seen.add(key(f)), true),
+  );
+  return {
+    extraPrompt: text,
+    figmaUrl: links.join('\n'),
+    files,
+    figmaWrite: card.figmaWrite || order.figmaWrite,
+    filesOver: files.length > BRIEF_FILES_MAX,
+    promptOver: text.length > BRIEF_PROMPT_MAX,
+  };
+}
+
 /**
  * What the agent gets on top of the card title: a preview of the card body it will read (whole body, parent card as
  * background, embedded images), the user's own instructions, and files to open (paste, drop or pick).

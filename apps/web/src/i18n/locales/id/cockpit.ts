@@ -82,6 +82,17 @@ export const cockpit: Messages<typeof en> = {
       undo: 'Urungkan',
       unread: 'Dinilai dari judul saja (isi tidak terbaca): {{titles}}',
     },
+    orderBrief: {
+      title: 'Brief untuk urutan ini',
+      hint: 'Setiap kartu di urutan ini mendapatkannya, di atas brief kartunya sendiri.',
+      placeholder:
+        'Yang dibagi semua kartu di urutan ini: fiturnya, API-nya, layarnya, apa yang harus tetap konsisten…',
+      chip: 'Brief urutan',
+      chipLabel: 'Brief untuk urutan yang dimulai dengan {{title}}',
+      plus: '+ brief urutan',
+      filesOver: 'Dengan brief urutannya, kartu ini punya lebih dari {{max}} berkas.',
+      promptOver: 'Dengan brief urutannya, instruksi kartu ini lebih dari {{max}} karakter.',
+    },
     row: {
       startsAfter: 'Mulai setelah {{title}}',
       startsAfterLabel: 'Mulai setelah, untuk {{title}}',
