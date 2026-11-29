@@ -19,6 +19,7 @@ export const AI_TEMPLATES = [
   'mr-chat',
   'turn-summary',
   'base-suggest',
+  'stack-suggest',
   'explain-thread',
   'explain-thread-chat',
   'commit-message',
@@ -375,6 +376,27 @@ export const BaseSuggestResultSchema = BaseSuggestOutputSchema.extend({
 });
 export type BaseSuggestResult = z.infer<typeof BaseSuggestResultSchema>;
 
+/** Bulk start: which cards build on which (child starts from its parent's branch once that is pushed). */
+export const StackSuggestOutputSchema = z.object({
+  links: z.array(
+    z.object({
+      cardId: z.string(),
+      afterCardId: z.string(),
+      reason: z.string(),
+      confidence: z.enum(['high', 'medium', 'low']),
+    }),
+  ),
+  summary: z.string(),
+});
+export type StackSuggestOutput = z.infer<typeof StackSuggestOutputSchema>;
+export type StackSuggestLink = StackSuggestOutput['links'][number];
+export const StackSuggestResultSchema = StackSuggestOutputSchema.extend({
+  generatedBy: AiGeneratedBySchema,
+  /** Cards whose Notion content could not be read: judged on their title alone. */
+  unread: z.array(z.string()),
+});
+export type StackSuggestResult = z.infer<typeof StackSuggestResultSchema>;
+
 /** A reviewer's thread checked against what the MR changes: is the point valid, and what to tell the reviewer. */
 export const ExplainThreadOutputSchema = z.object({
   verdict: z.enum(['valid', 'partly', 'addressed', 'mismatch', 'unclear']),
@@ -415,6 +437,7 @@ export const AI_OUTPUT_SCHEMAS = {
   'mr-chat': MrChatOutputSchema,
   'turn-summary': TurnSummaryOutputSchema,
   'base-suggest': BaseSuggestOutputSchema,
+  'stack-suggest': StackSuggestOutputSchema,
   'explain-thread': ExplainThreadOutputSchema,
   'explain-thread-chat': ExplainThreadChatOutputSchema,
   'commit-message': CommitMessageOutputSchema,

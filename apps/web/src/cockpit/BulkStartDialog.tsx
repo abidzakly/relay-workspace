@@ -1,4 +1,5 @@
-import { Check, ChevronDown, GitFork, Rocket, X } from 'lucide-react';
+import { Check, ChevronDown, GitFork, Rocket, Sparkles, X } from 'lucide-react';
+import { motion } from 'motion/react';
 import { useTranslation } from 'react-i18next';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
@@ -20,7 +21,7 @@ import { useApplyWrite, usePreviewWrite } from '@/lib/cardApi';
 import { useWorkspaces } from '@/lib/cockpitApi';
 import { emit } from '@/lib/reward/engine';
 import { useBulkStartMax, useSettings } from '@/lib/settingsApi';
-import { useBases, useCardStart, useEnqueueCardStart } from '@/lib/workflowApi';
+import { useBases, useCardStart, useEnqueueCardStart, useStackSuggest } from '@/lib/workflowApi';
 import {
   briefAttachments,
   CardBrief,
@@ -31,6 +32,11 @@ import {
 } from './CardBrief';
 import { ExistingBranchPrompt, type ExistingBranchChoice } from './ExistingBranchPrompt';
 import { Spinner } from '@/components/loading';
+import { useReducedMotion } from '@/workspace/useMedia';
+import type { StackSuggestLink } from '@relay/shared';
+import { StackMap, type MapRow } from './StackMap';
+import { StackProposals } from './StackProposals';
+import { planOrder, stackOn, stackProblem } from './stackPlan';
 
 /**
  * Bulk "Start with agent": several cards, each with its own agent. The first card of a workspace starts in it as usual;
@@ -66,20 +72,6 @@ type Outcome =
   | { state: 'queued'; parentTitle: string }
   | { state: 'started'; workspaceId: string; worktree: boolean; sessionId: string | null }
   | { state: 'failed'; message: string };
-
-const CARD_BASE = 'card:';
-
-/** Whether `cardId` waits (directly or down a chain) on `on`: picking it as `on`'s parent would make a loop. */
-function waitsOn(rows: readonly Row[], cardId: string, on: string): boolean {
-  const seen = new Set<string>();
-  let cur: string | null = cardId;
-  while (cur && !seen.has(cur)) {
-    if (cur === on) return true;
-    seen.add(cur);
-    cur = rows.find((r) => r.card.id === cur)?.parentCardId ?? null;
-  }
-  return false;
-}
 
 /** Parents before the cards stacked on them; otherwise the row order. */
 function startOrder(rows: readonly Row[]): Row[] {
@@ -188,6 +180,101 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
     );
 
   const allAgents = (agent: Agent) => setRows((rs) => rs.map((r) => ({ ...r, agent })));
+
+  // ── Start order: stacking by drag, by the row picker, or from the AI's proposals ──
+  const reduced = useReducedMotion();
+  const suggest = useStackSuggest();
+  const [announce, setAnnounce] = useState('');
+  /** The last stack that moved a card to another workspace, shown under its row. */
+  const [moved, setMoved] = useState<{ cardId: string; name: string } | null>(null);
+  const [ai, setAi] = useState<{
+    pending: StackSuggestLink[];
+    summary: string;
+    empty: boolean;
+    unread: string[];
+  } | null>(null);
+  /** The last Apply (all) and the plan before it, for Undo. */
+  const [applied, setApplied] = useState<{ links: StackSuggestLink[]; before: Row[] } | null>(null);
+  const [hover, setHover] = useState<StackSuggestLink | null>(null);
+  const titleOf = (id: string) => rows.find((r) => r.card.id === id)?.card.title ?? '';
+  const wsName = (id: string) => workspaces.find((w) => w.id === id)?.name ?? '';
+
+  /** One stack change, from any input. Announced for screen readers. */
+  const stack = (childId: string, parentId: string | null, keepUndo = false) => {
+    const out = stackOn(rows, childId, parentId);
+    setRows(out.rows);
+    setMoved(out.movedTo ? { cardId: childId, name: wsName(out.movedTo) } : null);
+    if (!keepUndo) setApplied(null);
+    setAnnounce(
+      parentId
+        ? t('cockpit.bulkStart.order.announceAfter', {
+            child: titleOf(childId),
+            parent: titleOf(parentId),
+          })
+        : t('cockpit.bulkStart.order.announceRoot', { child: titleOf(childId) }),
+    );
+  };
+
+  const analyze = () => {
+    setApplied(null);
+    setAi(null);
+    suggest.mutate(
+      { cardIds: rows.map((r) => r.card.id) },
+      {
+        onSuccess: (res) =>
+          setAi({
+            // Links the plan already has are not news.
+            pending: res.links.filter(
+              (l) => rows.find((r) => r.card.id === l.cardId)?.parentCardId !== l.afterCardId,
+            ),
+            summary: res.summary,
+            empty: res.links.length === 0,
+            unread: res.unread,
+          }),
+      },
+    );
+  };
+
+  const dropProposal = (l: StackSuggestLink) =>
+    setAi((a) => a && { ...a, pending: a.pending.filter((x) => x !== l) });
+
+  const applyOne = (l: StackSuggestLink) => {
+    stack(l.cardId, l.afterCardId);
+    dropProposal(l);
+    setHover(null);
+  };
+
+  const applyAll = () => {
+    if (!ai) return;
+    let cur = rows;
+    const done: StackSuggestLink[] = [];
+    for (const l of ai.pending) {
+      if (stackProblem(cur, l.cardId, l.afterCardId)) continue;
+      cur = stackOn(cur, l.cardId, l.afterCardId).rows;
+      done.push(l);
+    }
+    setApplied({ links: done, before: rows });
+    setRows(cur);
+    setMoved(null);
+    setAi({ ...ai, pending: ai.pending.filter((l) => !done.includes(l)) });
+    setHover(null);
+    setAnnounce(t('cockpit.bulkStart.ai.applied', { count: done.length }));
+  };
+
+  const undo = () => {
+    if (!applied) return;
+    setRows(applied.before);
+    setAi((a) => a && { ...a, pending: [...applied.links, ...a.pending] });
+    setApplied(null);
+  };
+
+  const mapRows: MapRow[] = rows.map((r) => ({
+    ...r,
+    color: workspaces.find((w) => w.id === r.workspaceId)?.color ?? 'sky',
+    agentLabel: AGENT_LABELS[r.agent],
+  }));
+  const proposed = new Map((ai?.pending ?? []).map((l) => [l.cardId, l.afterCardId] as const));
+  const lit = new Set(hover ? [hover.cardId, hover.afterCardId] : []);
 
   const finished = Object.values(outcomes).some(
     (o) =>
@@ -300,10 +387,7 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
           Start {rows.length || cards.length} with <span className="type-accent">agents</span>
         </DialogTitle>
         <DialogDescription>
-          Each card moves to In Progress and gets its own agent. The first card of a workspace
-          starts there; the others get a git worktree of their own next to it, so no two agents
-          share files. To stack, pick another card as a base: that card waits until the other
-          card&apos;s branch is pushed, then starts from it.
+          {t('cockpit.bulkStart.description')}
           {cards.length > bulkStartMax && t('cockpit.bulkStart.onlyFirst', { count: bulkStartMax })}
         </DialogDescription>
       </DialogHeader>
@@ -333,18 +417,81 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
               ))}
             </div>
           )}
-          <ul className="divide-y divide-border border-y">
-            {rows.map((r) => (
-              <BulkRow
-                key={r.card.id}
-                row={r}
-                rows={rows}
-                workspaces={workspaces}
-                outcome={outcomes[r.card.id]}
+          {rows.length > 1 && (
+            <section
+              aria-labelledby="bulk-start-order"
+              className="grid gap-3 rounded-surface border border-hairline p-3"
+            >
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <h3 id="bulk-start-order" className="text-sm font-medium">
+                  {t('cockpit.bulkStart.order.title')}
+                </h3>
+                <p className="min-w-0 flex-1 text-xs text-muted-foreground">
+                  {t('cockpit.bulkStart.order.hint')}
+                </p>
+                {!finished && !running && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={suggest.isPending}
+                    onClick={analyze}
+                  >
+                    {suggest.isPending ? <Spinner /> : <Sparkles />}
+                    {suggest.isPending
+                      ? t('cockpit.bulkStart.ai.analyzing')
+                      : t('cockpit.bulkStart.ai.analyze')}
+                  </Button>
+                )}
+              </div>
+              <StackMap
+                rows={mapRows}
                 locked={running || finished}
-                onChange={(patch) => setRow(r.card.id, patch)}
-                onAnswer={(a) => answer(r.card.id, a)}
+                analyzing={suggest.isPending}
+                proposed={proposed}
+                highlight={lit}
+                onStack={(child, parent) => stack(child, parent)}
               />
+              <StackProposals
+                pending={ai?.pending ?? []}
+                summary={ai?.summary ?? null}
+                empty={ai?.empty ?? false}
+                unread={ai?.unread ?? []}
+                applied={applied ? applied.links.length : null}
+                error={suggest.error ? describeError(suggest.error) : null}
+                titleOf={titleOf}
+                onApply={applyOne}
+                onDismiss={dropProposal}
+                onApplyAll={applyAll}
+                onDismissAll={() => setAi((a) => a && { ...a, pending: [] })}
+                onUndo={undo}
+                onHover={setHover}
+              />
+              <p aria-live="polite" className="sr-only">
+                {announce}
+              </p>
+            </section>
+          )}
+          <ul className="divide-y divide-border border-y">
+            {planOrder(rows).map(({ row: r, depth }) => (
+              <motion.li
+                key={r.card.id}
+                layout={!reduced}
+                transition={{ type: 'tween', ease: [0.16, 1, 0.3, 1], duration: 0.36 }}
+                style={{ paddingLeft: `${depth * 1.5}rem` }}
+              >
+                <BulkRow
+                  row={r}
+                  rows={rows}
+                  depth={depth}
+                  workspaces={workspaces}
+                  outcome={outcomes[r.card.id]}
+                  locked={running || finished}
+                  movedTo={moved?.cardId === r.card.id ? moved.name : null}
+                  onChange={(patch) => setRow(r.card.id, patch)}
+                  onStack={(parentId) => stack(r.card.id, parentId)}
+                  onAnswer={(a) => answer(r.card.id, a)}
+                />
+              </motion.li>
             ))}
           </ul>
         </>
@@ -372,32 +519,41 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
 function BulkRow({
   row,
   rows,
+  depth,
   workspaces,
   outcome,
   locked,
+  movedTo,
   onChange,
+  onStack,
   onAnswer,
 }: {
   row: Row;
   /** All rows: the cards this one can be stacked on. */
   rows: readonly Row[];
+  /** How deep in a stack the row sits (0 = starts from the base branch). */
+  depth: number;
   workspaces: Workspace[];
   outcome: Outcome | undefined;
   locked: boolean;
+  /** The last stack moved this card to that workspace. */
+  movedTo: string | null;
   onChange: (patch: Partial<Row>) => void;
+  /** Start after that card (null = straight from the base branch). */
+  onStack: (parentId: string | null) => void;
   onAnswer: (a: Answer) => void;
 }) {
+  const { t } = useTranslation();
   const rowAgents = useAgentChoices([row.agent]);
   const bases = useBases(row.workspaceId);
   const ws = workspaces.find((w) => w.id === row.workspaceId);
   const figmaProblem = figmaLinkProblem(row.brief.figmaUrl);
-  // Same workspace (same repo), has a branch, and does not already wait on this card.
+  // Any other card with a branch that does not already wait on this one. Another workspace's card moves this one there.
   const stackable = rows.filter(
     (r) =>
       r.card.id !== row.card.id &&
-      r.workspaceId === row.workspaceId &&
       !!r.card.branchName?.trim() &&
-      !waitsOn(rows, r.card.id, row.card.id),
+      !stackProblem(rows, row.card.id, r.card.id),
   );
   const parent = row.parentCardId ? rows.find((r) => r.card.id === row.parentCardId) : undefined;
   // The workspace's own base branch is the default, as in the single start.
@@ -406,8 +562,11 @@ function BulkRow({
   }, [bases.data, row.base, onChange]);
 
   return (
-    <li className="grid gap-2 py-3">
+    <div className="grid gap-2 py-3">
       <div className="flex items-start gap-2">
+        {depth > 0 && (
+          <GitFork className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+        )}
         {ws && <RepoMark color={ws.color} className="mt-0.5" />}
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium break-words">{row.card.title}</p>
@@ -483,40 +642,45 @@ function BulkRow({
               ))}
             </Select>
             <Select
-              aria-label={`Base branch for ${row.card.title}`}
-              value={row.parentCardId ? `${CARD_BASE}${row.parentCardId}` : row.base}
-              disabled={locked || !bases.data}
-              onChange={(e) => {
-                const v = e.target.value;
-                onChange(
-                  v.startsWith(CARD_BASE)
-                    ? { parentCardId: v.slice(CARD_BASE.length) }
-                    : { base: v, parentCardId: null },
-                );
-              }}
+              aria-label={t('cockpit.bulkStart.row.baseLabel', { title: row.card.title })}
+              value={row.parentCardId ? '' : row.base}
+              disabled={locked || !bases.data || !!row.parentCardId}
+              onChange={(e) => onChange({ base: e.target.value })}
             >
-              {!bases.data && <option value="">Loading…</option>}
+              {row.parentCardId ? (
+                <option value="">{t('cockpit.bulkStart.row.fromParent')}</option>
+              ) : (
+                !bases.data && <option value="">Loading…</option>
+              )}
               {(bases.data ?? []).map((b) => (
                 <option key={b.name} value={b.name}>
                   {b.label}
                 </option>
               ))}
-              {stackable.length > 0 && (
-                <optgroup label="After another card (starts once it is pushed)">
-                  {stackable.map((r) => (
-                    <option key={r.card.id} value={`${CARD_BASE}${r.card.id}`}>
-                      {r.card.branchName} (after &quot;{r.card.title}&quot;)
-                    </option>
-                  ))}
-                </optgroup>
-              )}
             </Select>
           </div>
+          <Select
+            aria-label={t('cockpit.bulkStart.row.startsAfterLabel', { title: row.card.title })}
+            value={row.parentCardId ?? ''}
+            disabled={locked || (stackable.length === 0 && !row.parentCardId)}
+            onChange={(e) => onStack(e.target.value || null)}
+          >
+            <option value="">{t('cockpit.bulkStart.row.now')}</option>
+            {stackable.map((r) => (
+              <option key={r.card.id} value={r.card.id}>
+                {t('cockpit.bulkStart.row.startsAfter', { title: r.card.title })}
+              </option>
+            ))}
+          </Select>
           {parent && (
             <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <GitFork className="size-3.5 shrink-0" aria-hidden />
-              Stacked on &quot;{parent.card.title}&quot;: waits until its branch is pushed, then
-              starts from it.
+              {t('cockpit.bulkStart.row.stacked', { title: parent.card.title })}
+            </p>
+          )}
+          {movedTo && (
+            <p className="text-xs text-river-ink">
+              {t('cockpit.bulkStart.order.movedTo', { name: movedTo })}
             </p>
           )}
           <details className="group rounded-surface border border-hairline" open={!!figmaProblem}>
@@ -543,7 +707,7 @@ function BulkRow({
           </details>
         </div>
       )}
-    </li>
+    </div>
   );
 }
 

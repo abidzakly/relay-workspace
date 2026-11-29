@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   BaseSuggestResult,
   CardContentPreview,
+  StackSuggestResult,
   CardStartAttachment,
   ExplainThreadChatResult,
   ExplainThreadResult,
@@ -61,6 +62,13 @@ export function useBases(ws: string | null) {
       (await get<{ items: { name: string; label: string }[] }>(`/api/cockpit/ws/${e(ws!)}/bases`))
         .items,
     enabled: !!ws,
+  });
+}
+
+/** Bulk start's "Analyze order with AI": which cards build on which. Read-only. */
+export function useStackSuggest() {
+  return useMutation<StackSuggestResult, Error, { cardIds: string[] }>({
+    mutationFn: (b) => post('/api/cockpit/stack-suggest', b),
   });
 }
 

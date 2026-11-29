@@ -5,6 +5,7 @@ import { CockpitHostError, type CockpitHost } from '../../services/cockpit/host'
 import { registerAiModelRoutes } from './aiModels';
 import {
   AgentKindSchema,
+  BULK_START_LIMIT,
   HermesOpSchema,
   DeckExplainRequestSchema,
   DeckGradeRequestSchema,
@@ -163,6 +164,10 @@ const CardContentQuery = z.object({ force: z.enum(['1']).optional() });
 
 const BaseSuggestBody = z
   .object({ cardId: z.string().min(1).max(64), workspaceId: WorkspaceIdSchema })
+  .strict();
+
+const StackSuggestBody = z
+  .object({ cardIds: z.array(z.string().min(1).max(64)).min(2).max(BULK_START_LIMIT) })
   .strict();
 
 const ThreadAgentBody = z
@@ -499,6 +504,10 @@ export function registerCockpitRoutes(app: FastifyInstance, deps: CockpitDeps): 
   app.post('/api/cockpit/base-suggest', async (req) => {
     const b = parseWith(BaseSuggestBody, req.body);
     return run(() => deps.workflow.suggestBase(b));
+  });
+  app.post('/api/cockpit/stack-suggest', async (req) => {
+    const b = parseWith(StackSuggestBody, req.body);
+    return run(() => deps.workflow.suggestStack(b));
   });
   app.post('/api/cockpit/thread-agent', async (req) => {
     const b = parseWith(ThreadAgentBody, req.body);

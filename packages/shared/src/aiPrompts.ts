@@ -206,6 +206,26 @@ Candidates:
 {{candidates}}
 </data>`,
 
+  'stack-suggest': `You help a developer order a batch of Notion cards that will each be worked on by its own coding agent, on
+its own git branch. A card can be stacked "after" another card: its branch then starts from the other card's branch,
+so it contains that work. Answer in English.
+${DATA_NOTE}
+
+Rules:
+- Link a card after another only when it clearly builds on that card's work: the same feature split into steps (e.g.
+  slicing / UI first, then integration with the API), an API or model a later card consumes, a Notion parent and its
+  sub-task, or content that says it needs the other card. Similar topic alone is not enough.
+- Each card has at most one card it starts after. Never make a loop. Cards with no clear dependency get no link.
+- Prefer chains (A then B then C) over linking many cards to one, when the work really is sequential.
+- "cardId" and "afterCardId" must be exactly ids from the list. "reason" is one short sentence naming the evidence.
+- "confidence": high = the content or titles say so plainly; medium = strongly implied; low = a guess from titles.
+- "summary": 1-2 sentences on the order you propose, or why the cards are independent.
+
+Cards:
+<data>
+{{cards}}
+</data>`,
+
   'explain-thread': `${COMMON}
 
 Context: a reviewer left a comment on an MR. The developer (who reads your answer) needs to understand the comment and
@@ -463,6 +483,10 @@ export const AI_TEMPLATE_INFO: Record<AiTemplate, { label: string; where: string
   'base-suggest': {
     label: 'Base branch suggestion',
     where: 'Cockpit: picks the base for a new card branch.',
+  },
+  'stack-suggest': {
+    label: 'Card order suggestion',
+    where: 'Bulk start: "Analyze order with AI" links cards that build on each other.',
   },
   'explain-thread': {
     label: 'Explain a review comment',
