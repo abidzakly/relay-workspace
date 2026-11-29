@@ -9,6 +9,10 @@ export const shell: Messages<typeof en> = {
     back: 'Kembali',
     continue: 'Lanjut',
   },
+  combobox: {
+    none: 'Tidak ada yang cocok. Enter memakai yang kamu ketik.',
+    more: 'Menampilkan {{shown}} dari {{count}}: ketik untuk mempersempit.',
+  },
   theme: {
     label: 'Tema',
     light: 'Terang',

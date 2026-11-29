@@ -7,6 +7,10 @@ export const shell = {
     back: 'Back',
     continue: 'Continue',
   },
+  combobox: {
+    none: 'Nothing matches. Enter keeps what you typed.',
+    more: 'Showing {{shown}} of {{count}}: type to narrow.',
+  },
   theme: {
     label: 'Theme',
     light: 'Wake',
