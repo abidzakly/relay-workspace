@@ -1,5 +1,5 @@
 import type { StateCard, StateMr } from '@relay/shared';
-import type { CardMonth } from '@/store/ui';
+import type { BoardRange, CardMonth } from '@/store/ui';
 
 /** `YYYY-MM` of a local date, the same local-time month the server's KPI uses. */
 export function monthKey(d: Date = new Date()): string {
@@ -33,6 +33,8 @@ export function inEnabledRepos<C extends StateCard>(
   cards: readonly C[],
   enabled: ReadonlySet<string> | null,
   links: readonly { cardId: string; repoId: string }[] = [],
+  /** Product Domain cannot be read from Notion: keep cards without a domain instead of hiding them. */
+  keepUnknown = false,
 ): C[] {
   if (enabled === null) return [...cards];
   const linked = new Map<string, string[]>();
@@ -42,9 +44,39 @@ export function inEnabledRepos<C extends StateCard>(
   }
   return cards.filter(
     (c) =>
+      (keepUnknown && c.domainState === 'unknown') ||
       c.domainRepoIds.some((r) => enabled.has(r)) ||
       (linked.get(cardKey(c.id)) ?? []).some((r) => enabled.has(r)),
   );
+}
+
+/** Local midnight of a `YYYY-MM-DD` day, or null when the text is not one. */
+function dayStart(ymd: string): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  if (!m) return null;
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime();
+}
+
+/**
+ * Cards created in Notion inside the range (local days, both ends inclusive; an empty end is open). A card with no
+ * created date is left off.
+ */
+export function inCreatedRange<C extends StateCard>(cards: readonly C[], range: BoardRange): C[] {
+  const from = range.from ? dayStart(range.from) : null;
+  const toStart = range.to ? dayStart(range.to) : null;
+  // The end of the `to` day: the next local midnight (DST-safe), exclusive.
+  const toEnd =
+    toStart === null
+      ? null
+      : (() => {
+          const d = new Date(toStart);
+          return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
+        })();
+  return cards.filter((c) => {
+    const at = c.notionCreatedAt;
+    if (at === null) return false;
+    return (from === null || at >= from) && (toEnd === null || at < toEnd);
+  });
 }
 
 const USER_ID_RE = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;

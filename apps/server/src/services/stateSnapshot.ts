@@ -15,7 +15,7 @@ import { buildHealthReport, rowToMr, type HealthRepo } from './healthReport';
 import { loadMrStates } from './linkStore';
 import { cardMonth } from './kpiEngine';
 import { mrInvolves, mrKeysLinkedToMyCards } from './mineScope';
-import { rowToCard } from './notionStore';
+import { readSyncState, rowToCard } from './notionStore';
 import { buildPendingReleases } from './releaseCheck';
 import { mrKey } from './syncHealthEngine';
 import { isVersionMr } from './versionMr';
@@ -104,6 +104,9 @@ export function buildStateSnapshot(
     cards: cardRows,
     mrs: mrRows,
     links: linkRows,
+    notionDomainUnreadable: global.notion.dataSourceId
+      ? (readSyncState(app, global.notion.dataSourceId)?.domainUnreadable ?? false)
+      : false,
     health: { implemented: true, verdicts: report.verdicts, sync },
     pendingReleases: { implemented: true, items: buildPendingReleases(app, repos, global, now) },
   };

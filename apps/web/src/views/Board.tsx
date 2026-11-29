@@ -25,7 +25,7 @@ import {
   type BoardFilters,
 } from '@/board/model';
 import { describeError } from '@/lib/api';
-import { inEnabledRepos, visibleCards } from '@/lib/cardScope';
+import { inCreatedRange, inEnabledRepos, visibleCards } from '@/lib/cardScope';
 import { useKpiCards } from '@/lib/kpiApi';
 import { useBulkStartMax, useRepos, useSettings } from '@/lib/settingsApi';
 import { useHealthReport, useStateSnapshot } from '@/lib/stateApi';
@@ -84,20 +84,28 @@ export function Board() {
   const boardRepos = useMemo(() => (reposQ.data ?? []).filter((r) => r.enabled), [reposQ.data]);
 
   const cardMonth = useUiStore((s) => s.cardMonth);
-  // Only my cards of the enabled repos, and the month, come first; the repo / assignee / type filters work inside.
+  const boardRange = useUiStore((s) => s.boardRange);
+  const setBoardRange = useUiStore((s) => s.setBoardRange);
+  // Product Domain unreadable in Notion: cards without a domain stay on the Board instead of vanishing.
+  const domainFallback = stateQ.data?.notionDomainUnreadable ?? false;
+  // Only my cards of the enabled repos, and the month (or the custom created-date range), come first; the
+  // repo / assignee / type filters work inside.
   const scoped = useMemo(
     () =>
       stateQ.data
         ? {
             ...stateQ.data,
             cards: inEnabledRepos(
-              visibleCards(stateQ.data.cards, cardMonth),
+              boardRange
+                ? inCreatedRange(visibleCards(stateQ.data.cards, 'all'), boardRange)
+                : visibleCards(stateQ.data.cards, cardMonth),
               enabledRepos,
               stateQ.data.links,
+              domainFallback,
             ),
           }
         : undefined,
-    [stateQ.data, cardMonth, enabledRepos],
+    [stateQ.data, cardMonth, boardRange, enabledRepos, domainFallback],
   );
 
   const readyStatus = settingsQ.data?.notion.readyStatus;
@@ -150,18 +158,29 @@ export function Board() {
       setFilters(NO_FILTERS);
       return;
     }
-    if (cardMonth !== 'all') {
+    if (cardMonth !== 'all' || boardRange) {
       const hidden = !model.columns.some((col) =>
         col.tiles.some((t) => nid(t.card.id) === nid(wantedCard)),
       );
       if (hidden) {
+        setBoardRange(null);
         setCardMonth('all');
         return;
       }
     }
     jump(wantedCard);
     setParams({}, { replace: true });
-  }, [wantedCard, model, filters, jump, setParams, cardMonth, setCardMonth]);
+  }, [
+    wantedCard,
+    model,
+    filters,
+    jump,
+    setParams,
+    cardMonth,
+    setCardMonth,
+    boardRange,
+    setBoardRange,
+  ]);
 
   // "Work on next": a prioritized card can start when it is on the board and has a Branch formula, as in select mode.
   const boardCardById = useMemo(
@@ -234,7 +253,7 @@ export function Board() {
           </p>
         </div>
         <div className="flex flex-wrap items-end gap-3">
-          <MonthFilter cards={stateQ.data?.cards ?? []} />
+          <MonthFilter cards={stateQ.data?.cards ?? []} allowRange />
           <BoardFilterBar
             filters={filters}
             onChange={setFilters}
@@ -300,6 +319,12 @@ export function Board() {
         }}
       />
       <NoIdentityNotice />
+      {domainFallback && (
+        <Alert>
+          <AlertTitle>{t('overview.domainFallback.title')}</AlertTitle>
+          <AlertDescription>{t('overview.domainFallback.body')}</AlertDescription>
+        </Alert>
+      )}
       {reposQ.data && reposQ.data.length > 0 && boardRepos.length === 0 && (
         <p className="text-sm text-muted-foreground">
           No repos are on the board. Turn one on in{' '}

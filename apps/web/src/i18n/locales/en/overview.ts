@@ -136,6 +136,14 @@ export const overview = {
     label: 'Month',
     current: 'This month',
     all: 'All months',
+    range: 'Custom range…',
+    from: 'Created from',
+    to: 'Created until',
+    clearRange: 'Clear the date range',
+  },
+  domainFallback: {
+    title: 'Product Domain cannot be read from Notion',
+    body: 'Cards without a repo are shown too, so nothing goes missing. Pick the workspace when you start one. Narrow the Board with Custom range if it is too long.',
   },
   identity: {
     title: 'Not everything can be synced yet',

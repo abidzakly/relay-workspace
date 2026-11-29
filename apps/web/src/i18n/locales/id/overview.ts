@@ -140,6 +140,14 @@ export const overview: Messages<typeof en> = {
     label: 'Bulan',
     current: 'Bulan ini',
     all: 'Semua bulan',
+    range: 'Rentang khusus…',
+    from: 'Dibuat dari',
+    to: 'Dibuat sampai',
+    clearRange: 'Hapus rentang tanggal',
+  },
+  domainFallback: {
+    title: 'Product Domain tidak bisa dibaca dari Notion',
+    body: 'Kartu tanpa repo ikut ditampilkan agar tidak ada yang hilang. Pilih workspace saat memulainya. Persempit Board dengan Rentang khusus kalau terlalu panjang.',
   },
   identity: {
     title: 'Belum semuanya bisa disinkronkan',

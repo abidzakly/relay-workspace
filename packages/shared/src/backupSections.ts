@@ -33,6 +33,8 @@ const flags = z.record(z.string().max(80), z.boolean());
  * Preferences kept in the browser (`core-ui` in localStorage): language, theme, sound and the like. The browser adds
  * them to the file on export and restores them on import; the server only checks their shape. Never holds secrets.
  */
+const BoardRangeDaySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
 export const UiPrefsExportSchema = z.strictObject({
   theme: z.enum(['light', 'dark', 'system']).optional(),
   lang: z.enum(['en', 'id']).optional(),
@@ -44,6 +46,11 @@ export const UiPrefsExportSchema = z.strictObject({
   cardMonth: z
     .string()
     .regex(/^(current|all|\d{4}-\d{2})$/)
+    .optional(),
+  /** The Board's custom created-date range (`YYYY-MM-DD`, either end open); null = the month filter applies. */
+  boardRange: z
+    .strictObject({ from: BoardRangeDaySchema.nullable(), to: BoardRangeDaySchema.nullable() })
+    .nullable()
     .optional(),
   homeMode: z.enum(['scene', 'classic']).optional(),
   avatarColor: z.string().max(40).nullable().optional(),

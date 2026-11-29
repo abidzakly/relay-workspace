@@ -127,6 +127,8 @@ export const StateSnapshotSchema = z.object({
   /** Every cached MR (all states, all repos). */
   mrs: z.array(StateMrSchema),
   links: z.array(LinkSchema),
+  /** The Product Domain property could not be read at the last Notion sync: the Board keeps cards without a domain. */
+  notionDomainUnreadable: z.boolean().default(false),
   /**
    * `verdicts` = the Sync Health rule engine output; the full report (families, unruled cards,
    * review latency) is `GET /api/sync/health`. `sync` is live.

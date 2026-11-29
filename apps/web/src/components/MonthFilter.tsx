@@ -1,35 +1,103 @@
+import { X } from 'lucide-react';
 import { Link } from 'react-router';
 import { Trans, useTranslation } from 'react-i18next';
 import type { StateCard } from '@relay/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { DatePicker } from '@/components/ui/date-picker';
 import { Select } from '@/components/ui/select';
 import { hasNotionUserId, monthKey, monthLabel, monthOptions } from '@/lib/cardScope';
 import { useSettings } from '@/lib/settingsApi';
-import { useUiStore, type CardMonth } from '@/store/ui';
+import { useUiStore, type BoardRange, type CardMonth } from '@/store/ui';
 
-/** The month the card views show (the card's KPI month). Persisted, and shared by the Board and the Overview. */
-export function MonthFilter({ cards }: { cards: readonly StateCard[] }) {
+/** `YYYY-MM-DD` of a local date. */
+const ymd = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+/** The last 30 days, today included: what "Custom range" starts with. */
+function lastMonthRange(): BoardRange {
+  const to = new Date();
+  const from = new Date(to.getFullYear(), to.getMonth(), to.getDate() - 29);
+  return { from: ymd(from), to: ymd(to) };
+}
+
+/**
+ * The month the card views show (the card's KPI month). Persisted, and shared by the Board and the Overview.
+ * `allowRange` (the Board) adds "Custom range": a persisted range on the card's Notion created date that replaces
+ * the month while it is set.
+ */
+export function MonthFilter({
+  cards,
+  allowRange = false,
+}: {
+  cards: readonly StateCard[];
+  allowRange?: boolean;
+}) {
   const month = useUiStore((s) => s.cardMonth);
   const setMonth = useUiStore((s) => s.setCardMonth);
+  const range = useUiStore((s) => s.boardRange);
+  const setRange = useUiStore((s) => s.setBoardRange);
   const { t } = useTranslation();
   const months = monthOptions(cards).filter((m) => m !== monthKey());
   // A fixed month that no card has any more is still offered, so the select never shows a blank.
   const fixed = month !== 'current' && month !== 'all' && !months.includes(month) ? [month] : [];
+  const ranged = allowRange && range !== null;
   return (
-    <Select
-      aria-label={t('overview.month.label')}
-      value={month}
-      onChange={(e) => setMonth(e.target.value as CardMonth)}
-      className="w-44"
-    >
-      <option value="current">{t('overview.month.current')}</option>
-      {[...fixed, ...months].map((m) => (
-        <option key={m} value={m}>
-          {monthLabel(m)}
-        </option>
-      ))}
-      <option value="all">{t('overview.month.all')}</option>
-    </Select>
+    <div className="flex flex-wrap items-center gap-2">
+      <Select
+        aria-label={t('overview.month.label')}
+        value={ranged ? 'range' : month}
+        onChange={(e) => {
+          if (e.target.value === 'range') {
+            setRange(range ?? lastMonthRange());
+            return;
+          }
+          if (allowRange) setRange(null);
+          setMonth(e.target.value as CardMonth);
+        }}
+        className="w-44"
+      >
+        <option value="current">{t('overview.month.current')}</option>
+        {[...fixed, ...months].map((m) => (
+          <option key={m} value={m}>
+            {monthLabel(m)}
+          </option>
+        ))}
+        <option value="all">{t('overview.month.all')}</option>
+        {allowRange && <option value="range">{t('overview.month.range')}</option>}
+      </Select>
+      {ranged && (
+        <>
+          <DatePicker
+            kind="date"
+            className="w-40"
+            aria-label={t('overview.month.from')}
+            placeholder={t('overview.month.from')}
+            value={range.from ?? ''}
+            {...(range.to ? { max: range.to } : {})}
+            onChange={(from) => setRange({ ...range, from: from || null })}
+          />
+          <DatePicker
+            kind="date"
+            className="w-40"
+            aria-label={t('overview.month.to')}
+            placeholder={t('overview.month.to')}
+            value={range.to ?? ''}
+            {...(range.from ? { min: range.from } : {})}
+            onChange={(to) => setRange({ ...range, to: to || null })}
+          />
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={t('overview.month.clearRange')}
+            title={t('overview.month.clearRange')}
+            onClick={() => setRange(null)}
+          >
+            <X />
+          </Button>
+        </>
+      )}
+    </div>
   );
 }
 
