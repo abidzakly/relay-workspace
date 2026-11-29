@@ -7,7 +7,6 @@ import {
   Copy,
   FileCode2,
   Layers,
-  Loader2,
   RefreshCw,
   Sparkles,
 } from 'lucide-react';
@@ -58,6 +57,7 @@ import { ExplainableDiff } from './ExplainableDiff';
 import { IssueSheet } from './IssueSheet';
 import { SwipeCard, type SwipeDir } from './SwipeCard';
 import '../review.css';
+import { Spinner } from '@/components/loading';
 
 const TIER_BADGE = {
   trivial: { variant: 'secondary', label: 'trivial' },
@@ -210,7 +210,7 @@ function SummaryScreen({
   ].filter(Boolean);
   const next = status?.next ?? null;
   const icon = canSend ? <Bot className="size-3.5" /> : <Copy className="size-3.5" />;
-  const spinner = <Loader2 className="size-3.5 motion-safe:animate-spin" />;
+  const spinner = <Spinner className="size-3.5" />;
   return (
     <div className="relative mx-auto grid w-full max-w-lg gap-4 p-4">
       <div className="grid justify-items-center gap-2 pt-6 text-center">
@@ -290,7 +290,7 @@ function SummaryScreen({
           <AlertDescription className="grid justify-items-start gap-2">
             <p>Only the code that changed becomes new cards.</p>
             <Button size="sm" disabled={reloading} onClick={onReviewNew}>
-              {reloading && <Loader2 className="size-4 motion-safe:animate-spin" />}
+              {reloading && <Spinner className="size-4" />}
               Review new changes
             </Button>
           </AlertDescription>
@@ -524,7 +524,7 @@ function Deck({
             reviewed, and saved notes carry over where their lines still exist.
           </p>
           <Button size="sm" disabled={reloading} onClick={onReload}>
-            {reloading && <Loader2 className="size-4 motion-safe:animate-spin" />}
+            {reloading && <Spinner className="size-4" />}
             Load the new deck
           </Button>
         </AlertDescription>
@@ -600,11 +600,7 @@ function Deck({
               onRebuild();
           }}
         >
-          {rebuilding ? (
-            <Loader2 className="size-4 motion-safe:animate-spin" />
-          ) : (
-            <RefreshCw className="size-4" />
-          )}
+          {rebuilding ? <Spinner className="size-4" /> : <RefreshCw className="size-4" />}
         </button>
       </header>
 
@@ -726,7 +722,7 @@ function Deck({
 
       {!card && cards.length > 0 && (
         <div className="grid flex-1 place-items-center">
-          {complete.isPending && <Loader2 className="size-6 motion-safe:animate-spin" />}
+          {complete.isPending && <Spinner className="size-6" />}
           {complete.isError && (
             <Alert variant="destructive">
               <AlertTitle>The deck cannot be completed yet</AlertTitle>
@@ -836,8 +832,7 @@ export function DeckView() {
   const rebuild = useRebuildDeck(source);
   // Back returns where the review was opened from (Code Review, MR create, the cockpit…), not to the full diff:
   // the Diff | Deck switch moves between the two views of the same review.
-  const origin =
-    (state as { from?: string } | null)?.from ?? reviewOrigin(state)?.from ?? null;
+  const origin = (state as { from?: string } | null)?.from ?? reviewOrigin(state)?.from ?? null;
   const backTo =
     origin ??
     (source?.kind === 'compare'
@@ -857,7 +852,7 @@ export function DeckView() {
     return (
       <div className="grid h-[60dvh] place-items-center text-sm text-muted-foreground">
         <div className="grid justify-items-center gap-2">
-          <Loader2 className="size-6 motion-safe:animate-spin" />
+          <Spinner className="size-6" />
           <p>Preparing the deck… (AI triage + quiz can take about a minute the first time)</p>
         </div>
       </div>

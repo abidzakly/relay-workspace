@@ -1,4 +1,4 @@
-import { Loader2, Wand2 } from 'lucide-react';
+import { Wand2 } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { agentModelLabel, type AgentKind } from '@relay/shared';
@@ -24,6 +24,7 @@ import { DirtyTreePanel } from '@/cockpit/DirtyTreePanel';
 import { ApiError, describeError } from '@/lib/api';
 import { useWorkspaces } from '@/lib/cockpitApi';
 import { useBranchRevise, useMrRevise, type ReviseResult } from '@/lib/workflowApi';
+import { Spinner } from '@/components/loading';
 
 /**
  * "Make more changes" on a draft MR (`iid`), or "Propose changes" on Create MR (`iid` null, the branch has no MR yet):
@@ -180,7 +181,7 @@ export function MrReviseDialog({
                 onClick={() => void go()}
               >
                 {busy ? (
-                  <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden />
+                  <Spinner className="size-4" aria-hidden />
                 ) : (
                   <Wand2 className="size-4" aria-hidden />
                 )}

@@ -1,4 +1,4 @@
-import { Bug, Loader2 } from 'lucide-react';
+import { Bug } from 'lucide-react';
 import { useState } from 'react';
 import { FINDING_SEVERITIES, type AcItem, type Finding, type FindingSeverity } from '@relay/shared';
 import { Dropdown } from '@/components/Dropdown';
@@ -16,6 +16,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { describeError } from '@/lib/api';
 import { useAddFinding, useUpdateFinding } from '@/lib/testBenchApi';
+import { Spinner } from '@/components/loading';
 
 /**
  * Log or edit a finding. Kept in this app: it never creates a Notion issue (that stays QA's job).
@@ -167,7 +168,7 @@ export function FindingDialog({
               Cancel
             </Button>
             <Button type="submit" disabled={pending || title.trim().length < 3}>
-              {pending && <Loader2 className="size-4 motion-safe:animate-spin" />}
+              {pending && <Spinner className="size-4" />}
               {editing ? 'Save' : 'Log finding'}
             </Button>
           </DialogFooter>

@@ -8,7 +8,6 @@ import {
   GitFork,
   KeyRound,
   Laptop,
-  Loader2,
   Plug,
   Radio,
   RotateCcw,
@@ -31,6 +30,7 @@ import {
 } from '@/components/ui/dialog';
 import type { RunBranchIssue, RunBranchIssueKind } from '@/lib/runBranchApi';
 import './runBranch.css';
+import { Spinner } from '@/components/loading';
 
 const ICON: Record<RunBranchIssueKind, LucideIcon> = {
   network: WifiOff,
@@ -181,11 +181,7 @@ export function RunBranchAlert({
               <span className="rb-beacon-ring" />
               <span className="rb-beacon-ring rb-beacon-ring-2" />
               <span className="rb-beacon-core">
-                {busy ? (
-                  <Loader2 className="size-6 motion-safe:animate-spin" />
-                ) : (
-                  <Icon className="size-6" />
-                )}
+                {busy ? <Spinner className="size-6" /> : <Icon className="size-6" />}
               </span>
             </span>
             <div className="grid min-w-0 gap-2 pt-0.5">
@@ -283,11 +279,7 @@ export function RunBranchAlert({
           )}
           {issue.kind !== 'dirty' && (
             <Button onClick={onRetry} disabled={busy} autoFocus>
-              {busy ? (
-                <Loader2 className="size-4 motion-safe:animate-spin" />
-              ) : (
-                <RotateCcw className="size-4" />
-              )}
+              {busy ? <Spinner className="size-4" /> : <RotateCcw className="size-4" />}
               Retry
             </Button>
           )}

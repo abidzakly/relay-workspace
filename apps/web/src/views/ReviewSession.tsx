@@ -20,6 +20,7 @@ import { ReviewWorkspace } from '@/review/ReviewWorkspace';
 import { DeskBar } from '@/reviews/DeskBar';
 import '@/review/review.css';
 import { PageTitle } from '@/components/PageTitle';
+import { Spinner } from '@/components/loading';
 
 function BackLink() {
   const { state, search } = useLocation();
@@ -117,7 +118,10 @@ function Loading({ label }: { label: string }) {
           </div>
         </div>
       </div>
-      <p className="text-sm text-muted-foreground">{label}</p>
+      <p className="flex items-center gap-2.5">
+        <Spinner className="size-5" />
+        <span className="ld-caption text-base">{label}</span>
+      </p>
       {[0, 1, 2].map((i) => (
         <div key={i} className="rv-file">
           <div className="rv-file-header">

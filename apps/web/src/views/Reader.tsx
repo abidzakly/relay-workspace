@@ -34,6 +34,7 @@ import {
   useReaderSize,
 } from '@/reader/ReaderControls';
 import { useActiveHeading } from '@/reader/useActiveHeading';
+import { PageLoader } from '@/components/loading';
 
 const NO_HEADINGS: Heading[] = [];
 
@@ -255,7 +256,7 @@ function ReadView({ id, onBack }: { id: string; onBack: () => void }) {
       </div>
     );
   }
-  if (!doc.data) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (!doc.data) return <PageLoader skeleton="lines" count={3} />;
   const d = doc.data;
   return (
     <div className="mx-auto w-full max-w-5xl">

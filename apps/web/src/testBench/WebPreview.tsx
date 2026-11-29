@@ -1,9 +1,10 @@
-import { ExternalLink, Globe, Loader2, Monitor, RefreshCw, Smartphone, Tablet } from 'lucide-react';
+import { ExternalLink, Globe, Monitor, RefreshCw, Smartphone, Tablet } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import type { SessionView } from '@/lib/sessionApi';
 import { cn, safeHref } from '@/lib/utils';
+import { Spinner } from '@/components/loading';
 
 type Width = 'mobile' | 'tablet' | 'desktop';
 const WIDTHS: { id: Width; px: number | null; icon: typeof Monitor }[] = [
@@ -55,7 +56,7 @@ export function WebPreview({ session }: { session: SessionView | null }) {
   if (!url) {
     return empty(
       <>
-        <Loader2 aria-hidden className="size-5 motion-safe:animate-spin" />
+        <Spinner aria-hidden className="size-5" />
         <p className="text-foreground">{t('testBench.web.preview.starting')}</p>
         <p className="text-xs">{t('testBench.web.preview.startingHint')}</p>
       </>,

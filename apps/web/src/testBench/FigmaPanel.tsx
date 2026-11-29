@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Columns2, ExternalLink, Layers, Link2, Loader2, PenTool, RefreshCw } from 'lucide-react';
+import { Columns2, ExternalLink, Layers, Link2, PenTool, RefreshCw } from 'lucide-react';
 import { useState } from 'react';
 import {
   parseFigmaUrl,
@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input';
 import { describeError, get } from '@/lib/api';
 import { useSetFigma, useSetFrame } from '@/lib/testBenchApi';
 import { cn, safeHref } from '@/lib/utils';
+import { Spinner } from '@/components/loading';
 
 /**
  * The right column of the Test Bench: the Figma frame for the selected AC, next to the phone or
@@ -292,7 +293,7 @@ export function FigmaPanel({
           )}
           {setFrame.isPending && (
             <p className="flex items-center gap-1 text-xs text-muted-foreground">
-              <Loader2 className="size-3 motion-safe:animate-spin" /> Saving…
+              <Spinner className="size-3" /> Saving…
             </p>
           )}
         </>

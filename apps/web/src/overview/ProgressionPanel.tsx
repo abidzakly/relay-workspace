@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils';
 import { BADGES } from './badges';
 import { progressionSummary } from './model';
 import { Panel } from './Panel';
+import { PageLoader } from '@/components/loading';
 
 function BadgeTile({ badge }: { badge: GamificationBadge }) {
   const info = BADGES[badge.id];
@@ -131,7 +132,7 @@ export function ProgressionPanel({
   const query = useGamification();
   return (
     <Panel n={6} title="Progression" context="Level and milestones" className={className}>
-      {query.isPending && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {query.isPending && <PageLoader skeleton="lines" count={3} />}
       {query.isError && (
         <Alert variant="destructive">
           <AlertTitle>Could not load your level</AlertTitle>

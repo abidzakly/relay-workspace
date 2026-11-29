@@ -12,7 +12,6 @@ import {
   Clock,
   GitBranch,
   GitMerge,
-  Loader2,
   type LucideIcon,
   Video,
   MessageSquare,
@@ -60,6 +59,7 @@ import {
 import { useRepos } from '@/lib/settingsApi';
 import { cn } from '@/lib/utils';
 import { PageTitle } from '@/components/PageTitle';
+import { PageLoader, Spinner } from '@/components/loading';
 
 const EVENT_ICON: Record<NotificationItem['event'], LucideIcon> = {
   approved: CheckCircle2,
@@ -438,7 +438,7 @@ export function Notifications() {
       )}
 
       {list.isPending ? (
-        <p className="text-sm text-muted-foreground">Loading…</p>
+        <PageLoader skeleton="rows" />
       ) : list.isError ? (
         <Alert variant="destructive">
           <AlertTitle>Could not load notifications</AlertTitle>
@@ -470,7 +470,7 @@ export function Notifications() {
                 disabled={list.isFetchingNextPage}
                 onClick={() => void list.fetchNextPage()}
               >
-                {list.isFetchingNextPage && <Loader2 className="motion-safe:animate-spin" />}
+                {list.isFetchingNextPage && <Spinner />}
                 Load more
               </Button>
             </div>

@@ -2,6 +2,7 @@ import { lazy, Suspense, type ComponentType, type LazyExoticComponent } from 're
 import { createBrowserRouter, Navigate } from 'react-router';
 import { FeatureGate } from '@/components/FeatureGate';
 import { Layout } from '@/components/Layout';
+import { PageLoader } from '@/components/loading';
 import { useUiStore } from '@/store/ui';
 
 // Each view is its own chunk, so the first load carries only the shell and the page it opens.
@@ -60,7 +61,7 @@ const SyncHealth = lazy(() =>
 function page(View: LazyExoticComponent<ComponentType>) {
   return (
     <FeatureGate>
-      <Suspense fallback={<p className="p-4 text-sm text-muted-foreground">Loading…</p>}>
+      <Suspense fallback={<PageLoader />}>
         <View />
       </Suspense>
     </FeatureGate>

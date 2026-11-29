@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { Loader2 } from 'lucide-react';
 import type { PendingRelease, RepoConfigPublic } from '@relay/shared';
 import { Badge } from '@/components/Badge';
 import { TimeAgo } from '@/components/TimeAgo';
@@ -19,6 +18,7 @@ import { isActive, pipelineStages, strandedMerge, UNKNOWN_REASON_TEXT } from '@/
 import { PipelineStrip } from '@/release/PipelineStrip';
 import { StartForm } from '@/release/StartForm';
 import { PageTitle } from '@/components/PageTitle';
+import { PageLoader, Spinner } from '@/components/loading';
 
 function PendingLists({ release }: { release: PendingRelease }) {
   const { pendingMrs, pendingCards } = release;
@@ -174,7 +174,7 @@ function RepoRelease({
         )}
         {job.isPending && (
           <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 className="size-4 motion-safe:animate-spin" /> Loading the latest release…
+            <Spinner className="size-4" /> Loading the latest release…
           </p>
         )}
         {view && repo && (
@@ -239,11 +239,7 @@ export function ReleaseTrain() {
         </div>
       )}
 
-      {state.isPending && (
-        <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="size-4 motion-safe:animate-spin" /> Loading…
-        </p>
-      )}
+      {state.isPending && <PageLoader skeleton="rows" />}
       {state.isError && (
         <Alert variant="destructive">
           <AlertTitle>Could not load the release state</AlertTitle>

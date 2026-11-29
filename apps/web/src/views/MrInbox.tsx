@@ -24,6 +24,7 @@ import { groupByStack, stackWaitLabel, type MrGroup } from '@/lib/mrStacks';
 import { rememberStacks } from '@/lib/mrStackProgress';
 import { ReadyForMrPanel } from '@/overview/ReadyForMrPanel';
 import { PageTitle } from '@/components/PageTitle';
+import { PageLoader } from '@/components/loading';
 
 const STATE_LABEL: Record<InboxStateFilter, string> = {
   open: 'Open',
@@ -320,7 +321,7 @@ export function MrInbox() {
           <AlertDescription>{describeError(q.error)}</AlertDescription>
         </Alert>
       )}
-      {q.isPending && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {q.isPending && <PageLoader skeleton="rows" />}
       {q.data && (
         <div className="flex items-center justify-between gap-3">
           <p className="text-sm text-muted-foreground" aria-live="polite">

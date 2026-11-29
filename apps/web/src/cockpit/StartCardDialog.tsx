@@ -1,4 +1,4 @@
-import { Loader2, Rocket, Sparkles } from 'lucide-react';
+import { Rocket, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { type Workspace, type AgentKind } from '@relay/shared';
 import { AgentOptions, useInstalledAgents } from '@/lib/agentPicker';
@@ -29,6 +29,7 @@ import {
 } from './CardBrief';
 import { DirtyTreePanel } from './DirtyTreePanel';
 import { ExistingBranchPrompt } from './ExistingBranchPrompt';
+import { Spinner } from '@/components/loading';
 
 /**
  * Card start from the app: pick a card (or arrive with one from the Board) → ALWAYS choose
@@ -295,7 +296,7 @@ export function StartCardDialog({
               }
             >
               {suggest.isPending ? (
-                <Loader2 className="size-3.5 motion-safe:animate-spin" aria-hidden />
+                <Spinner className="size-3.5" aria-hidden />
               ) : (
                 <Sparkles className="size-3.5" aria-hidden />
               )}
@@ -314,7 +315,7 @@ export function StartCardDialog({
                 pickedLabel=""
               />
             ))}
-            {bases.isPending && <Loader2 className="size-4 motion-safe:animate-spin" />}
+            {bases.isPending && <Spinner className="size-4" />}
           </div>
           {suggest.data && <p className="text-xs text-muted-foreground">{suggest.data.reason}</p>}
           {suggest.data?.generatedBy && <GeneratedBy by={suggest.data.generatedBy} />}
@@ -339,11 +340,7 @@ export function StartCardDialog({
           }
           onClick={() => void go()}
         >
-          {busy ? (
-            <Loader2 className="size-4 motion-safe:animate-spin" />
-          ) : (
-            <Rocket className="size-4" />
-          )}
+          {busy ? <Spinner className="size-4" /> : <Rocket className="size-4" />}
           Start
         </Button>
         {(preview.error || apply.error || (start.error && !treeDirty && !branchExists)) && (

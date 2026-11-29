@@ -1,4 +1,4 @@
-import { Bot, FolderTree, Layers, Loader2, Play, Plus, SquareTerminal } from 'lucide-react';
+import { Bot, FolderTree, Layers, Play, Plus, SquareTerminal } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -29,6 +29,7 @@ import { WS_RING } from '@/cockpit/wsColors';
 import { RepoMark } from '@/components/RepoMark';
 import { PageTitle } from '@/components/PageTitle';
 import '@/cockpit/cockpit.css';
+import { Spinner } from '@/components/loading';
 
 /**
  * Mobile Dev Cockpit as one focus sheet and a helper dock. The sheet's header holds the workspace switch, the open
@@ -122,7 +123,7 @@ function NewSession({
             </Button>
           ))}
         </div>
-        {start.isPending && <Loader2 className="size-4 motion-safe:animate-spin" />}
+        {start.isPending && <Spinner className="size-4" />}
         {start.error && <p className="text-sm text-destructive">{describeError(start.error)}</p>}
       </DialogContent>
     </Dialog>
@@ -225,7 +226,7 @@ export function Cockpit() {
   if (wsQ.isPending) {
     return (
       <div className="grid h-[60dvh] place-items-center">
-        <Loader2 className="size-6 motion-safe:animate-spin" />
+        <Spinner className="size-6" />
       </div>
     );
   }

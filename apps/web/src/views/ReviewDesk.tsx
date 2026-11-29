@@ -35,6 +35,7 @@ import {
   reasonLabel,
   sourceFixLink,
 } from '@/reviews/DeskBits';
+import { PageLoader } from '@/components/loading';
 
 /**
  * Reviews: every open merge request where I am a reviewer or was mentioned, in any project the personal token can
@@ -363,7 +364,7 @@ export function ReviewDesk() {
         )}
       </div>
 
-      {q.isPending && <p className="text-sm text-muted-foreground">Reading your reviews…</p>}
+      {q.isPending && <PageLoader label="Reading your reviews…" skeleton="rows" />}
       {q.error && (
         <Alert variant="destructive">
           <AlertTitle>Reviews could not be loaded</AlertTitle>

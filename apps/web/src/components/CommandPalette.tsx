@@ -3,7 +3,6 @@ import {
   FileText,
   GitMerge,
   GitPullRequest,
-  Loader2,
   type LucideIcon,
   Search,
   Zap,
@@ -37,6 +36,7 @@ import { useHealthReport, useStateSnapshot } from '@/lib/stateApi';
 import { cn } from '@/lib/utils';
 import { usePaletteStore } from '@/store/palette';
 import { useUiStore, type AsciiMode, type CoreMode, type CoreScope, type Theme } from '@/store/ui';
+import { Spinner } from '@/components/loading';
 
 const RESULT_LIMIT = 50;
 const LIVE_MR_BOOST = 3;
@@ -529,7 +529,7 @@ function PaletteBody({ confirmWrite, bulkReady }: WriteOpeners) {
         )}
         {stateQ.isPending && (
           <p className="flex items-center gap-2">
-            <Loader2 className="size-3 motion-safe:animate-spin" /> {t('palette.loading')}
+            <Spinner className="size-3" /> {t('palette.loading')}
           </p>
         )}
         {listError && <p>{t('palette.unavailable', { error: describeError(listError) })}</p>}

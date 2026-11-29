@@ -33,6 +33,7 @@ import { PageTitle } from '@/components/PageTitle';
 import { CardRiver } from '@/board/CardRiver';
 import { PriorityList } from '@/board/PriorityList';
 import { useVisual } from '@/lib/visuals';
+import { PageLoader } from '@/components/loading';
 
 export function Board() {
   const stateQ = useStateSnapshot();
@@ -313,7 +314,7 @@ export function Board() {
           SLA timers are unavailable: {describeError(kpiQ.error)}
         </p>
       )}
-      {!error && !model && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {!error && !model && <PageLoader skeleton="cards" />}
 
       {model && (
         <>

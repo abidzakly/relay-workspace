@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { CircleCheck, Download, Loader2, OctagonAlert } from 'lucide-react';
+import { CircleCheck, Download, OctagonAlert } from 'lucide-react';
 import { KpiMonthSchema, type KpiHistoryItem, type KpiReport } from '@relay/shared';
 import { Badge } from '@/components/Badge';
 import { PageTitle, SectionLabel } from '@/components/PageTitle';
@@ -25,6 +25,7 @@ import { describeError } from '@/lib/api';
 import { kpiExportUrl, useKpiCards, useKpiReport } from '@/lib/kpiApi';
 import { useSettings } from '@/lib/settingsApi';
 import { cn, safeHref } from '@/lib/utils';
+import { PageLoader } from '@/components/loading';
 
 const TH = 'px-2 pb-2 text-left type-micro font-semibold whitespace-nowrap text-muted-foreground';
 const TH_NUM =
@@ -390,11 +391,7 @@ export function Kpi() {
         </Alert>
       )}
 
-      {reportQ.isPending && (
-        <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="size-4 motion-safe:animate-spin" /> Loading…
-        </p>
-      )}
+      {reportQ.isPending && <PageLoader skeleton="cards" />}
       {reportQ.isError && (
         <Alert variant="destructive">
           <AlertTitle>Could not load the scorecard</AlertTitle>

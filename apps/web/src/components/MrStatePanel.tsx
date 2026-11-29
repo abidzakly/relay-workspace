@@ -1,4 +1,4 @@
-import { CircleCheck, CircleSlash, FilePen, GitPullRequest, Loader2 } from 'lucide-react';
+import { CircleCheck, CircleSlash, FilePen, GitPullRequest } from 'lucide-react';
 import { useState } from 'react';
 import type { MrDetail, MrDraftEvent, MrStateChangeResult } from '@relay/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -15,6 +15,7 @@ import {
 import { describeError } from '@/lib/api';
 import { useMrDraft, useMrStateChange } from '@/lib/mrApi';
 import { useSettings } from '@/lib/settingsApi';
+import { Spinner } from '@/components/loading';
 
 function ResultLine({ r }: { r: MrStateChangeResult }) {
   const verb = r.event === 'close' ? 'close' : 'reopen';
@@ -67,11 +68,7 @@ function DraftControl({ d, dryRun }: { d: MrDetail; dryRun: boolean }) {
             setOpen(true);
           }}
         >
-          {pending ? (
-            <Loader2 className="size-4 motion-safe:animate-spin" />
-          ) : (
-            <Icon className="size-4" />
-          )}
+          {pending ? <Spinner className="size-4" /> : <Icon className="size-4" />}
           {label}
         </Button>
         <DialogContent>
@@ -103,7 +100,7 @@ function DraftControl({ d, dryRun }: { d: MrDetail; dryRun: boolean }) {
               disabled={pending}
               onClick={() => change.mutate(event, { onSettled: () => setOpen(false) })}
             >
-              {pending && <Loader2 className="size-4 motion-safe:animate-spin" />}
+              {pending && <Spinner className="size-4" />}
               {dryRun ? 'Simulate' : label}
             </Button>
           </DialogFooter>
@@ -169,11 +166,7 @@ export function MrStatePanel({ d }: { d: MrDetail }) {
               setOpen(true);
             }}
           >
-            {pending ? (
-              <Loader2 className="size-4 motion-safe:animate-spin" />
-            ) : (
-              <Icon className="size-4" />
-            )}
+            {pending ? <Spinner className="size-4" /> : <Icon className="size-4" />}
             {label}
           </Button>
           {state === 'opened' && <DraftControl d={d} dryRun={dryRun} />}
@@ -214,7 +207,7 @@ export function MrStatePanel({ d }: { d: MrDetail }) {
               disabled={pending}
               onClick={() => change.mutate(event, { onSettled: () => setOpen(false) })}
             >
-              {pending && <Loader2 className="size-4 motion-safe:animate-spin" />}
+              {pending && <Spinner className="size-4" />}
               {dryRun ? `Simulate ${event}` : label}
             </Button>
           </DialogFooter>

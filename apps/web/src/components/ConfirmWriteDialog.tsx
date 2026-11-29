@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { ArrowRight, Loader2, Undo2 } from 'lucide-react';
+import { ArrowRight, Undo2 } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
@@ -18,6 +18,7 @@ import {
   useUndoWrite,
   type WriteRequest,
 } from '@/lib/cardApi';
+import { Spinner } from '@/components/loading';
 
 /**
  * The confirm dialog every Notion write goes through. It opens with a READ-ONLY preview
@@ -113,7 +114,7 @@ function Body({
 
       {preview.isPending && (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="size-4 motion-safe:animate-spin" /> Reading the card from Notion…
+          <Spinner className="size-4" /> Reading the card from Notion…
         </p>
       )}
 
@@ -194,11 +195,7 @@ function Body({
           <>
             {done.undoable && !undo.isSuccess && (
               <Button variant="outline" disabled={busy} onClick={() => undo.mutate(done.auditId)}>
-                {undo.isPending ? (
-                  <Loader2 className="size-4 motion-safe:animate-spin" />
-                ) : (
-                  <Undo2 className="size-4" />
-                )}
+                {undo.isPending ? <Spinner className="size-4" /> : <Undo2 className="size-4" />}
                 Undo (back to “{done.before ?? 'no status'}”)
               </Button>
             )}
@@ -231,7 +228,7 @@ function Body({
                 )
               }
             >
-              {apply.isPending && <Loader2 className="size-4 motion-safe:animate-spin" />}
+              {apply.isPending && <Spinner className="size-4" />}
               {apply.isPending ? 'Writing…' : p?.dryRun ? 'Simulate change' : 'Confirm change'}
             </Button>
           </>

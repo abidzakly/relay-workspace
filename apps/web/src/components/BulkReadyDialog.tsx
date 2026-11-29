@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Loader2, Undo2 } from 'lucide-react';
+import { Check, Undo2 } from 'lucide-react';
 import type { BulkReadyPreviewItem, BulkReadyResult } from '@relay/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -15,6 +15,7 @@ import { ApiError, describeError } from '@/lib/api';
 import { useUndoAudit } from '@/lib/auditApi';
 import { REVIEW_AGAIN_CODES, useApplyBulkReady, usePreviewBulkReady } from '@/lib/cardApi';
 import { emit } from '@/lib/reward/engine';
+import { Spinner } from '@/components/loading';
 
 /**
  * Bulk "Ready to Test". Opens with a READ-ONLY preview of every card, live from Notion: Complete cards will
@@ -175,7 +176,7 @@ function Body({ cardIds, onClose }: { cardIds: string[]; onClose: () => void }) 
 
       {preview.isPending && (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="size-4 motion-safe:animate-spin" /> Reading the cards from Notion…
+          <Spinner className="size-4" /> Reading the cards from Notion…
         </p>
       )}
       {preview.isError && (
@@ -294,11 +295,7 @@ function Body({ cardIds, onClose }: { cardIds: string[]; onClose: () => void }) 
                 disabled={busy}
                 onClick={() => done.undoAuditId !== null && undo.mutate(done.undoAuditId)}
               >
-                {undo.isPending ? (
-                  <Loader2 className="size-4 motion-safe:animate-spin" />
-                ) : (
-                  <Undo2 className="size-4" />
-                )}
+                {undo.isPending ? <Spinner className="size-4" /> : <Undo2 className="size-4" />}
                 Undo bulk
               </Button>
             )}
@@ -328,7 +325,7 @@ function Body({ cardIds, onClose }: { cardIds: string[]; onClose: () => void }) 
                 })
               }
             >
-              {apply.isPending && <Loader2 className="size-4 motion-safe:animate-spin" />}
+              {apply.isPending && <Spinner className="size-4" />}
               {apply.isPending
                 ? 'Writing…'
                 : `${p?.dryRun ? 'Simulate' : 'Update'} ${writes} card${writes === 1 ? '' : 's'}`}

@@ -8,6 +8,7 @@ import { useCalendarList, useDriveFolders, useUploadDriveKey } from '@/lib/googl
 import { useConnect } from '@/lib/oauthApi';
 import { ErrorAlert } from './SectionCard';
 import { CopyLine, ExtLink } from './SetupGuide';
+import { PageLoader } from '@/components/loading';
 
 /**
  * Pieces the Google setup and the Google card share: the calendars as a checklist, the service-account key as a file
@@ -90,7 +91,7 @@ export function CalendarChecklist({
 
   if (!enabled) return null;
   if (list.error) return <ErrorAlert error={list.error} />;
-  if (!list.data) return <p className="text-sm text-muted-foreground">Reading your calendars…</p>;
+  if (!list.data) return <PageLoader label="Reading your calendars…" skeleton="lines" count={3} />;
   if (list.data.needsConsent) {
     return (
       <div className="grid gap-2 rounded-control border border-hairline px-4 py-3 text-sm">
@@ -243,7 +244,7 @@ export function DriveFolderList({
           </ul>
         )
       ) : (
-        <p className="text-xs text-muted-foreground">Reading Drive…</p>
+        <PageLoader label="Reading Drive…" skeleton="lines" count={3} />
       )}
     </div>
   );

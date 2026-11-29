@@ -24,6 +24,7 @@ import {
   type MeetingsView,
   type Row,
 } from '@/meetings/meetingView';
+import { PageLoader } from '@/components/loading';
 
 /**
  * Meetings: everything on your calendar(s) that has not ended yet, over the range set in Settings (24 hours to a
@@ -180,7 +181,7 @@ export function Meetings() {
       ) : null}
 
       {loading ? (
-        <p className="text-sm text-muted-foreground">Loading…</p>
+        <PageLoader skeleton="rows" />
       ) : !connected ? (
         <Empty
           title="Google Calendar is not connected"

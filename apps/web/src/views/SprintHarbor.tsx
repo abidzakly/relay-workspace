@@ -15,6 +15,7 @@ import { shipModel, type HarborZone } from '@/sprints/harborLayout';
 import { STAGE_LABEL, TaskPanel } from '@/sprints/TaskPanel';
 import { usePhonePortrait } from '@/workspace/useMedia';
 import { PageTitle } from '@/components/PageTitle';
+import { PageLoader } from '@/components/loading';
 
 const ALL = '';
 
@@ -117,7 +118,7 @@ export function SprintHarbor() {
         </div>
       </div>
 
-      {q.isPending && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {q.isPending && <PageLoader skeleton="cards" />}
       {q.isError && (
         <Alert variant="destructive">
           <AlertTitle>Could not load sprints</AlertTitle>

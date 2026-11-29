@@ -5,6 +5,7 @@ import { describeError } from '@/lib/api';
 import type { ActionCategory, ActionCenter as ActionCenterModel } from './model';
 import { CountBadge, Panel, ToneDot } from './Panel';
 import { calmTone } from './tone';
+import { PageLoader } from '@/components/loading';
 
 function Category({ category, offDuty }: { category: ActionCategory; offDuty: boolean }) {
   const tone = calmTone(category.tone, offDuty);
@@ -88,7 +89,7 @@ export function ActionCenterList({
       {center.categories.map((c) => (
         <Category key={c.id} category={c} offDuty={offDuty} />
       ))}
-      {loading && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {loading && <PageLoader skeleton="rows" />}
       {!loading && errors.length === 0 && center.total === 0 && (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
           <ToneDot tone="good" />

@@ -1,4 +1,4 @@
-import { CircleCheck, GitMerge, Loader2, TriangleAlert } from 'lucide-react';
+import { CircleCheck, GitMerge, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import type { MergeGate, MrDetail, MrMergeResult } from '@relay/shared';
@@ -25,6 +25,7 @@ import {
 import { stackMembersOf } from '@/lib/mrStackProgress';
 import { emit } from '@/lib/reward/engine';
 import { useSettings } from '@/lib/settingsApi';
+import { Spinner } from '@/components/loading';
 
 /** GitLab merge statuses that mean "GitLab itself is fine with merging" (anything else is shown as a hint). */
 const GITLAB_OK_STATUSES = new Set(['mergeable', 'can_be_merged']);
@@ -121,7 +122,7 @@ function SquashOff({
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Button size="sm" variant="outline" disabled={m.isPending} onClick={() => m.mutate()}>
-        {m.isPending && <Loader2 className="size-4 motion-safe:animate-spin" />}
+        {m.isPending && <Spinner className="size-4" />}
         Turn off squash
       </Button>
       {m.isSuccess && (
@@ -228,11 +229,7 @@ export function MergePanel({ d }: { d: MrDetail }) {
                 setOpen(true);
               }}
             >
-              {pending ? (
-                <Loader2 className="size-4 motion-safe:animate-spin" />
-              ) : (
-                <GitMerge className="size-4" />
-              )}
+              {pending ? <Spinner className="size-4" /> : <GitMerge className="size-4" />}
               {pending ? 'Merging…' : 'Merge'}
             </Button>
           </span>
@@ -292,7 +289,7 @@ export function MergePanel({ d }: { d: MrDetail }) {
                 </Button>
               </DialogClose>
               <Button onClick={confirm} disabled={pending}>
-                {pending && <Loader2 className="size-4 motion-safe:animate-spin" />}
+                {pending && <Spinner className="size-4" />}
                 {pending ? 'Checking GitLab and merging…' : dryRun ? 'Simulate merge' : 'Merge'}
               </Button>
             </DialogFooter>

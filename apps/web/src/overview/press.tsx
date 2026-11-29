@@ -25,6 +25,7 @@ import { ToneDot } from './Panel';
 import { groupReady } from './ReadyForMrPanel';
 import { calmTone, type Tone } from './tone';
 import { useKpiPresets } from '@/lib/features';
+import { PageLoader } from '@/components/loading';
 
 /*
  * The press: Overview written as a printed edition. Classic lays it out as a newspaper front page, the Living Workspace
@@ -463,7 +464,7 @@ export function Classifieds({
 export function Standings({ className }: { className?: string }) {
   const q = useGamification();
   const { t } = useTranslation();
-  if (q.isPending) return <p className="text-sm text-muted-foreground">{t('overview.loading')}</p>;
+  if (q.isPending) return <PageLoader label={t('overview.loading')} skeleton="lines" count={3} />;
   if (q.isError) return <p className="text-xs text-destructive">{describeError(q.error)}</p>;
   if (!q.data) return null;
   const p = progressionSummary(q.data);

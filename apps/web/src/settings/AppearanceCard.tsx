@@ -15,6 +15,7 @@ import {
   type Lang,
   type Theme,
 } from '@/store/ui';
+import { LoaderStylePicker } from './LoaderStylePicker';
 import { SectionCard } from './SectionCard';
 
 /** Browser-local UI preferences (Zustand, persisted in localStorage). */
@@ -77,6 +78,7 @@ export function AppearanceCard() {
             <option value="dark">{t('settings.appearance.themeDark')}</option>
           </Select>
         </div>
+        <LoaderStylePicker />
         <div className="grid gap-1.5">
           <Label htmlFor="ap-scope">{t('settings.appearance.scope')}</Label>
           <Select

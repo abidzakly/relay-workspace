@@ -20,6 +20,7 @@ import './cover.css';
 import { useKpiPresets } from '@/lib/features';
 import { useVisual } from '@/lib/visuals';
 import { KpiSky } from '@/kpi/sky/KpiSky';
+import { PageLoader } from '@/components/loading';
 
 /** One cover line: a small kicker over a large line, optionally a link. */
 function CoverLine({
@@ -158,7 +159,7 @@ export function Cover({ data }: { data: OverviewData }) {
             </span>
           </p>
           {data.actions.loading && (
-            <p className="text-sm text-muted-foreground">{t('overview.loading')}</p>
+            <PageLoader label={t('overview.loading')} skeleton="lines" count={3} />
           )}
           {!data.actions.loading && center.total === 0 && (
             <p className="text-2xl leading-tight font-semibold tracking-[-0.03em]">

@@ -1,4 +1,4 @@
-import { Loader2, Sparkles } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { GeneratedBy } from '@/components/GeneratedBy';
 import { Button } from '@/components/ui/button';
@@ -6,6 +6,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { describeError } from '@/lib/api';
 import { useExplain, useHunkExplain } from '@/lib/deckApi';
 import { MicButton } from '@/components/MicButton';
+import { Spinner } from '@/components/loading';
 
 /**
  * The back of a hunk card after "belum paham" (swipe left): Explain (TL;DR → detail → risks), then "Got it now"
@@ -57,7 +58,7 @@ export function CardBack({
       )}
       {explain.isPending && (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="size-4 motion-safe:animate-spin" /> Explaining…
+          <Spinner className="size-4" /> Explaining…
         </p>
       )}
       {explain.isError && (

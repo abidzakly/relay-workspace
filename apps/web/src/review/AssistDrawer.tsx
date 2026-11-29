@@ -7,7 +7,6 @@ import {
   Check,
   Copy,
   CornerDownRight,
-  Loader2,
   RotateCcw,
   SendHorizontal,
   Sparkles,
@@ -45,6 +44,7 @@ import { useBranchSummary, useMrChat } from '@/lib/mrCreateApi';
 import { useExplainChat, useProposeChange } from '@/lib/reviewAssistApi';
 import { cn } from '@/lib/utils';
 import { useCoarsePointer, useNarrow } from '@/workspace/useMedia';
+import { Spinner } from '@/components/loading';
 
 /** What the drawer shows: a file's Explain chat, or Propose changes for a file (`file`) or the whole branch (null). */
 export type AssistTarget =
@@ -425,7 +425,7 @@ function Thinking({ first }: { first: boolean }) {
   return (
     <div className="grid gap-3" role="status">
       <p className="flex items-center gap-2 text-xs text-muted-foreground">
-        <Loader2 className="size-3.5 motion-safe:animate-spin" aria-hidden />
+        <Spinner className="size-3.5" aria-hidden />
         {first ? 'Reading the diff and the commit messages…' : 'Thinking…'}
       </p>
       {first && (
@@ -1313,7 +1313,7 @@ function ProposePane({
           onClick={write}
         >
           {pending && !sending ? (
-            <Loader2 className="size-3.5 motion-safe:animate-spin" aria-hidden />
+            <Spinner className="size-3.5" aria-hidden />
           ) : (
             <Sparkles className="size-3.5" aria-hidden />
           )}
@@ -1338,7 +1338,7 @@ function ProposePane({
             <div className="flex flex-wrap items-center gap-2">
               <Button size="sm" disabled={!prompt.trim() || pending} onClick={send}>
                 {sending ? (
-                  <Loader2 className="size-3.5 motion-safe:animate-spin" aria-hidden />
+                  <Spinner className="size-3.5" aria-hidden />
                 ) : (
                   <SendHorizontal className="size-3.5" aria-hidden />
                 )}

@@ -4,7 +4,6 @@ import {
   ChevronRight,
   ExternalLink,
   Flame,
-  Loader2,
   MonitorSmartphone,
   Play,
   Power,
@@ -32,6 +31,7 @@ import {
   type SessionView,
 } from '@/lib/sessionApi';
 import { cn } from '@/lib/utils';
+import { Spinner } from '@/components/loading';
 
 const Terminal = lazy(() => import('@/components/term/Terminal'));
 
@@ -187,7 +187,7 @@ function DevicePicker({
       </div>
       {q.isPending && (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="size-4 motion-safe:animate-spin" /> flutter devices…
+          <Spinner className="size-4" /> flutter devices…
         </p>
       )}
       {q.error && <p className="text-sm text-destructive">{describeError(q.error)}</p>}
@@ -235,11 +235,7 @@ function DevicePicker({
                   });
                 }}
               >
-                {booting === d.id ? (
-                  <Loader2 className="size-4 motion-safe:animate-spin" />
-                ) : (
-                  <Power className="size-4" />
-                )}
+                {booting === d.id ? <Spinner className="size-4" /> : <Power className="size-4" />}
                 Boot
               </Button>
             )}
@@ -343,7 +339,7 @@ export function RunSession({ s }: { s: SessionView }) {
         </pre>
       )}
       <div className={cn('flex min-h-0 flex-1 flex-col', !showLog && 'hidden')}>
-        <Suspense fallback={<Loader2 className="size-5 motion-safe:animate-spin" />}>
+        <Suspense fallback={<Spinner className="size-5" />}>
           <Terminal ref={term} sessionId={s.id} onOutput={onOutput} fontSize={11} />
         </Suspense>
       </div>

@@ -9,7 +9,6 @@ import {
   CheckCircle2,
   ExternalLink,
   ListChecks,
-  Loader2,
   Globe,
   PenTool,
   RefreshCw,
@@ -51,6 +50,7 @@ import { RunStrip } from '@/testBench/RunStrip';
 import { WebPreview } from '@/testBench/WebPreview';
 import { WebRunStrip } from '@/testBench/WebRunStrip';
 import { PageTitle } from '@/components/PageTitle';
+import { Spinner } from '@/components/loading';
 
 /**
  * `/test-bench/:repo?branch=`: one page to test a branch before its MR. The card's Acceptance
@@ -268,7 +268,7 @@ export function TestBench() {
     return (
       <div className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
         {back}
-        <Loader2 className="size-4 motion-safe:animate-spin" /> Reading the card…
+        <Spinner className="size-4" /> Reading the card…
       </div>
     );
   }
@@ -534,8 +534,8 @@ export function TestBench() {
               )}
               {booting && (
                 <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <Loader2 aria-hidden className="size-3.5 motion-safe:animate-spin" /> Waiting for
-                  emulator {booting} to boot…
+                  <Spinner aria-hidden className="size-3.5" /> Waiting for emulator {booting} to
+                  boot…
                 </p>
               )}
               {bootError && <p className="text-xs text-destructive">{bootError}</p>}
@@ -629,11 +629,7 @@ export function TestBench() {
                 disabled={fix.isPending}
                 onClick={sendToAgent}
               >
-                {fix.isPending ? (
-                  <Loader2 className="size-4 motion-safe:animate-spin" />
-                ) : (
-                  <Sparkles className="size-4" />
-                )}
+                {fix.isPending ? <Spinner className="size-4" /> : <Sparkles className="size-4" />}
                 Fix {openFindings} with AI
               </Button>
             )}
@@ -660,7 +656,7 @@ export function TestBench() {
                   onClick={() => finishWith('ready')}
                 >
                   {finish.isPending ? (
-                    <Loader2 className="size-4 motion-safe:animate-spin" />
+                    <Spinner className="size-4" />
                   ) : (
                     <CheckCircle2 className="size-4" />
                   )}

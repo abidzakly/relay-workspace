@@ -22,6 +22,7 @@ import { cn } from '@/lib/utils';
 import { RepoDialog } from './RepoDialog';
 import { ErrorAlert, SectionCard } from './SectionCard';
 import { WRAP_BADGE } from '@/components/MrBits';
+import { PageLoader } from '@/components/loading';
 
 function webhookUrl(settings: GlobalConfigPublic, id: string): string | null {
   const base = settings.publicBaseUrl?.replace(/\/+$/, '');
@@ -137,7 +138,7 @@ export function ReposCard({ settings }: { settings: GlobalConfigPublic }) {
         </Button>
       }
     >
-      {repos.isPending ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
+      {repos.isPending ? <PageLoader skeleton="rows" /> : null}
       {repos.error ? <ErrorAlert error={repos.error} /> : null}
       {repos.data && repos.data.length === 0 ? (
         <p className="text-sm text-muted-foreground">No repositories yet. Add your first one.</p>

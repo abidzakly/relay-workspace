@@ -1,4 +1,4 @@
-import { Check, Circle, Crown, Loader2, X } from 'lucide-react';
+import { Check, Circle, Crown, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useState } from 'react';
 import type { DeckGradeResult, QuizCard } from '@relay/shared';
@@ -10,6 +10,7 @@ import { WIND_UP } from '@/lib/motion/patterns';
 import { useGrade } from '@/lib/deckApi';
 import { cn } from '@/lib/utils';
 import { MicButton } from '@/components/MicButton';
+import { Spinner } from '@/components/loading';
 
 /** Teach-back result: score 0–3 with what was missed and one correction. */
 function Grade({ g }: { g: DeckGradeResult }) {
@@ -69,7 +70,7 @@ function TeachBack({
               disabled={!answer.trim() || grade.isPending || !aiReady}
               onClick={() => grade.mutate({ cardId, answer: answer.trim() })}
             >
-              {grade.isPending && <Loader2 className="size-4 motion-safe:animate-spin" />}
+              {grade.isPending && <Spinner className="size-4" />}
               Grade my answer
             </Button>
             <Button variant="ghost" onClick={() => onDone(null)}>

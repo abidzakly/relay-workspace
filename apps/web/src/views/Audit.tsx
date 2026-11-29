@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowRight, Loader2, Undo2 } from 'lucide-react';
+import { ArrowRight, Undo2 } from 'lucide-react';
 import { AUDIT_ACTORS, type AuditActor, type AuditListEntry } from '@relay/shared';
 import { Badge } from '@/components/Badge';
 import { TimeAgo } from '@/components/TimeAgo';
@@ -9,6 +9,7 @@ import { Select } from '@/components/ui/select';
 import { ApiError, describeError } from '@/lib/api';
 import { useAuditLog, useUndoAudit, type AuditFilters } from '@/lib/auditApi';
 import { PageTitle } from '@/components/PageTitle';
+import { PageLoader, Spinner } from '@/components/loading';
 
 const BULK_ACTION = 'card.bulkReady';
 
@@ -29,11 +30,7 @@ function UndoControl({ id, label }: { id: number; label: string }) {
   return (
     <div className="flex flex-col items-end gap-2">
       <Button size="sm" variant="outline" disabled={undo.isPending} onClick={() => undo.mutate(id)}>
-        {undo.isPending ? (
-          <Loader2 className="size-4 motion-safe:animate-spin" />
-        ) : (
-          <Undo2 className="size-4" />
-        )}
+        {undo.isPending ? <Spinner className="size-4" /> : <Undo2 className="size-4" />}
         {label}
       </Button>
       {undo.isError && (
@@ -233,7 +230,7 @@ export function Audit() {
           <AlertDescription>{describeError(log.error)}</AlertDescription>
         </Alert>
       )}
-      {log.isPending && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {log.isPending && <PageLoader skeleton="rows" />}
       {log.isSuccess && groups.length === 0 && (
         <p className="text-sm text-muted-foreground">No entries match.</p>
       )}

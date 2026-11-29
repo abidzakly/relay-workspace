@@ -1,13 +1,4 @@
-import {
-  ArrowLeft,
-  Camera,
-  Circle,
-  Keyboard,
-  Loader2,
-  RefreshCw,
-  Smartphone,
-  Square,
-} from 'lucide-react';
+import { ArrowLeft, Camera, Circle, Keyboard, RefreshCw, Smartphone, Square } from 'lucide-react';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import type { DeviceControl, MirrorMeta } from '@relay/shared';
 import {
@@ -20,6 +11,7 @@ import { Input } from '@/components/ui/input';
 import { openMirror, screenshotUrl, sendControl } from '@/lib/testBenchApi';
 import { cn } from '@/lib/utils';
 import { mirrorPackets } from './mirrorStream';
+import { Spinner } from '@/components/loading';
 
 /**
  * Live phone screen with input. Video: the server's binary stream decoded with WebCodecs.
@@ -219,7 +211,7 @@ export const DeviceMirror = forwardRef<
           <div className="absolute inset-0 grid place-items-center p-6 text-center text-background">
             {phase === 'connecting' && (
               <p className="flex items-center gap-2 text-sm">
-                <Loader2 className="size-4 motion-safe:animate-spin" /> Starting the mirror…
+                <Spinner className="size-4" /> Starting the mirror…
               </p>
             )}
             {(phase === 'error' || phase === 'ended') && (

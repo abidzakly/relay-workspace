@@ -1,8 +1,9 @@
-import { FolderOpen, Loader2 } from 'lucide-react';
+import { FolderOpen } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useChooseScriptsDir } from '@/lib/scriptsApi';
+import { Spinner } from '@/components/loading';
 
 /**
  * "Choose folder…" for the release scripts: the computer's own folder dialog (on the Mac when the dashboard runs in
@@ -60,7 +61,7 @@ export function ScriptsDirPicker({ found }: { found: boolean }) {
             onClick={pick}
           >
             {choose.isPending ? (
-              <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden />
+              <Spinner className="size-4" aria-hidden />
             ) : (
               <FolderOpen className="size-4" aria-hidden />
             )}
