@@ -218,6 +218,11 @@ export interface NotionSyncState {
   lastFullAt: number | null;
   /** `identityKey` of the config the last poll ran with; undefined in cursors written before it existed. */
   identityKey?: string;
+  /**
+   * The Product Domain property could not be read at the last sync (missing, no access, wrong type). The Board then
+   * shows cards without a domain instead of hiding them. Undefined in cursors written before it existed.
+   */
+  domainUnreadable?: boolean;
 }
 
 /**
@@ -251,6 +256,7 @@ export function readSyncState(app: AppDb, dataSourceId: string): NotionSyncState
       lastPollAt: v.lastPollAt,
       lastFullAt: isEpoch(v.lastFullAt) ? v.lastFullAt : null,
       ...(typeof v.identityKey === 'string' ? { identityKey: v.identityKey } : {}),
+      ...(typeof v.domainUnreadable === 'boolean' ? { domainUnreadable: v.domainUnreadable } : {}),
     };
   } catch {
     return undefined;

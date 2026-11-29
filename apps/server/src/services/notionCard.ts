@@ -35,7 +35,7 @@ const ROLE_TYPES: Record<Exclude<Role, 'title' | 'status'>, readonly string[]> =
 };
 
 export interface SchemaProblem {
-  role: Role;
+  role: Role | 'productDomain';
   kind: 'missing' | 'wrong_type' | 'ambiguous';
   message: string;
 }
@@ -147,6 +147,15 @@ export function resolveSchema(
       const rollup = props.find((p) => p.type === 'rollup' && p.rollupOf === hit.prop.name);
       if (rollup) roles[role] = rollup;
     }
+  }
+  // Product Domain decides which repo a card belongs to, so say when it cannot be read (e.g. no access in Notion:
+  // the API then hides the property). The Board falls back to showing cards without a domain.
+  if (!roles.productDomain) {
+    problems.push({
+      role: 'productDomain',
+      kind: 'missing',
+      message: `property "${clip(notion.props.productDomain)}" not readable (missing, no access, or wrong type)`,
+    });
   }
 
   return {

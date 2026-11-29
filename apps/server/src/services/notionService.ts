@@ -592,6 +592,7 @@ export class NotionService {
         lastPollAt: startedAt,
         lastFullAt: mode === 'full' ? startedAt : (prior?.lastFullAt ?? null),
         identityKey: identity,
+        domainUnreadable: !schema.roles.productDomain,
       };
       writeSyncState(this.o.store, state, this.now());
     }

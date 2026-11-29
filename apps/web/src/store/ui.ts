@@ -15,6 +15,14 @@ export type AsciiTone = 'dull' | 'color';
 export type CoreFpsCap = 0 | 30 | 60;
 /** `current` follows the calendar; `all` = no month filter; else a fixed `YYYY-MM` (the card's KPI month). */
 export type CardMonth = 'current' | 'all' | `${number}-${number}`;
+/**
+ * The Board's custom range on the card's Notion created date: `YYYY-MM-DD` (local, inclusive), either end open.
+ * Set = it replaces the month filter on the Board; null = the month filter applies.
+ */
+export interface BoardRange {
+  from: string | null;
+  to: string | null;
+}
 /** `scene` = the 3D Living Workspace is the landing page (default); `classic` = sidebar layout with Overview at `/`. */
 export type HomeMode = 'scene' | 'classic';
 /** Pages with a visual of their own (design system: Page visuals). Release and Builds hold their start gestures. */
@@ -33,6 +41,7 @@ interface UiState {
   asciiTone: AsciiTone;
   fpsCap: CoreFpsCap;
   cardMonth: CardMonth;
+  boardRange: BoardRange | null;
   homeMode: HomeMode;
   /** The Living Workspace avatar's body colour; null = the model's own. */
   avatarColor: string | null;
@@ -58,6 +67,7 @@ interface UiState {
   setAsciiTone: (v: AsciiTone) => void;
   setFpsCap: (v: CoreFpsCap) => void;
   setCardMonth: (v: CardMonth) => void;
+  setBoardRange: (v: BoardRange | null) => void;
   setHomeMode: (v: HomeMode) => void;
   setAvatarColor: (v: string | null) => void;
   setSoundOn: (v: boolean) => void;
@@ -91,6 +101,7 @@ export const useUiStore = create<UiState>()(
       asciiTone: 'color',
       fpsCap: 0,
       cardMonth: 'current',
+      boardRange: null,
       homeMode: 'scene',
       avatarColor: null,
       soundOn: false,
@@ -108,6 +119,7 @@ export const useUiStore = create<UiState>()(
       setAsciiTone: (asciiTone) => set({ asciiTone }),
       setFpsCap: (fpsCap) => set({ fpsCap }),
       setCardMonth: (cardMonth) => set({ cardMonth }),
+      setBoardRange: (boardRange) => set({ boardRange }),
       setHomeMode: (homeMode) => set({ homeMode }),
       setAvatarColor: (avatarColor) => set({ avatarColor }),
       setSoundOn: (soundOn) => set({ soundOn }),
@@ -152,6 +164,7 @@ export const useUiStore = create<UiState>()(
         asciiTone: s.asciiTone,
         fpsCap: s.fpsCap,
         cardMonth: s.cardMonth,
+        boardRange: s.boardRange,
         homeMode: s.homeMode,
         avatarColor: s.avatarColor,
         soundOn: s.soundOn,
