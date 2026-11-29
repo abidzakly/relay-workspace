@@ -73,7 +73,7 @@ type MultiProps<T extends string> = Common<T> & {
   allLabel: string;
 };
 
-const fold = (s: string) =>
+export const fold = (s: string) =>
   s
     .normalize('NFD')
     .replace(/\p{Diacritic}/gu, '')

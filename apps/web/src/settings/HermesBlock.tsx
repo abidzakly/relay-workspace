@@ -1,6 +1,7 @@
 import { ExternalLink, KeyRound, LogIn } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Combobox } from '@/components/Combobox';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { describeError } from '@/lib/api';
@@ -155,7 +156,6 @@ function NousLogin() {
 
 function AddKey() {
   const { t } = useTranslation();
-  const listId = useId();
   const [open, setOpen] = useState(false);
   const [provider, setProvider] = useState('');
   const [key, setKey] = useState('');
@@ -194,21 +194,15 @@ function AddKey() {
         );
       }}
     >
-      <Input
-        list={listId}
-        aria-label={t('settings.hermes.provider')}
+      <Combobox
+        label={t('settings.hermes.provider')}
         placeholder={t('settings.hermes.providerPlaceholder')}
-        className="w-56 font-mono text-xs"
+        className="w-56"
+        inputClassName="font-mono text-xs"
         value={provider}
-        onChange={(e) => setProvider(e.target.value)}
+        onChange={setProvider}
+        options={(providers.data ?? []).map((p) => ({ value: p.id, hint: p.name }))}
       />
-      <datalist id={listId}>
-        {(providers.data ?? []).map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.name}
-          </option>
-        ))}
-      </datalist>
       <Input
         type="password"
         autoComplete="off"

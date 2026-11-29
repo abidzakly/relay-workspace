@@ -1,7 +1,7 @@
-import { useId } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MODEL_ID_RE, type HermesModel } from '@relay/shared';
-import { Input } from '@/components/ui/input';
+import { Combobox } from '@/components/Combobox';
 import { useAgentModels } from '@/lib/cockpitApi';
 
 /** A Hermes model's line in the list: name, provider, and whether it is free. */
@@ -9,8 +9,8 @@ const describe = (m: HermesModel, free: string) =>
   [m.label, m.provider, m.free ? free : null].filter(Boolean).join(' · ');
 
 /**
- * Hermes offers hundreds of models across its providers, too many for a dropdown: a text field that filters as you
- * type (the browser's own suggestion list), taking any `provider:model` id. Empty = Hermes' own default.
+ * Hermes offers hundreds of models across its providers, too many for a plain dropdown: a field that filters its list
+ * as you type and takes any `provider:model` id. Empty = Hermes' own default.
  */
 export function HermesModelPicker({
   value,
@@ -24,40 +24,46 @@ export function HermesModelPicker({
   disabled?: boolean;
 }) {
   const { t } = useTranslation();
-  const listId = useId();
   const hermes = useAgentModels().data?.hermes;
   const models = hermes?.models ?? [];
   const known = value ? models.find((m) => m.id === value) : undefined;
+  // What the field shows; it goes back to the saved id when the text is not one Hermes takes.
+  const [text, setText] = useState(value ?? '');
+  const [shown, setShown] = useState(value);
+  if (shown !== value) {
+    setShown(value);
+    setText(value ?? '');
+  }
   return (
     <div className="grid gap-1">
-      <Input
-        key={value ?? ''}
-        list={listId}
-        aria-label={label}
-        className="w-80 font-mono text-xs"
+      <Combobox
+        label={label}
+        className="w-80"
+        inputClassName="font-mono text-xs"
         placeholder={t('settings.hermes.modelPlaceholder', {
           model: hermes?.defaultId ?? t('settings.aiEngines.agentDefault'),
         })}
-        defaultValue={value ?? ''}
+        value={text}
         disabled={disabled}
-        onBlur={(e) => {
-          const v = e.target.value.trim();
+        onChange={setText}
+        options={models.map((m) => ({
+          value: m.id,
+          // The row already shows the id (provider included): the hint adds only what the id does not say.
+          hint: [m.id.includes(m.label) ? null : m.label, m.free ? t('settings.hermes.free') : null]
+            .filter(Boolean)
+            .join(' · '),
+        }))}
+        onCommit={(raw) => {
+          const v = raw.trim();
           if (!v) {
             if (value !== undefined) onChange(undefined);
           } else if (v !== value && MODEL_ID_RE.test(v) && v.includes(':')) {
             onChange(v);
           } else {
-            e.target.value = value ?? '';
+            setText(value ?? '');
           }
         }}
       />
-      <datalist id={listId}>
-        {models.map((m) => (
-          <option key={m.id} value={m.id}>
-            {describe(m, t('settings.hermes.free'))}
-          </option>
-        ))}
-      </datalist>
       <span className="text-xs text-muted-foreground">
         {known
           ? describe(known, t('settings.hermes.free'))
