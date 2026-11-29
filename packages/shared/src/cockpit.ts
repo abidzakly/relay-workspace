@@ -34,9 +34,6 @@ export const WorkspaceSchema = z.object({
 });
 export type Workspace = z.infer<typeof WorkspaceSchema>;
 
-/** Most cards one bulk start takes (each runs its own agent). */
-export const BULK_START_MAX = 6;
-
 export const WorkspaceCreateSchema = z
   .object({
     name: z.string().trim().min(1).max(60),

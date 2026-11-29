@@ -1,9 +1,9 @@
 import { Rocket } from 'lucide-react';
-import { BULK_START_MAX } from '@relay/shared';
 import { Button } from '@/components/ui/button';
 import { EffortChip } from '@/components/EffortChip';
 import { describeError } from '@/lib/api';
 import { useKpiFocus } from '@/lib/kpiApi';
+import { useBulkStartMax } from '@/lib/settingsApi';
 import { useNow } from '@/lib/useNow';
 import { slaTimeLabel } from '@/kpi/model';
 import { SlaBadge } from '@/kpi/SlaBits';
@@ -23,7 +23,7 @@ export function PriorityList({
   onPick: (cardId: string) => void;
   onStartAll: (cardIds: string[]) => void;
 }) {
-  const focus = useKpiFocus(BULK_START_MAX);
+  const focus = useKpiFocus(useBulkStartMax());
   const now = useNow();
   const rows = focus.data?.rows ?? [];
   const total = focus.data?.total ?? 0;

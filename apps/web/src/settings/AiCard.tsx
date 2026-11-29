@@ -5,6 +5,7 @@ import {
   AGENT_EFFORTS,
   AGENT_LABELS,
   AI_ENGINES,
+  BULK_START_LIMIT,
   ENGINE_CAPS,
   agentModelLabel,
   kindOf,
@@ -16,6 +17,7 @@ import {
 } from '@relay/shared';
 import { useAiCheckStore } from '@/components/AiCheck';
 import { Button } from '@/components/ui/button';
+import { NumberField } from '@/components/ui/number-field';
 import { Select } from '@/components/ui/select';
 import { useInstalledAgents } from '@/lib/agentPicker';
 import { useAgentModels } from '@/lib/cockpitApi';
@@ -207,6 +209,27 @@ export function AiCard({ settings }: { settings: GlobalConfigPublic }) {
               </div>
             );
           })()}
+        <label className="flex flex-wrap items-center gap-3 text-sm">
+          <span className="text-muted-foreground">{t('settings.aiSessions.bulkStartMax')}</span>
+          <NumberField
+            className="w-24"
+            aria-label={t('settings.aiSessions.bulkStartMax')}
+            aria-describedby="bulk-start-max-hint"
+            min={1}
+            max={BULK_START_LIMIT}
+            step={1}
+            precision={0}
+            value={settings.bulkStartMax}
+            disabled={save.isPending}
+            onCommit={(bulkStartMax) => {
+              if (bulkStartMax !== settings.bulkStartMax)
+                save.mutate({ patch: (s) => ({ ...s, bulkStartMax }) });
+            }}
+          />
+        </label>
+        <p id="bulk-start-max-hint" className="text-xs text-muted-foreground">
+          {t('settings.aiSessions.bulkStartMaxHint', { max: BULK_START_LIMIT })}
+        </p>
       </Block>
 
       <Block

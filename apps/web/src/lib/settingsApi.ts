@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  BULK_START_DEFAULT,
   GlobalConfigStoredSchema,
   RepoConfigStoredSchema,
   type ConnectionTestResult,
@@ -28,6 +29,11 @@ export function useSettings() {
     queryKey: keys.settings,
     queryFn: async () => (await get<SettingsResponse>('/api/settings')).settings,
   });
+}
+
+/** Most cards one bulk start takes (Settings > AI > Agent sessions). */
+export function useBulkStartMax(): number {
+  return useSettings().data?.bulkStartMax ?? BULK_START_DEFAULT;
 }
 
 export function useRepos() {

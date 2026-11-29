@@ -140,6 +140,9 @@ export const settings: Messages<typeof en> = {
     title: 'Sesi agent',
     hint: 'Mengerjakan kode di worktree sendiri: Cockpit, “Fix with agent” dan “Review” (Deck, Test Bench, thread MR). Sesi yang sedang jalan dipakai ulang. Hanya CLI yang punya mode interaktif yang bisa, jadi Hermes dan API hanya menjawab yang cepat.',
     label: 'Agent untuk sesi baru',
+    bulkStartMax: 'Kartu per bulk start',
+    bulkStartMaxHint:
+      'Board > Select memulai hingga sebanyak ini kartu sekaligus, masing-masing dengan agent dan worktree sendiri. Makin banyak agent, makin besar pemakaian CPU, memori dan kuota AI. 1 sampai {{max}}.',
     claudeHint:
       'Claude membuat rencana dengan model rencana, lalu pindah ke model eksekusi dan effort-nya saat rencana Anda setujui.',
     planModel: 'Model rencana',

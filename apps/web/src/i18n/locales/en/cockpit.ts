@@ -40,6 +40,12 @@ export const cockpit = {
     finished: 'finished',
     failed: 'failed',
   },
+  bulkStart: {
+    selectHint_one: 'Tick up to {{count}} card and start it with its own agent',
+    selectHint_other: 'Tick up to {{count}} cards and start each with its own agent',
+    onlyFirst_one: ' Only the first card is started.',
+    onlyFirst_other: ' Only the first {{count}} cards are started.',
+  },
   load: {
     failed: 'Could not load the Cockpit',
     noWorkspace:

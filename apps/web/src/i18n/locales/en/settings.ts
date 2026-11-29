@@ -138,6 +138,9 @@ export const settings = {
     title: 'Agent sessions',
     hint: 'Works on code in its own worktree: Cockpit, “Fix with agent” and “Review” (Deck, Test Bench, MR threads). A running session is reused. Only CLIs with an interactive mode can do this, so Hermes and the APIs answer the quick ones only.',
     label: 'Agent for new sessions',
+    bulkStartMax: 'Cards per bulk start',
+    bulkStartMaxHint:
+      'Board > Select starts up to this many cards at once, each with its own agent and worktree. More agents use more CPU, memory and AI usage. 1 to {{max}}.',
     claudeHint:
       'Claude plans on the plan model, then switches to the execution model and effort when you approve the plan.',
     planModel: 'Plan model',

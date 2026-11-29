@@ -1,13 +1,8 @@
 import { Check, ChevronDown, GitFork, Rocket, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import {
-  AGENT_LABELS,
-  BULK_START_MAX,
-  type AgentKind,
-  type StateCard,
-  type Workspace,
-} from '@relay/shared';
+import { AGENT_LABELS, type AgentKind, type StateCard, type Workspace } from '@relay/shared';
 import { useInstalledAgents } from '@/lib/agentPicker';
 import { Button } from '@/components/ui/button';
 import {
@@ -24,7 +19,7 @@ import { ApiError, describeError } from '@/lib/api';
 import { useApplyWrite, usePreviewWrite } from '@/lib/cardApi';
 import { useWorkspaces } from '@/lib/cockpitApi';
 import { emit } from '@/lib/reward/engine';
-import { useSettings } from '@/lib/settingsApi';
+import { useBulkStartMax, useSettings } from '@/lib/settingsApi';
 import { useBases, useCardStart, useEnqueueCardStart } from '@/lib/workflowApi';
 import {
   briefAttachments,
@@ -133,7 +128,9 @@ export function BulkStartDialog({
 
 function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
   const workspaces = (useWorkspaces().data ?? []).filter((w) => w.kind === 'repo');
+  const { t } = useTranslation();
   const preferred: Agent = useSettings().data?.agentPreference ?? 'claude';
+  const bulkStartMax = useBulkStartMax();
   const agentChoices = useAgentChoices([preferred]);
   const [rows, setRows] = useState<Row[]>([]);
   const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({});
@@ -161,7 +158,7 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
   useEffect(() => {
     if (rows.length > 0 || workspaces.length === 0) return;
     setRows(
-      cards.slice(0, BULK_START_MAX).map((card) => ({
+      cards.slice(0, bulkStartMax).map((card) => ({
         card,
         workspaceId:
           workspaces.find((w) => w.repoId && card.domainRepoIds.includes(w.repoId))?.id ??
@@ -172,7 +169,7 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
         brief: EMPTY_BRIEF,
       })),
     );
-  }, [cards, workspaces, preferred, rows.length]);
+  }, [cards, workspaces, preferred, rows.length, bulkStartMax]);
 
   const setRow = (cardId: string, patch: Partial<Row>) =>
     setRows((rs) =>
@@ -307,7 +304,7 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
           starts there; the others get a git worktree of their own next to it, so no two agents
           share files. To stack, pick another card as a base: that card waits until the other
           card&apos;s branch is pushed, then starts from it.
-          {cards.length > BULK_START_MAX && ` Only the first ${BULK_START_MAX} cards are started.`}
+          {cards.length > bulkStartMax && t('cockpit.bulkStart.onlyFirst', { count: bulkStartMax })}
         </DialogDescription>
       </DialogHeader>
 
