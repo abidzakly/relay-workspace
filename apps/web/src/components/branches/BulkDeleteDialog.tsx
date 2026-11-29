@@ -3,7 +3,6 @@ import {
   CircleSlash,
   GitBranch,
   Laptop,
-  Loader2,
   RotateCcw,
   Server,
   Trash2,
@@ -32,6 +31,7 @@ import { useDeleteManyBranches } from '@/lib/branchesApi';
 import { cn } from '@/lib/utils';
 import '@/components/runBranch/runBranch.css';
 import './branches.css';
+import { Spinner } from '@/components/loading';
 
 interface Opts {
   local: boolean;
@@ -305,11 +305,7 @@ export function BulkDeleteDialog({
           <div className="relative flex items-start gap-4">
             <span className="rb-beacon" aria-hidden>
               <span className="rb-beacon-core">
-                {busy ? (
-                  <Loader2 className="size-6 motion-safe:animate-spin" />
-                ) : (
-                  <Trash2 className="size-6" />
-                )}
+                {busy ? <Spinner className="size-6" /> : <Trash2 className="size-6" />}
               </span>
             </span>
             <div className="grid min-w-0 gap-2 pt-0.5">
@@ -514,11 +510,7 @@ export function BulkDeleteDialog({
                     )
                   }
                 >
-                  {busy ? (
-                    <Loader2 className="size-4 motion-safe:animate-spin" />
-                  ) : (
-                    <RotateCcw className="size-4" />
-                  )}
+                  {busy ? <Spinner className="size-4" /> : <RotateCcw className="size-4" />}
                   Retry {forceable.length} with force
                 </Button>
               )}
@@ -541,11 +533,7 @@ export function BulkDeleteDialog({
                   )
                 }
               >
-                {busy ? (
-                  <Loader2 className="size-4 motion-safe:animate-spin" />
-                ) : (
-                  <Trash2 className="size-4" />
-                )}
+                {busy ? <Spinner className="size-4" /> : <Trash2 className="size-4" />}
                 Delete {going.length}
               </Button>
             </>

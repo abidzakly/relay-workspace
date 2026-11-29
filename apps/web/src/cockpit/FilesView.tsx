@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, FileCode2, Folder, Loader2, Save, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FileCode2, Folder, Save, Search } from 'lucide-react';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import type { DiffFile, Workspace } from '@relay/shared';
 import { Button } from '@/components/ui/button';
@@ -7,6 +7,7 @@ import { describeError } from '@/lib/api';
 import { useSaveWsFile, useWsFile, useWsTree, useWsStatus } from '@/lib/cockpitApi';
 import { cn } from '@/lib/utils';
 import { buildTree, type DirNode } from '@/review/fileTree';
+import { Spinner } from '@/components/loading';
 
 const CodeEditor = lazy(() => import('./CodeEditor'));
 
@@ -106,15 +107,11 @@ function Editor({ ws, path, onBack }: { ws: Workspace; path: string; onBack: () 
             )
           }
         >
-          {save.isPending ? (
-            <Loader2 className="size-4 motion-safe:animate-spin" />
-          ) : (
-            <Save className="size-4" />
-          )}
+          {save.isPending ? <Spinner className="size-4" /> : <Save className="size-4" />}
           Save
         </Button>
       </div>
-      {file.isPending && <Loader2 className="size-5 motion-safe:animate-spin" />}
+      {file.isPending && <Spinner className="size-5" />}
       {file.error && <p className="text-sm text-destructive">{describeError(file.error)}</p>}
       {save.error && (
         <p className="text-sm text-destructive">
@@ -129,7 +126,7 @@ function Editor({ ws, path, onBack }: { ws: Workspace; path: string; onBack: () 
         </p>
       )}
       {file.data && (
-        <Suspense fallback={<Loader2 className="size-5 motion-safe:animate-spin" />}>
+        <Suspense fallback={<Spinner className="size-5" />}>
           <CodeEditor path={path} value={draft ?? file.data.content} onChange={setDraft} />
         </Suspense>
       )}
@@ -180,7 +177,7 @@ export function FilesView({ ws, initialPath }: { ws: Workspace; initialPath?: st
           ))}
         </div>
       )}
-      {tree.isPending && <Loader2 className="size-5 motion-safe:animate-spin" />}
+      {tree.isPending && <Spinner className="size-5" />}
       {tree.error && <p className="text-sm text-destructive">{describeError(tree.error)}</p>}
       <ul className="min-h-0 flex-1 overflow-y-auto rounded-xl border p-1">
         <Dir node={root} depth={0} dirty={dirty} onOpen={setPath} />

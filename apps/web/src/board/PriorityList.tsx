@@ -7,6 +7,7 @@ import { useKpiFocus } from '@/lib/kpiApi';
 import { useNow } from '@/lib/useNow';
 import { slaTimeLabel } from '@/kpi/model';
 import { SlaBadge } from '@/kpi/SlaBits';
+import { PageLoader } from '@/components/loading';
 
 /**
  * The Board's "Work on next": the same ranking as Today's focus (this month's running SLA timers, least time left
@@ -63,7 +64,7 @@ export function PriorityList({
         </Button>
       </header>
 
-      {focus.isPending && <p className="text-xs text-muted-foreground">Loading…</p>}
+      {focus.isPending && <PageLoader skeleton="lines" count={3} />}
       {focus.isError && (
         <p className="text-xs text-muted-foreground">
           Priority list is unavailable: {describeError(focus.error)}

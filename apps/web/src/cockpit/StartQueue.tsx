@@ -1,10 +1,11 @@
-import { GitFork, Loader2, Play, X } from 'lucide-react';
+import { GitFork, Play, X } from 'lucide-react';
 import { Link } from 'react-router';
 import type { QueuedCardStart } from '@relay/shared';
 import { Button } from '@/components/ui/button';
 import { describeError } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { useCancelQueuedStart, useQueuedStartNow, useStartQueue } from '@/lib/workflowApi';
+import { Spinner } from '@/components/loading';
 
 /**
  * Stacked card starts from a bulk start: each waits for its parent card's branch to be pushed, then starts from it.
@@ -71,7 +72,7 @@ function QueueItem({ it }: { it: QueuedCardStart }) {
       )}
       {it.status === 'starting' && (
         <span className="flex items-center gap-1 text-muted-foreground">
-          <Loader2 className="size-3 motion-safe:animate-spin" aria-hidden /> Starting…
+          <Spinner className="size-3" aria-hidden /> Starting…
         </span>
       )}
       {it.status === 'started' && it.sessionId && (

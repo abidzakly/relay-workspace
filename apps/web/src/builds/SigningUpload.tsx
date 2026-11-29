@@ -1,9 +1,10 @@
-import { Check, Circle, Loader2 } from 'lucide-react';
+import { Check, Circle } from 'lucide-react';
 import { isSigningFailure, type SigningFileStatus } from '@relay/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Input } from '@/components/ui/input';
 import { describeError } from '@/lib/api';
 import { useSigningStatus, useUploadSigningFiles } from '@/lib/buildApi';
+import { Spinner } from '@/components/loading';
 
 function FileLine({ file }: { file: SigningFileStatus }) {
   return (
@@ -83,7 +84,7 @@ export function SigningUpload({
                   if (files.length > 0) upload.mutate(files);
                 }}
               />
-              {upload.isPending && <Loader2 className="size-4 motion-safe:animate-spin" />}
+              {upload.isPending && <Spinner className="size-4" />}
             </div>
             {upload.isError && <p className="text-destructive">{describeError(upload.error)}</p>}
           </>

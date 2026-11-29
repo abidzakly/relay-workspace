@@ -1,12 +1,4 @@
-import {
-  GitBranch,
-  Loader2,
-  Play,
-  RotateCcw,
-  Square,
-  TerminalSquare,
-  TriangleAlert,
-} from 'lucide-react';
+import { GitBranch, Play, RotateCcw, Square, TerminalSquare, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -18,6 +10,7 @@ import { useRunBranch } from '@/components/runBranch/useRunBranch';
 import { describeError } from '@/lib/api';
 import { useKillSession, useSessions, useStartSession } from '@/lib/sessionApi';
 import { useRunWorkspace } from './useRunWorkspace';
+import { Spinner } from '@/components/loading';
 
 const SCRIPT_KEY = (ws: string) => `cockpit:web-script:${ws}`;
 const readScript = (ws: string): string => {
@@ -184,7 +177,7 @@ export function WebRunStrip({
               onClick={runScript}
             >
               {start.isPending || rb.preparing ? (
-                <Loader2 className="size-4 motion-safe:animate-spin" />
+                <Spinner className="size-4" />
               ) : (
                 <Play className="size-4" />
               )}

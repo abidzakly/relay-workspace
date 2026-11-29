@@ -6,13 +6,13 @@ import {
   ChevronDown,
   CircleDashed,
   EyeOff,
-  Loader2,
 } from 'lucide-react';
 import { Link } from 'react-router';
 import { cn } from '@/lib/utils';
 import { useUiStore } from '@/store/ui';
 import { SETTINGS_SECTIONS } from './sections';
 import { useSetupCheck, type SetupItem } from './setupCheck';
+import { Spinner } from '@/components/loading';
 
 function counts(items: SetupItem[]): string {
   const needed = items.filter((i) => i.level === 'needed').length;
@@ -56,7 +56,7 @@ export function SetupChecklist({ showHeader = true }: { showHeader?: boolean }) 
   if (loading && items.length === 0 && ignored.length === 0) {
     return (
       <p className="flex items-center gap-2 text-sm text-muted-foreground" aria-live="polite">
-        <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden />
+        <Spinner className="size-4" aria-hidden />
         Checking what is still to set up…
       </p>
     );

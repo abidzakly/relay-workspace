@@ -24,6 +24,7 @@ import {
 import { UnknownReposAlert } from './ProgressSummary';
 import type { OverviewData } from './useOverviewData';
 import { FOCUS_LIMIT, FocusCount } from './FocusPanel';
+import { PageLoader } from '@/components/loading';
 
 /**
  * Overview in Classic: the day's front page. A masthead with the edition and the weather (where you work today); the
@@ -173,7 +174,7 @@ export function FrontPage({ data }: { data: OverviewData }) {
           })}
         </PressHead>
         {data.kpi.report.isPending && (
-          <p className="text-sm text-muted-foreground">{t('overview.loading')}</p>
+          <PageLoader label={t('overview.loading')} skeleton="lines" count={3} />
         )}
         {data.kpi.report.isError && (
           <p className="text-xs text-destructive">{describeError(data.kpi.report.error)}</p>

@@ -4,7 +4,6 @@ import {
   Check,
   Circle,
   ExternalLink,
-  Loader2,
   type LucideIcon,
   Minus,
   Pause,
@@ -34,6 +33,7 @@ import {
 import { JobConstellation } from './JobConstellation';
 import { FlavorChoice, NotionOffer, QaShare } from './PipelineActions';
 import { PtyNotice } from './PtyNotice';
+import { PageLoader, Spinner } from '@/components/loading';
 
 const PtyTerminal = lazy(() => import('./PtyTerminal'));
 const VersionMrPreview = lazy(() => import('./VersionMrPreview'));
@@ -75,7 +75,7 @@ function ActionButton({
   return (
     <div className="grid gap-2">
       <Button size="sm" disabled={disabled || m.isPending} onClick={() => m.mutate()} {...props}>
-        {m.isPending && <Loader2 className="size-4 motion-safe:animate-spin" />}
+        {m.isPending && <Spinner className="size-4" />}
         {label}
       </Button>
       {m.isError && (
@@ -227,7 +227,7 @@ export function JobPanel({
         </Badge>
         {cancelling && (
           <Badge variant="warning">
-            <Loader2 className="size-3 motion-safe:animate-spin" />
+            <Spinner className="size-3" />
             cancelling
           </Badge>
         )}
@@ -336,7 +336,7 @@ export function JobPanel({
       )}
 
       {paused && job.mrIid !== null && (
-        <Suspense fallback={<p className="text-xs text-muted-foreground">Loading the MR…</p>}>
+        <Suspense fallback={<PageLoader label="Loading the MR…" skeleton="lines" count={3} />}>
           <VersionMrPreview key={`${repo}:${job.mrIid}`} repo={repo} iid={job.mrIid} />
         </Suspense>
       )}
@@ -401,7 +401,9 @@ export function JobPanel({
       </div>
 
       {pty ? (
-        <Suspense fallback={<p className="text-xs text-muted-foreground">Loading the terminal…</p>}>
+        <Suspense
+          fallback={<PageLoader label="Loading the terminal…" skeleton="lines" count={3} />}
+        >
           <PtyTerminal key={job.id} jobId={job.id} />
         </Suspense>
       ) : (

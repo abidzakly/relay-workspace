@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { HardDrive, Loader2, ScanSearch, Trash2 } from 'lucide-react';
+import { HardDrive, ScanSearch, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type {
   CleanupCandidate,
@@ -12,6 +12,7 @@ import { Switch } from '@/components/ui/switch';
 import { useCleanupApply, useCleanupLast, useCleanupScan } from '@/lib/cleanupApi';
 import { useSaveGlobal } from '@/lib/settingsApi';
 import { ErrorAlert, SectionCard } from './SectionCard';
+import { Spinner } from '@/components/loading';
 
 const bytesLabel = (b: number) =>
   b >= 1024 ** 3
@@ -89,11 +90,7 @@ export function StorageCard({ settings }: { settings: GlobalConfigPublic }) {
       description={t('settings.descriptions.storage')}
       action={
         <Button variant="outline" onClick={runScan} disabled={scan.isPending || apply.isPending}>
-          {scan.isPending ? (
-            <Loader2 className="motion-safe:animate-spin" aria-hidden />
-          ) : (
-            <ScanSearch aria-hidden />
-          )}
+          {scan.isPending ? <Spinner aria-hidden /> : <ScanSearch aria-hidden />}
           Scan
         </Button>
       }
@@ -221,11 +218,7 @@ export function StorageCard({ settings }: { settings: GlobalConfigPublic }) {
               disabled={chosen.length === 0 || apply.isPending || scan.isPending}
               onClick={clean}
             >
-              {apply.isPending ? (
-                <Loader2 className="motion-safe:animate-spin" aria-hidden />
-              ) : (
-                <Trash2 aria-hidden />
-              )}
+              {apply.isPending ? <Spinner aria-hidden /> : <Trash2 aria-hidden />}
               Clean {chosen.length} selected
               {sum(chosen) > 0 ? ` (${bytesLabel(sum(chosen))})` : ''}
             </Button>

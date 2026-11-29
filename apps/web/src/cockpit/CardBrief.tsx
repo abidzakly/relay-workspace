@@ -1,4 +1,4 @@
-import { ChevronDown, FileText, Loader2, Paperclip, RefreshCw } from 'lucide-react';
+import { ChevronDown, FileText, Paperclip, RefreshCw } from 'lucide-react';
 import { useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from 'react';
 import { parseFigmaUrl, ENGINE_CAPS, type AgentKind as Agent } from '@relay/shared';
 import { Button } from '@/components/ui/button';
@@ -17,6 +17,7 @@ import {
   useRevokeOnUnmount,
   type AttachFile,
 } from './attachments';
+import { Spinner } from '@/components/loading';
 
 export const BRIEF_FILES_MAX = ATTACH_FILES_MAX;
 export const BRIEF_FILE_MAX_BYTES = ATTACH_FILE_MAX_BYTES;
@@ -122,7 +123,7 @@ export function CardBrief({
             </span>
           </span>
           {content.isPending && cardId ? (
-            <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden />
+            <Spinner className="size-4" aria-hidden />
           ) : (
             <ChevronDown
               className={cn('size-4 transition-transform', open && 'rotate-180')}

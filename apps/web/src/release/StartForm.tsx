@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { Loader2 } from 'lucide-react';
 import { JOB_MODES, type JobMode } from '@relay/shared';
 import { Field } from '@/components/Field';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -14,6 +13,7 @@ import { versionInputError } from './model';
 import { PtyNotice } from './PtyNotice';
 import { StarTrigger } from './StarTrigger';
 import { useVisual } from '@/lib/visuals';
+import { Spinner } from '@/components/loading';
 
 const MODE_LABEL: Record<JobMode, string> = {
   staging: 'Staging (next alpha)',
@@ -136,8 +136,7 @@ export function StartForm({
           </p>
         ) : !settled || preview.isPending || preview.isFetching ? (
           <p className="flex items-center gap-2 text-xs text-muted-foreground">
-            <Loader2 className="size-3 motion-safe:animate-spin" /> Reading pubspec.yaml from
-            GitLab…
+            <Spinner className="size-3" /> Reading pubspec.yaml from GitLab…
           </p>
         ) : preview.isError ? (
           <p role="alert" className="text-xs text-destructive">
@@ -243,7 +242,7 @@ export function StartForm({
       )}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" size="sm" disabled={!ready || start.isPending}>
-          {start.isPending && <Loader2 className="size-4 motion-safe:animate-spin" />}
+          {start.isPending && <Spinner className="size-4" />}
           {dryRun ? 'Simulate release' : usesPty ? 'Start release (runs vu)' : 'Start release'}
         </Button>
         <Button type="button" size="sm" variant="ghost" onClick={onClose}>

@@ -52,6 +52,7 @@ import {
 import { PageTitle, SectionLabel } from '@/components/PageTitle';
 import { useUiStore } from '@/store/ui';
 import { useReducedMotion } from '@/workspace/useMedia';
+import { PageLoader } from '@/components/loading';
 
 /** Each section's card. Order inside a group comes from `SETTINGS_SECTIONS`. */
 function cards(s: GlobalConfigPublic): Record<string, ReactNode> {
@@ -287,9 +288,7 @@ export function Settings() {
         )}
       </div>
 
-      {q.isPending ? (
-        <p className="text-sm text-muted-foreground">{t('settings.loading')}</p>
-      ) : null}
+      {q.isPending ? <PageLoader label={t('settings.loading')} skeleton="lines" count={3} /> : null}
       {q.isError ? (
         <Alert variant="destructive">
           <AlertTitle>{t('settings.loadError')}</AlertTitle>

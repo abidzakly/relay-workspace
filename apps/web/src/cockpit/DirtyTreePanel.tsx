@@ -1,14 +1,6 @@
 import { useMemo, useState, type CSSProperties } from 'react';
 import type { DiffFile } from '@relay/shared';
-import {
-  Archive,
-  GitCommitHorizontal,
-  Loader2,
-  RefreshCw,
-  Sparkles,
-  SquarePen,
-  Trash2,
-} from 'lucide-react';
+import { Archive, GitCommitHorizontal, RefreshCw, Sparkles, SquarePen, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { describeError } from '@/lib/api';
 import { Textarea } from '@/components/ui/textarea';
@@ -23,6 +15,7 @@ import { cn } from '@/lib/utils';
 import { DiffFileView, type CommentSlots } from '@/review/DiffFile';
 import { parseDiff, type Hunk } from '@/review/parseDiff';
 import '@/review/review.css';
+import { Spinner } from '@/components/loading';
 
 const NO_COMMENTS: CommentSlots = {
   canComment: false,
@@ -159,7 +152,7 @@ export function DirtyTreePanel({
       </div>
 
       {diff.isPending ? (
-        <Loader2 className="size-4 motion-safe:animate-spin" aria-label="Loading the changes" />
+        <Spinner className="size-4" aria-label="Loading the changes" />
       ) : diff.error ? (
         <p className="text-xs text-destructive">{describeError(diff.error)}</p>
       ) : (
@@ -268,7 +261,7 @@ export function DirtyTreePanel({
                 onClick={() => doCommit(true)}
               >
                 {commit.isPending && commit.variables?.amend ? (
-                  <Loader2 className="size-4 motion-safe:animate-spin" />
+                  <Spinner className="size-4" />
                 ) : (
                   <SquarePen className="size-4" />
                 )}
@@ -297,7 +290,7 @@ export function DirtyTreePanel({
                   onClick={writeWithAi}
                 >
                   {aiMessage.isPending ? (
-                    <Loader2 className="size-3.5 motion-safe:animate-spin" />
+                    <Spinner className="size-3.5" />
                   ) : (
                     <Sparkles className="size-3.5" />
                   )}
@@ -323,7 +316,7 @@ export function DirtyTreePanel({
                 onClick={() => doCommit(false)}
               >
                 {commit.isPending && !commit.variables?.amend ? (
-                  <Loader2 className="size-4 motion-safe:animate-spin" />
+                  <Spinner className="size-4" />
                 ) : (
                   <GitCommitHorizontal className="size-4" />
                 )}
@@ -343,7 +336,7 @@ export function DirtyTreePanel({
           onClick={() => run('stash')}
         >
           {clean.isPending && clean.variables?.mode === 'stash' ? (
-            <Loader2 className="size-4 motion-safe:animate-spin" />
+            <Spinner className="size-4" />
           ) : (
             <Archive className="size-4" />
           )}
@@ -357,7 +350,7 @@ export function DirtyTreePanel({
           onClick={() => run('discard')}
         >
           {clean.isPending && clean.variables?.mode === 'discard' ? (
-            <Loader2 className="size-4 motion-safe:animate-spin" />
+            <Spinner className="size-4" />
           ) : (
             <Trash2 className="size-4" />
           )}

@@ -3,7 +3,6 @@ import {
   Check,
   ChevronUp,
   Copy,
-  Loader2,
   RotateCcw,
   SendHorizontal,
   Sparkles,
@@ -35,6 +34,7 @@ import { Markdown } from '@/components/Markdown';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { Spinner } from '@/components/loading';
 
 const VERDICT: Record<
   ExplainThreadResult['verdict'],
@@ -203,7 +203,7 @@ export function ThreadAgentActions({
 
       {explain.isPending && (
         <p className="flex items-center gap-2 text-xs text-muted-foreground">
-          <Loader2 className="size-3.5 motion-safe:animate-spin" aria-hidden />
+          <Spinner className="size-3.5" aria-hidden />
           Checking the comment against the MR’s commits and changes…
         </p>
       )}
@@ -239,7 +239,7 @@ export function ThreadAgentActions({
       )}
       {chat.isPending && (
         <p className="flex items-center gap-2 text-xs text-muted-foreground">
-          <Loader2 className="size-3.5 motion-safe:animate-spin" aria-hidden /> Thinking…
+          <Spinner className="size-3.5" aria-hidden /> Thinking…
         </p>
       )}
       {chat.error && <p className="text-xs text-destructive">{describeError(chat.error)}</p>}
@@ -276,7 +276,7 @@ export function ThreadAgentActions({
           onClick={() => go('review')}
         >
           {pendingMode === 'review' ? (
-            <Loader2 className="size-3.5 motion-safe:animate-spin" aria-hidden />
+            <Spinner className="size-3.5" aria-hidden />
           ) : (
             <Bot className="size-3.5" aria-hidden />
           )}
@@ -291,7 +291,7 @@ export function ThreadAgentActions({
           onClick={() => go('fix')}
         >
           {pendingMode === 'fix' ? (
-            <Loader2 className="size-3.5 motion-safe:animate-spin" aria-hidden />
+            <Spinner className="size-3.5" aria-hidden />
           ) : (
             <Wrench className="size-3.5" aria-hidden />
           )}

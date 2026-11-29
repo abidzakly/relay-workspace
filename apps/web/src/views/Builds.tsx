@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { Loader2 } from 'lucide-react';
 import {
   FlavorDetectionSchema,
   type BuildMode,
@@ -23,6 +22,7 @@ import { canResume } from '@/release/model';
 import { PageTitle } from '@/components/PageTitle';
 import { CrystalTrigger } from '@/components/glass/CrystalTrigger';
 import { useVisual } from '@/lib/visuals';
+import { PageLoader, Spinner } from '@/components/loading';
 
 interface BuildTarget {
   repo: string;
@@ -229,7 +229,7 @@ export function Builds() {
                 disabled={chosenRepo === '' || start.isPending}
                 onClick={() => startBuild({ repo: chosenRepo, mode })}
               >
-                {start.isPending && <Loader2 className="size-4 motion-safe:animate-spin" />}
+                {start.isPending && <Spinner className="size-4" />}
                 Build
               </Button>
               <Button
@@ -237,7 +237,7 @@ export function Builds() {
                 disabled={chosenRepo === '' || startPreview.isPending}
                 onClick={() => setPreviewing(true)}
               >
-                {startPreview.isPending && <Loader2 className="size-4 motion-safe:animate-spin" />}
+                {startPreview.isPending && <Spinner className="size-4" />}
                 QA preview…
               </Button>
             </div>
@@ -264,11 +264,7 @@ export function Builds() {
         </CardContent>
       </Card>
 
-      {builds.isPending && (
-        <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="size-4 motion-safe:animate-spin" /> Loading…
-        </p>
-      )}
+      {builds.isPending && <PageLoader skeleton="rows" />}
       {builds.isError && (
         <Alert variant="destructive">
           <AlertTitle>Could not load the builds</AlertTitle>

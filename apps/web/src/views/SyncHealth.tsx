@@ -28,6 +28,7 @@ import { PageTitle } from '@/components/PageTitle';
 import { ThreadBridge } from '@/health/ThreadBridge';
 import { useVisual } from '@/lib/visuals';
 import { WRAP_BADGE } from '@/components/MrBits';
+import { PageLoader } from '@/components/loading';
 
 const RANK: Record<Severity, number> = { ok: 0, info: 1, warn: 2, action: 3, critical: 4 };
 const worst = (a: Severity, b: Severity): Severity => (RANK[a] >= RANK[b] ? a : b);
@@ -467,7 +468,7 @@ export function SyncHealth() {
           <AlertDescription>{describeError(healthQ.error)}</AlertDescription>
         </Alert>
       )}
-      {healthQ.isPending && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {healthQ.isPending && <PageLoader skeleton="rows" />}
 
       {report && (
         <>
@@ -581,7 +582,7 @@ export function SyncHealth() {
         {stateQ.data ? (
           <Sources sources={stateQ.data.health.sync.sources} />
         ) : (
-          <p className="text-sm text-muted-foreground">Loading…</p>
+          <PageLoader skeleton="rows" />
         )}
       </section>
     </div>

@@ -1,4 +1,4 @@
-import { Loader2, Sparkles } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import type { DeckExplainRequest } from '@relay/shared';
 import { GeneratedBy } from '@/components/GeneratedBy';
@@ -8,6 +8,7 @@ import { describeError } from '@/lib/api';
 import { useExplain } from '@/lib/deckApi';
 import { cn } from '@/lib/utils';
 import { HunkView, lineNo } from './HunkView';
+import { Spinner } from '@/components/loading';
 
 type Scope = DeckExplainRequest['scope'];
 
@@ -142,7 +143,7 @@ export function ExplainableDiff({
             onClick={run}
           >
             {explain.isPending ? (
-              <Loader2 className="size-3.5 motion-safe:animate-spin" aria-hidden />
+              <Spinner className="size-3.5" aria-hidden />
             ) : (
               <Sparkles className="size-3.5" aria-hidden />
             )}

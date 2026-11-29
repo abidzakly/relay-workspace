@@ -1,4 +1,4 @@
-import { Loader2, Pencil, Trash2 } from 'lucide-react';
+import { Pencil, Trash2 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { DiscussionNote } from '@relay/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -16,6 +16,7 @@ import { Composer, type Person } from '@/components/composer/Composer';
 import { describeError } from '@/lib/api';
 import { useDeleteNote, useEditNote } from '@/lib/mrApi';
 import { useMyUsernames, useSettings } from '@/lib/settingsApi';
+import { Spinner } from '@/components/loading';
 
 /**
  * Edit and delete for my own sent comments (MR drawer and Code Reviewer). Returns the pieces each note layout places
@@ -80,7 +81,7 @@ export function useNoteEditing({
         }}
       >
         {del.isPending ? (
-          <Loader2 className="size-3.5 motion-safe:animate-spin" aria-hidden />
+          <Spinner className="size-3.5" aria-hidden />
         ) : (
           <Trash2 className="size-3.5" aria-hidden />
         )}
@@ -164,7 +165,7 @@ export function useNoteEditing({
                 )
               }
             >
-              {del.isPending && <Loader2 className="size-4 motion-safe:animate-spin" />}
+              {del.isPending && <Spinner className="size-4" />}
               {dryRun ? 'Simulate' : 'Delete comment'}
             </Button>
           </DialogFooter>

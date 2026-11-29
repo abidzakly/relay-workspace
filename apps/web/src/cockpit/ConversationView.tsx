@@ -4,7 +4,6 @@ import {
   ChevronRight,
   CircleStop,
   Layers,
-  Loader2,
   Paperclip,
   SendHorizontal,
   Sparkles,
@@ -65,6 +64,7 @@ import { BenchBackLink } from './BenchBackLink';
 import { MrBackLink } from './MrBackLink';
 import { PhaseTrack, phaseOf, phaseProgress } from './PhaseTrack';
 import { useCoarsePointer } from '@/workspace/useMedia';
+import { Spinner } from '@/components/loading';
 
 /**
  * An agent session (Claude or Cursor) as a calm document on the Cockpit's focus sheet: a progress track on top, one
@@ -165,7 +165,7 @@ function ToolsLine({ tools }: { tools: DocTool[] }) {
     <details className="group text-sm text-muted-foreground">
       <summary className="inline-flex max-w-full cursor-pointer list-none items-center gap-1.5 rounded-full border border-dashed border-border px-3 py-1 hover:border-foreground/30 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [&::-webkit-details-marker]:hidden">
         {running ? (
-          <Loader2 className="size-3.5 shrink-0 motion-safe:animate-spin" aria-hidden />
+          <Spinner className="size-3.5 shrink-0" aria-hidden />
         ) : (
           <ChevronRight
             className="size-3.5 shrink-0 transition-transform group-open:rotate-90"
@@ -627,7 +627,7 @@ function Editor({
           onClick={submit}
         >
           {sending ? (
-            <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden />
+            <Spinner className="size-4" aria-hidden />
           ) : (
             <SendHorizontal className="size-4" aria-hidden />
           )}{' '}
@@ -783,7 +783,7 @@ export function ConversationView({ s, returnTo }: { s: SessionView; returnTo?: s
             }}
           >
             {kill.isPending ? (
-              <Loader2 className="size-3.5 motion-safe:animate-spin" aria-hidden />
+              <Spinner className="size-3.5" aria-hidden />
             ) : (
               <X className="size-3.5" aria-hidden />
             )}{' '}
@@ -839,7 +839,7 @@ export function ConversationView({ s, returnTo }: { s: SessionView; returnTo?: s
             )}
             {working && doc.items.length > 0 && doc.items.at(-1)?.kind !== 'tools' && (
               <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
-                <Loader2 className="size-3.5 motion-safe:animate-spin" aria-hidden />
+                <Spinner className="size-3.5" aria-hidden />
                 {status.label}
               </p>
             )}

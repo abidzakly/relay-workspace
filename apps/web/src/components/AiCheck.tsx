@@ -1,4 +1,4 @@
-import { Bot, Loader2, RefreshCw } from 'lucide-react';
+import { Bot, RefreshCw } from 'lucide-react';
 import { create } from 'zustand';
 import { useTranslation } from 'react-i18next';
 import {
@@ -19,6 +19,7 @@ import {
 import { describeError } from '@/lib/api';
 import { useAiEngines, useAiStatus, useTestAi } from '@/lib/cockpitApi';
 import { cn } from '@/lib/utils';
+import { Spinner } from '@/components/loading';
 
 /** One dialog for the whole app (mounted in `Layout`); the sidebar, the HUD, Settings and the palette open it. */
 const LAST_KEY = 'ai-check:last';
@@ -160,7 +161,7 @@ export function AiCheckDialog() {
         </DialogHeader>
         {test.isPending ? (
           <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-            <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden="true" />
+            <Spinner className="size-4" aria-hidden="true" />
             {t('shell.ai.checkTesting')}
           </p>
         ) : null}

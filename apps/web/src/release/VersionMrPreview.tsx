@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState, type CSSProperties } from 'react';
 import { Link, useLocation } from 'react-router';
-import { Loader2, RefreshCw } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { Badge } from '@/components/Badge';
 import { Markdown } from '@/components/Markdown';
 import { TimeAgo } from '@/components/TimeAgo';
@@ -12,6 +12,7 @@ import { reviewLink, useMrReview } from '@/lib/reviewApi';
 import { DiffFileView, type CommentSlots } from '@/review/DiffFile';
 import { parseDiff, type Hunk } from '@/review/parseDiff';
 import '@/review/review.css';
+import { Spinner } from '@/components/loading';
 
 /** Read-only: comments belong to the full review. */
 const NO_COMMENTS: CommentSlots = {
@@ -40,7 +41,7 @@ function toggled(set: ReadonlySet<string>, path: string): Set<string> {
 function Loading({ label }: { label: string }) {
   return (
     <p className="flex items-center gap-2 text-sm text-muted-foreground">
-      <Loader2 className="size-4 motion-safe:animate-spin" /> {label}
+      <Spinner className="size-4" /> {label}
     </p>
   );
 }

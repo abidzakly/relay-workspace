@@ -1,7 +1,6 @@
 import {
   Flame,
   GitBranch,
-  Loader2,
   Play,
   RotateCcw,
   Square,
@@ -27,6 +26,7 @@ import {
   useStartSession,
 } from '@/lib/sessionApi';
 import { useRunWorkspace } from './useRunWorkspace';
+import { Spinner } from '@/components/loading';
 
 /**
  * Run the branch on the chosen phone: the cockpit's `flutter run` session in the repo's
@@ -128,11 +128,7 @@ export function RunStrip({
               title={run ? 'Stop the running app first' : `Check out ${branch} in ${ws.name}`}
               onClick={doCheckout}
             >
-              {rb.preparing ? (
-                <Loader2 className="size-4 motion-safe:animate-spin" />
-              ) : (
-                <GitBranch className="size-4" />
-              )}
+              {rb.preparing ? <Spinner className="size-4" /> : <GitBranch className="size-4" />}
               Check out now
             </Button>
           </div>
@@ -199,7 +195,7 @@ export function RunStrip({
               onClick={() => serial && runOn(serial)}
             >
               {start.isPending || rb.preparing ? (
-                <Loader2 className="size-4 motion-safe:animate-spin" />
+                <Spinner className="size-4" />
               ) : (
                 <Play className="size-4" />
               )}

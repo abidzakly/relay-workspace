@@ -10,6 +10,7 @@ import { monthLabel } from '@/lib/cardScope';
 import { kpiItems } from './model';
 import { Panel } from './Panel';
 import { useKpiPresets } from '@/lib/features';
+import { PageLoader } from '@/components/loading';
 
 /** "KPI · November 2026", plus whether the month is still running. */
 export function kpiContext(
@@ -56,7 +57,7 @@ export function KpiGrid({
       }
       className={className}
     >
-      {report.isPending && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {report.isPending && <PageLoader skeleton="cards" />}
       {report.isError && (
         <Alert variant="destructive">
           <AlertTitle>Could not load the scorecard</AlertTitle>

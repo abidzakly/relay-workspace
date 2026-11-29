@@ -1,4 +1,4 @@
-import { Check, ExternalLink, GitBranch, Link2, Link2Off, Loader2, Search } from 'lucide-react';
+import { Check, ExternalLink, GitBranch, Link2, Link2Off, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { StateCard } from '@relay/shared';
 import { Button } from '@/components/ui/button';
@@ -16,6 +16,7 @@ import { useStateSnapshot } from '@/lib/stateApi';
 import { cn } from '@/lib/utils';
 import '@/components/branches/branches.css';
 import '@/review/review.css';
+import { Spinner } from '@/components/loading';
 
 const SHOWN = 40;
 
@@ -95,7 +96,7 @@ export function CardLinkDialog({
         <ul className="cl-list" role="listbox" aria-label="Cards">
           {state.isPending && (
             <li className="cl-empty">
-              <Loader2 className="size-4 motion-safe:animate-spin" /> Reading cards…
+              <Spinner className="size-4" /> Reading cards…
             </li>
           )}
           {!state.isPending && shown.length === 0 && (
@@ -144,11 +145,7 @@ export function CardLinkDialog({
                 picked && link.mutate({ repo, branch, cardId: picked }, { onSuccess: onClose })
               }
             >
-              {link.isPending ? (
-                <Loader2 className="size-4 motion-safe:animate-spin" />
-              ) : (
-                <Link2 className="size-4" />
-              )}
+              {link.isPending ? <Spinner className="size-4" /> : <Link2 className="size-4" />}
               Link card
             </Button>
           </DialogFooter>

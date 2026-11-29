@@ -1,4 +1,4 @@
-import { Check, ChevronDown, GitFork, Loader2, Rocket, X } from 'lucide-react';
+import { Check, ChevronDown, GitFork, Rocket, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import {
@@ -35,6 +35,7 @@ import {
   type Brief,
 } from './CardBrief';
 import { ExistingBranchPrompt, type ExistingBranchChoice } from './ExistingBranchPrompt';
+import { Spinner } from '@/components/loading';
 
 /**
  * Bulk "Start with agent": several cards, each with its own agent. The first card of a workspace starts in it as usual;
@@ -361,7 +362,7 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
               Cancel
             </Button>
             <Button disabled={!ready || running} onClick={() => void go()}>
-              {running ? <Loader2 className="motion-safe:animate-spin" /> : <Rocket />}
+              {running ? <Spinner /> : <Rocket />}
               {running ? 'Starting…' : `Start ${rows.length}`}
             </Button>
           </>
@@ -567,7 +568,7 @@ function OutcomeMark({ outcome }: { outcome: Outcome | undefined }) {
     case 'running':
       return (
         <span className="flex items-center gap-1 text-xs text-muted-foreground">
-          <Loader2 className="size-3.5 motion-safe:animate-spin" aria-hidden /> starting
+          <Spinner className="size-3.5" aria-hidden /> starting
         </span>
       );
     case 'asking':

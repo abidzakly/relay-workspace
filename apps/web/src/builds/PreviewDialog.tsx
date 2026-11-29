@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Loader2 } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/Badge';
 import { Button } from '@/components/ui/button';
@@ -13,6 +12,7 @@ import {
 } from '@/components/ui/dialog';
 import { describeError } from '@/lib/api';
 import { usePreviewCandidates } from '@/lib/buildApi';
+import { Spinner } from '@/components/loading';
 
 /**
  * QA preview: the open MRs, in the order they will be merged. A calm zone: it says plainly what is local and what
@@ -53,7 +53,7 @@ export function PreviewDialog({
         </DialogHeader>
         {candidates.isPending && (
           <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 className="size-4 motion-safe:animate-spin" /> Loading…
+            <Spinner className="size-4" /> Loading…
           </p>
         )}
         {candidates.isError && (

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Loader2, Send, UploadCloud } from 'lucide-react';
+import { Send, UploadCloud } from 'lucide-react';
 import type { BuildView, ShareResult } from '@relay/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -7,6 +7,7 @@ import { describeError } from '@/lib/api';
 import { emit } from '@/lib/reward/engine';
 import { useShareBuild, useUploadBuild } from '@/lib/buildApi';
 import { safeHref } from '@/lib/utils';
+import { Spinner } from '@/components/loading';
 
 const LINK_ACCESS_WARNING = {
   failed:
@@ -84,7 +85,7 @@ export function ShareControls({ view, dryRun }: { view: BuildView; dryRun: boole
             onClick={() => upload.mutate(jobId)}
           >
             {uploading ? (
-              <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden />
+              <Spinner className="size-4" aria-hidden />
             ) : (
               <UploadCloud className="size-4" aria-hidden />
             )}

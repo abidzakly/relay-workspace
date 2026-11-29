@@ -5,7 +5,6 @@ import {
   Copy,
   GitBranch,
   Laptop,
-  Loader2,
   Server,
   Trash2,
   TriangleAlert,
@@ -31,6 +30,7 @@ import { useDeleteBranch } from '@/lib/branchesApi';
 import { cn } from '@/lib/utils';
 import '@/components/runBranch/runBranch.css';
 import './branches.css';
+import { Spinner } from '@/components/loading';
 
 /** Why origin cannot be picked, or null when it can. */
 function remoteBlock(row: BranchRow, gitlabOk: boolean, repo: string): ReactNode {
@@ -219,11 +219,7 @@ export function DeleteBranchDialog({
           <div className="relative flex items-start gap-4">
             <span className="rb-beacon" aria-hidden>
               <span className="rb-beacon-core">
-                {busy ? (
-                  <Loader2 className="size-6 motion-safe:animate-spin" />
-                ) : (
-                  <Trash2 className="size-6" />
-                )}
+                {busy ? <Spinner className="size-6" /> : <Trash2 className="size-6" />}
               </span>
             </span>
             <div className="grid min-w-0 gap-2 pt-0.5">
@@ -429,11 +425,7 @@ export function DeleteBranchDialog({
               </Button>
               {unmerged > 0 || dirtyWorktree !== null ? (
                 <Button variant="destructive" onClick={() => submit(true)} disabled={busy}>
-                  {busy ? (
-                    <Loader2 className="size-4 motion-safe:animate-spin" />
-                  ) : (
-                    <Trash2 className="size-4" />
-                  )}
+                  {busy ? <Spinner className="size-4" /> : <Trash2 className="size-4" />}
                   {dirtyWorktree !== null ? 'Remove and delete anyway' : 'Delete anyway'}
                 </Button>
               ) : (
@@ -442,11 +434,7 @@ export function DeleteBranchDialog({
                   onClick={() => submit(false)}
                   disabled={busy || (!doLocal && !doRemote) || !nameOk}
                 >
-                  {busy ? (
-                    <Loader2 className="size-4 motion-safe:animate-spin" />
-                  ) : (
-                    <Trash2 className="size-4" />
-                  )}
+                  {busy ? <Spinner className="size-4" /> : <Trash2 className="size-4" />}
                   {doLocal && doRemote
                     ? 'Delete in both'
                     : doRemote

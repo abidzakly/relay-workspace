@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/dialog';
 import { useCheckPublicUrl, useRegisterWebhooks, useWebhookHealth } from '@/lib/webhookApi';
 import { ErrorAlert, SectionCard } from './SectionCard';
+import { PageLoader } from '@/components/loading';
 
 const CHECK_TEXT: Record<
   PublicUrlCheck['state'],
@@ -155,7 +156,7 @@ export function WebhookHealthCard({ settings }: { settings: GlobalConfigPublic }
       )}
       {check.data && <CheckResult check={check.data} />}
       <ErrorAlert error={check.error} />
-      {health.isPending && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {health.isPending && <PageLoader skeleton="rows" />}
       <ErrorAlert error={health.error} />
       {health.isSuccess && repos.length === 0 && (
         <p className="text-sm text-muted-foreground">No repositories yet.</p>

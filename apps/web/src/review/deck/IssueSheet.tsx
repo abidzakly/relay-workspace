@@ -1,4 +1,4 @@
-import { Bot, Copy, Loader2, Save } from 'lucide-react';
+import { Bot, Copy, Save } from 'lucide-react';
 import { useState } from 'react';
 import type { DeckHunk, DeckNote } from '@relay/shared';
 import { Button } from '@/components/ui/button';
@@ -12,6 +12,7 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { HunkView, lineNo } from './HunkView';
 import { MicButton } from '@/components/MicButton';
+import { Spinner } from '@/components/loading';
 
 /**
  * "Bermasalah" (swipe up): tap the gutter to mark lines, write notes, then "Save for later" or
@@ -99,7 +100,7 @@ export function IssueSheet({
             </Button>
             <Button onClick={() => save(true)} disabled={sending}>
               {sending ? (
-                <Loader2 className="size-4 motion-safe:animate-spin" />
+                <Spinner className="size-4" />
               ) : canSend ? (
                 <Bot className="size-4" />
               ) : (

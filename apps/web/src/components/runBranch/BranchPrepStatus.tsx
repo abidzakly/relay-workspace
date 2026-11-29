@@ -1,6 +1,7 @@
-import { GitBranch, Loader2 } from 'lucide-react';
+import { GitBranch } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import './runBranch.css';
+import { Spinner } from '@/components/loading';
 
 /** Seconds since mount, while shown. */
 function useElapsed(): number {
@@ -18,7 +19,7 @@ export function BranchPrepStatus({ branch }: { branch: string }) {
   return (
     <p className="rb-prep" role="status" aria-live="polite">
       <span className="rb-prep-step" data-state="active">
-        <Loader2 aria-hidden className="size-3.5 motion-safe:animate-spin" />
+        <Spinner aria-hidden className="size-3.5" />
         Fetching origin
       </span>
       <span className="rb-prep-step" data-state="todo">

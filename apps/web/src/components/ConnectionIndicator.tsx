@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
-import { Loader2, Wifi, WifiOff } from 'lucide-react';
+import { Wifi, WifiOff } from 'lucide-react';
+import { Spinner } from '@/components/loading';
 import { useSseStore } from '@/lib/sseState';
 import { cn } from '@/lib/utils';
 
@@ -37,7 +38,7 @@ export function ConnectionIndicator({ className }: { className?: string }) {
               state === 'connecting'
                 ? t('shell.connection.connecting')
                 : t('shell.connection.reconnecting'),
-            Icon: Loader2,
+            Icon: Spinner,
             tone: 'text-warning',
             hint: t('shell.connection.pausedHint'),
           };
@@ -52,10 +53,7 @@ export function ConnectionIndicator({ className }: { className?: string }) {
       title={`${view.hint}${last}`}
       className={cn('flex items-center gap-1.5 text-xs', view.tone, className)}
     >
-      <view.Icon
-        aria-hidden="true"
-        className={cn('size-3.5', view.Icon === Loader2 && 'motion-safe:animate-spin')}
-      />
+      <view.Icon aria-hidden="true" className="size-3.5" />
       <span>{view.label}</span>
     </div>
   );

@@ -7,7 +7,6 @@ import {
   ExternalLink,
   GitPullRequestCreate,
   Layers,
-  Loader2,
   SendHorizontal,
   ShieldAlert,
   Smartphone,
@@ -47,6 +46,7 @@ import { safeHref } from '@/lib/utils';
 import { useCoarsePointer } from '@/workspace/useMedia';
 import { MrSteps } from '@/testBench/MrSteps';
 import { PageTitle } from '@/components/PageTitle';
+import { Spinner } from '@/components/loading';
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -111,9 +111,7 @@ function SetCardComplete({ cardId }: { cardId: string }) {
           )
         }
       >
-        {(preview.isPending || apply.isPending) && (
-          <Loader2 className="size-4 motion-safe:animate-spin" />
-        )}
+        {(preview.isPending || apply.isPending) && <Spinner className="size-4" />}
         {done && <Check aria-hidden />}
         {done ? `Card → ${apply.data?.after ?? 'Completed'}` : 'Set card to Completed'}
       </Button>
@@ -189,7 +187,7 @@ function IntegrityGate({ wsId, wsName }: { wsId: string; wsName: string }) {
           disabled={check.isPending}
           onClick={() => check.mutate()}
         >
-          {check.isPending && <Loader2 className="size-4 motion-safe:animate-spin" />}
+          {check.isPending && <Spinner className="size-4" />}
           {check.data ? 'Cek ulang' : 'Cek'}
         </Button>
       </div>
@@ -296,7 +294,7 @@ function SummaryChat({
           ))}
           {chat.isPending && (
             <li className="flex items-center gap-2 text-muted-foreground">
-              <Loader2 className="size-4 motion-safe:animate-spin" /> Thinking…
+              <Spinner className="size-4" /> Thinking…
             </li>
           )}
         </ul>
@@ -365,7 +363,7 @@ export function MrCreate() {
     return (
       <div className="mx-auto flex max-w-2xl items-center gap-2 p-4 text-sm text-muted-foreground">
         {back}
-        <Loader2 className="size-4 motion-safe:animate-spin" /> Checking the branch in GitLab…
+        <Spinner className="size-4" /> Checking the branch in GitLab…
       </div>
     );
   if (q.error)
@@ -637,11 +635,7 @@ export function MrCreate() {
           disabled={summary.isPending}
           onClick={() => summary.mutate({ repo, branch })}
         >
-          {summary.isPending ? (
-            <Loader2 className="size-4 motion-safe:animate-spin" />
-          ) : (
-            <Sparkles className="size-4" />
-          )}
+          {summary.isPending ? <Spinner className="size-4" /> : <Sparkles className="size-4" />}
           AI summary
         </Button>
         {summary.error && (
@@ -725,7 +719,7 @@ export function MrCreate() {
         }
       >
         {create.isPending ? (
-          <Loader2 className="size-4 motion-safe:animate-spin" />
+          <Spinner className="size-4" />
         ) : (
           <GitPullRequestCreate className="size-4" />
         )}

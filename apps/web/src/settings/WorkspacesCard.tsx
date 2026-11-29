@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { FolderGit2, FolderOpen, GitBranch, Loader2, Plus, Trash2 } from 'lucide-react';
+import { FolderGit2, FolderOpen, GitBranch, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import type { WorkspaceColor } from '@relay/shared';
 import { Button } from '@/components/ui/button';
@@ -17,6 +17,7 @@ import { RepoMark, RepoMarkPicker } from '@/components/RepoMark';
 import { ErrorAlert, SectionCard } from './SectionCard';
 import { WorkspaceBranchPicker } from './WorkspaceBranchPicker';
 import { sameGitRemote, workspaceName } from './workspaceForm';
+import { Spinner } from '@/components/loading';
 
 /**
  * Settings → Workspaces: directories on this computer the cockpit may work in. The host agent
@@ -159,7 +160,7 @@ export function WorkspacesCard() {
                 onClick={chooseFolder}
               >
                 {pick.isPending ? (
-                  <Loader2 className="size-4 motion-safe:animate-spin" />
+                  <Spinner className="size-4" />
                 ) : (
                   <FolderOpen className="size-4" />
                 )}
@@ -216,11 +217,7 @@ export function WorkspacesCard() {
         </div>
         <div className="sm:col-span-2">
           <Button type="submit" disabled={!absPath.trim() || add.isPending}>
-            {add.isPending ? (
-              <Loader2 className="size-4 motion-safe:animate-spin" />
-            ) : (
-              <Plus className="size-4" />
-            )}
+            {add.isPending ? <Spinner className="size-4" /> : <Plus className="size-4" />}
             Add workspace
           </Button>
         </div>

@@ -9,6 +9,7 @@ import { slaTimeLabel } from './model';
 import { AssignedAtFlags, SlaBadge } from './SlaBits';
 import { safeHref } from '@/lib/utils';
 import { EffortChip, EffortFit } from '@/components/EffortChip';
+import { PageLoader } from '@/components/loading';
 
 /**
  * The focus rows themselves. `compact` (Overview) keeps the SLA state and time left and drops the effort and
@@ -20,7 +21,7 @@ export function FocusList({ limit = 5, compact = false }: { limit?: number; comp
   const rows = focus.data?.rows ?? [];
   return (
     <>
-      {focus.isPending && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {focus.isPending && <PageLoader skeleton="lines" count={3} />}
       {focus.isError && (
         <Alert variant="destructive">
           <AlertTitle>Could not load today&apos;s focus</AlertTitle>

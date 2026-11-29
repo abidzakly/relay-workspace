@@ -1,5 +1,5 @@
 import { isConversationKind } from '@relay/shared';
-import { Layers, Loader2, Smartphone, X } from 'lucide-react';
+import { Layers, Smartphone, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { lazy, Suspense, useRef } from 'react';
 import { Link } from 'react-router';
@@ -16,6 +16,7 @@ import { FinishBurst, MoodCrystal, MoodLine, terminalMood } from './TerminalChro
 import { ExtraKeys } from './ExtraKeys';
 import { BenchBackLink } from './BenchBackLink';
 import { MrBackLink } from './MrBackLink';
+import { Spinner } from '@/components/loading';
 
 const Terminal = lazy(() => import('@/components/term/Terminal'));
 
@@ -53,7 +54,7 @@ export function AgentView({ s, returnTo }: { s: SessionView; returnTo?: string |
           title={kill.error ? describeError(kill.error) : undefined}
         >
           {kill.isPending ? (
-            <Loader2 className="size-3.5 motion-safe:animate-spin" aria-hidden />
+            <Spinner className="size-3.5" aria-hidden />
           ) : (
             <X className={cn('size-3.5', kill.error && 'text-destructive')} />
           )}{' '}
@@ -113,7 +114,7 @@ export function AgentView({ s, returnTo }: { s: SessionView; returnTo?: string |
         <Suspense
           fallback={
             <div className="grid flex-1 place-items-center rounded-surface bg-terminal">
-              <Loader2 className="size-5 text-terminal-foreground motion-safe:animate-spin" />
+              <Spinner className="size-5 text-terminal-foreground" />
             </div>
           }
         >

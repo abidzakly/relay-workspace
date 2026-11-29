@@ -1,4 +1,4 @@
-import { Bot, Hand, Loader2, Square, TerminalSquare } from 'lucide-react';
+import { Bot, Hand, Square, TerminalSquare } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -13,6 +13,7 @@ import { Select } from '@/components/ui/select';
 import { AgentOptions, useInstalledAgents } from '@/lib/agentPicker';
 import { describeError } from '@/lib/api';
 import { useResumeAiRun, useStartAiRun, useStopAiRun } from '@/lib/testBenchApi';
+import { Spinner } from '@/components/loading';
 
 const PREF_KEY = 'testbench.aiEngine';
 const MODEL_LABEL: Record<CursorTestModel, string> = {
@@ -118,11 +119,7 @@ export function AiRunPanel({
             else if (serial) start.mutate({ serial, ...opts });
           }}
         >
-          {start.isPending ? (
-            <Loader2 className="size-4 motion-safe:animate-spin" />
-          ) : (
-            <Bot className="size-4" />
-          )}
+          {start.isPending ? <Spinner className="size-4" /> : <Bot className="size-4" />}
           {web ? t('testBench.ai.startWeb') : 'Test with AI on this phone'}
         </Button>
         <p className="text-xs text-muted-foreground">

@@ -1,8 +1,9 @@
-import { Loader2, Square } from 'lucide-react';
+import { Square } from 'lucide-react';
 import { lazy, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { useKillSession, type SessionView } from '@/lib/sessionApi';
+import { Spinner } from '@/components/loading';
 
 const Terminal = lazy(() => import('@/components/term/Terminal'));
 
@@ -27,7 +28,7 @@ export function WebSessionLog({ s }: { s: SessionView }) {
         )}
       </div>
       <div className="flex min-h-0 flex-1 flex-col">
-        <Suspense fallback={<Loader2 className="size-5 motion-safe:animate-spin" />}>
+        <Suspense fallback={<Spinner className="size-5" />}>
           <Terminal sessionId={s.id} fontSize={11} />
         </Suspense>
       </div>
