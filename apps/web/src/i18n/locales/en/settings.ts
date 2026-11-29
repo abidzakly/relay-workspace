@@ -82,6 +82,9 @@ export const settings = {
       'The pictures and gestures on each page. Every button and list stays either way. Stored in this browser only.',
   },
   aiEngines: {
+    blockTitle: 'Quick answers',
+    blockHint:
+      'Writes the text for AI features: summaries, MR text, explanations, commit messages. It never edits code, so every engine, API or CLI, can do it.',
     answeringNow: 'Answering now',
     checking: 'Checking which engine answers…',
     noneAvailable: 'No engine is available, so AI features are off.',
@@ -130,6 +133,22 @@ export const settings = {
     notInPlan:
       'Your {{agent}} plan does not include this model. Runs will fall back to the default until you pick another.',
     customPlaceholder: 'e.g. {{example}}',
+  },
+  aiSessions: {
+    title: 'Agent sessions',
+    hint: 'Works on code in its own worktree: Cockpit, “Fix with agent” and “Review” (Deck, Test Bench, MR threads). A running session is reused. Only CLIs with an interactive mode can do this, so Hermes and the APIs answer the quick ones only.',
+    label: 'Agent for new sessions',
+    claudeHint:
+      'Claude plans on the plan model, then switches to the execution model and effort when you approve the plan.',
+    planModel: 'Plan model',
+    execModel: 'Execution model',
+    execEffort: 'Execution effort',
+    onApproval: 'On approval',
+    onApprovalLabel: 'When a plan is approved',
+    switchAsk: 'Ask me which model',
+    switchAuto: 'Switch automatically',
+    cursorHint: 'Cursor has no approval hook, so it keeps one model.',
+    cursorModel: 'Cursor model',
   },
   aiProviders: {
     title: 'Model APIs',

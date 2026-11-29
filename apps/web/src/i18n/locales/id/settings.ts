@@ -82,6 +82,9 @@ export const settings: Messages<typeof en> = {
       'Gambar dan gestur di tiap halaman. Semua tombol dan daftar tetap ada. Hanya disimpan di browser ini.',
   },
   aiEngines: {
+    blockTitle: 'Jawaban cepat',
+    blockHint:
+      'Menulis teks untuk fitur AI: ringkasan, teks MR, penjelasan, pesan commit. Tidak pernah mengedit kode, jadi semua mesin, API maupun CLI, bisa melakukannya.',
     answeringNow: 'Sedang menjawab',
     checking: 'Mengecek mesin yang menjawab…',
     noneAvailable: 'Tidak ada mesin yang tersedia, jadi fitur AI mati.',
@@ -132,6 +135,22 @@ export const settings: Messages<typeof en> = {
     notInPlan:
       'Paket {{agent}} Anda tidak mencakup model ini. Run akan memakai model bawaan sampai Anda memilih yang lain.',
     customPlaceholder: 'mis. {{example}}',
+  },
+  aiSessions: {
+    title: 'Sesi agent',
+    hint: 'Mengerjakan kode di worktree sendiri: Cockpit, “Fix with agent” dan “Review” (Deck, Test Bench, thread MR). Sesi yang sedang jalan dipakai ulang. Hanya CLI yang punya mode interaktif yang bisa, jadi Hermes dan API hanya menjawab yang cepat.',
+    label: 'Agent untuk sesi baru',
+    claudeHint:
+      'Claude membuat rencana dengan model rencana, lalu pindah ke model eksekusi dan effort-nya saat rencana Anda setujui.',
+    planModel: 'Model rencana',
+    execModel: 'Model eksekusi',
+    execEffort: 'Effort eksekusi',
+    onApproval: 'Saat disetujui',
+    onApprovalLabel: 'Saat rencana disetujui',
+    switchAsk: 'Tanya saya modelnya',
+    switchAuto: 'Pindah otomatis',
+    cursorHint: 'Cursor tidak punya hook persetujuan, jadi memakai satu model.',
+    cursorModel: 'Model Cursor',
   },
   aiProviders: {
     title: 'API model',

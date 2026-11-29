@@ -95,7 +95,7 @@ export function AiCard({ settings }: { settings: GlobalConfigPublic }) {
         </Button>
       }
     >
-      <Block title="Engines">
+      <Block title={t('settings.aiEngines.blockTitle')} hint={t('settings.aiEngines.blockHint')}>
         <AiEngineChain />
       </Block>
 
@@ -109,84 +109,83 @@ export function AiCard({ settings }: { settings: GlobalConfigPublic }) {
         </Block>
       )}
 
-      <Block
-        title="Coding agent"
-        hint="Starts new sessions from “Fix with agent” and “Review” (Deck, Test Bench, MR threads). A running session is reused."
-      >
+      <Block title={t('settings.aiSessions.title')} hint={t('settings.aiSessions.hint')}>
         <Segmented
-          label="Coding agent"
+          label={t('settings.aiSessions.label')}
           value={settings.agentPreference}
           disabled={save.isPending}
           options={agents.map((value) => ({ value, label: AGENT_LABELS[value] }))}
           onChange={(agentPreference) => save.mutate({ patch: (s) => ({ ...s, agentPreference }) })}
         />
-        <div className="grid gap-3 rounded-surface border border-hairline p-4">
-          <p className="text-xs text-muted-foreground">
-            Claude plans on the plan model, then switches to the execution model and effort when you
-            approve the plan.
-          </p>
-          <div className="flex flex-wrap items-start gap-2">
-            <ModelPicker
-              agent="claude"
-              label="Plan model"
-              value={settings.agentModels.planModel}
-              disabled={save.isPending}
-              onChange={(planModel) => planModel && patchModels({ planModel })}
-            />
-            <ArrowRight aria-hidden className="mt-2.5 size-4 shrink-0 text-muted-foreground" />
-            <ModelPicker
-              agent="claude"
-              label="Execution model"
-              value={settings.agentModels.execModel}
-              disabled={save.isPending}
-              onChange={(execModel) => execModel && patchModels({ execModel })}
-            />
-            <Select
-              aria-label="Execution effort"
-              className="w-28"
-              value={settings.agentModels.execEffort}
-              disabled={save.isPending}
-              onChange={(e) => patchModels({ execEffort: e.target.value as AgentEffort })}
-            >
-              {AGENT_EFFORTS.map((x) => (
-                <option key={x} value={x}>
-                  {x}
-                </option>
-              ))}
-            </Select>
+        {/* Only the chosen agent's models: the others do not run new sessions. */}
+        {settings.agentPreference === 'claude' && (
+          <div className="grid gap-3 rounded-surface border border-hairline p-4">
+            <p className="text-xs text-muted-foreground">{t('settings.aiSessions.claudeHint')}</p>
+            <div className="flex flex-wrap items-start gap-2">
+              <ModelPicker
+                agent="claude"
+                label={t('settings.aiSessions.planModel')}
+                value={settings.agentModels.planModel}
+                disabled={save.isPending}
+                onChange={(planModel) => planModel && patchModels({ planModel })}
+              />
+              <ArrowRight aria-hidden className="mt-2.5 size-4 shrink-0 text-muted-foreground" />
+              <ModelPicker
+                agent="claude"
+                label={t('settings.aiSessions.execModel')}
+                value={settings.agentModels.execModel}
+                disabled={save.isPending}
+                onChange={(execModel) => execModel && patchModels({ execModel })}
+              />
+              <Select
+                aria-label={t('settings.aiSessions.execEffort')}
+                className="w-28"
+                value={settings.agentModels.execEffort}
+                disabled={save.isPending}
+                onChange={(e) => patchModels({ execEffort: e.target.value as AgentEffort })}
+              >
+                {AGENT_EFFORTS.map((x) => (
+                  <option key={x} value={x}>
+                    {x}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <label className="flex flex-wrap items-center gap-3 text-sm">
+              <span className="w-28 text-muted-foreground">
+                {t('settings.aiSessions.onApproval')}
+              </span>
+              <Select
+                aria-label={t('settings.aiSessions.onApprovalLabel')}
+                className="max-w-56"
+                value={settings.agentModels.execSwitch}
+                disabled={save.isPending}
+                onChange={(e) => patchModels({ execSwitch: e.target.value as 'ask' | 'auto' })}
+              >
+                <option value="ask">{t('settings.aiSessions.switchAsk')}</option>
+                <option value="auto">{t('settings.aiSessions.switchAuto')}</option>
+              </Select>
+            </label>
           </div>
-          <label className="flex flex-wrap items-center gap-3 text-sm">
-            <span className="w-28 text-muted-foreground">On approval</span>
-            <Select
-              aria-label="When a plan is approved"
-              className="max-w-56"
-              value={settings.agentModels.execSwitch}
+        )}
+        {settings.agentPreference === 'cursor' && (
+          <div className="grid gap-2 rounded-surface border border-hairline p-4">
+            <p className="text-xs text-muted-foreground">{t('settings.aiSessions.cursorHint')}</p>
+            <ModelPicker
+              agent="cursor"
+              label={t('settings.aiSessions.cursorModel')}
+              value={settings.agentModels.cursorModel}
               disabled={save.isPending}
-              onChange={(e) => patchModels({ execSwitch: e.target.value as 'ask' | 'auto' })}
-            >
-              <option value="ask">Ask me which model</option>
-              <option value="auto">Switch automatically</option>
-            </Select>
-          </label>
-        </div>
-        <div className="grid gap-2 rounded-surface border border-hairline p-4">
-          <p className="text-xs text-muted-foreground">
-            Cursor has no approval hook, so it keeps one model.
-          </p>
-          <ModelPicker
-            agent="cursor"
-            label="Cursor model"
-            value={settings.agentModels.cursorModel}
-            disabled={save.isPending}
-            onChange={(cursorModel) => cursorModel && patchModels({ cursorModel })}
-          />
-        </div>
-        {(['codex', 'antigravity'] as const)
-          .filter((k) => agents.includes(k))
-          .map((k) => {
+              onChange={(cursorModel) => cursorModel && patchModels({ cursorModel })}
+            />
+          </div>
+        )}
+        {(settings.agentPreference === 'codex' || settings.agentPreference === 'antigravity') &&
+          (() => {
+            const k = settings.agentPreference;
             const key = k === 'codex' ? 'codexModel' : 'antigravityModel';
             return (
-              <div key={k} className="grid gap-2 rounded-surface border border-hairline p-4">
+              <div className="grid gap-2 rounded-surface border border-hairline p-4">
                 <p className="text-xs text-muted-foreground">
                   {t(`settings.aiEngines.${key}Hint` as const)}
                 </p>
@@ -207,7 +206,7 @@ export function AiCard({ settings }: { settings: GlobalConfigPublic }) {
                 />
               </div>
             );
-          })}
+          })()}
       </Block>
 
       <Block
