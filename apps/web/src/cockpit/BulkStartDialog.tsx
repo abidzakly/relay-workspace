@@ -23,11 +23,16 @@ import { emit } from '@/lib/reward/engine';
 import { useBulkStartMax, useSettings } from '@/lib/settingsApi';
 import { useBases, useCardStart, useEnqueueCardStart, useStackSuggest } from '@/lib/workflowApi';
 import {
+  BRIEF_FILES_MAX,
+  BRIEF_PROMPT_MAX,
   briefAttachments,
+  briefIsEmpty,
+  BriefFields,
   CardBrief,
   EMPTY_BRIEF,
   figmaLinkProblem,
   figmaWriteRequest,
+  mergeBriefs,
   type Brief,
 } from './CardBrief';
 import { ExistingBranchPrompt, type ExistingBranchChoice } from './ExistingBranchPrompt';
@@ -276,6 +281,37 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
   const proposed = new Map((ai?.pending ?? []).map((l) => [l.cardId, l.afterCardId] as const));
   const lit = new Set(hover ? [hover.cardId, hover.afterCardId] : []);
 
+  // ── Order briefs: one per stack, keyed by its first card; every card of the stack gets it on top of its own ──
+  const [orderBriefs, setOrderBriefs] = useState<Record<string, Brief>>({});
+  const [openOrder, setOpenOrder] = useState<string | null>(null);
+  /** The first card of the order `r` belongs to; null when `r` is a card on its own. */
+  const orderRootOf = (r: Row): string | null => {
+    let cur: Row = r;
+    const seen = new Set<string>();
+    while (cur.parentCardId && !seen.has(cur.card.id)) {
+      seen.add(cur.card.id);
+      const up = rows.find((x) => x.card.id === cur.parentCardId);
+      if (!up) break;
+      cur = up;
+    }
+    const isOrder = cur !== r || rows.some((x) => x.parentCardId === r.card.id);
+    return isOrder ? cur.card.id : null;
+  };
+  const orderBriefOf = (r: Row): Brief | null => {
+    const root = orderRootOf(r);
+    return root ? (orderBriefs[root] ?? null) : null;
+  };
+  const briefFor = (r: Row) => mergeBriefs(orderBriefOf(r), r.brief);
+  /** Opens an order's brief and brings it into view (from the map's chip). */
+  const showOrderBrief = (rootId: string) => {
+    setOpenOrder(rootId);
+    requestAnimationFrame(() =>
+      document
+        .getElementById(`order-brief-${rootId}`)
+        ?.scrollIntoView({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' }),
+    );
+  };
+
   const finished = Object.values(outcomes).some(
     (o) =>
       o.state === 'started' ||
@@ -284,7 +320,16 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
       o.state === 'queued',
   );
   const ready =
-    rows.length > 0 && rows.every((r) => r.base !== '' && !figmaLinkProblem(r.brief.figmaUrl));
+    rows.length > 0 &&
+    rows.every((r) => {
+      const merged = briefFor(r);
+      return (
+        r.base !== '' &&
+        !figmaLinkProblem(merged.figmaUrl) &&
+        !merged.filesOver &&
+        !merged.promptOver
+      );
+    });
 
   const go = async () => {
     setRunning(true);
@@ -310,16 +355,18 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
         }
       }
       setOutcomes((o) => ({ ...o, [r.card.id]: { state: 'running' } }));
+      // The card's brief on top of its order's brief, when it is part of an order.
+      const brief = briefFor(r);
       try {
         // Files are read before the status write: a bad file must not leave the card In Progress with no agent.
         let attachments: Awaited<ReturnType<typeof briefAttachments>>;
         try {
-          attachments = await briefAttachments(r.brief.files);
+          attachments = await briefAttachments(brief.files);
         } catch (e) {
           throw new Error(`Could not read a file: ${(e as Error).message}`, { cause: e });
         }
-        const extraPrompt = r.brief.extraPrompt.trim();
-        const figmaUrl = r.brief.figmaUrl.trim();
+        const extraPrompt = brief.extraPrompt.trim();
+        const figmaUrl = brief.figmaUrl.trim();
         if (!/in progress/i.test(r.card.status ?? '')) {
           const request = { kind: 'status' as const, cardId: r.card.id, to: 'In Progress' };
           const p = await preview.mutateAsync(request);
@@ -334,7 +381,7 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
             ...(extraPrompt ? { extraPrompt } : {}),
             ...(figmaUrl ? { figmaUrl } : {}),
             ...(attachments.length > 0 ? { attachments } : {}),
-            ...figmaWriteRequest(r.brief, r.agent),
+            ...figmaWriteRequest(brief, r.agent),
           });
           mark(r.card.id, { state: 'queued', parentTitle: parent.card.title });
           continue;
@@ -350,7 +397,7 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
             ...(extraPrompt ? { extraPrompt } : {}),
             ...(figmaUrl ? { figmaUrl } : {}),
             ...(attachments.length > 0 ? { attachments } : {}),
-            ...figmaWriteRequest(r.brief, r.agent),
+            ...figmaWriteRequest(brief, r.agent),
           });
         let res: Awaited<ReturnType<typeof startRow>>;
         try {
@@ -450,6 +497,14 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
                 proposed={proposed}
                 highlight={lit}
                 onStack={(child, parent) => stack(child, parent)}
+                orderFilled={
+                  new Set(
+                    Object.entries(orderBriefs)
+                      .filter(([, b]) => !briefIsEmpty(b))
+                      .map(([id]) => id),
+                  )
+                }
+                onOrderBrief={showOrderBrief}
               />
               <StackProposals
                 pending={ai?.pending ?? []}
@@ -472,7 +527,26 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
             </section>
           )}
           <ul className="divide-y divide-border border-y">
-            {planOrder(rows).map(({ row: r, depth }) => (
+            {planOrder(rows).flatMap(({ row: r, depth }) => [
+              // An order (a stack) opens with its shared brief, right above its first card.
+              ...(depth === 0 && rows.some((x) => x.parentCardId === r.card.id)
+                ? [
+                    <OrderBriefRow
+                      key={`order-${r.card.id}`}
+                      root={r}
+                      chain={planOrder(rows)
+                        .filter((o) => orderRootOf(o.row) === r.card.id)
+                        .map((o) => o.row.card.title)}
+                      value={orderBriefs[r.card.id] ?? EMPTY_BRIEF}
+                      open={openOrder === r.card.id}
+                      locked={running || finished}
+                      onOpenChange={(o) =>
+                        setOpenOrder((cur) => (o ? r.card.id : cur === r.card.id ? null : cur))
+                      }
+                      onChange={(b) => setOrderBriefs((m) => ({ ...m, [r.card.id]: b }))}
+                    />,
+                  ]
+                : []),
               <motion.li
                 key={r.card.id}
                 layout={!reduced}
@@ -490,9 +564,23 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
                   onChange={(patch) => setRow(r.card.id, patch)}
                   onStack={(parentId) => stack(r.card.id, parentId)}
                   onAnswer={(a) => answer(r.card.id, a)}
+                  withOrderBrief={(() => {
+                    const ob = orderBriefOf(r);
+                    return !!ob && !briefIsEmpty(ob);
+                  })()}
+                  mergeProblem={(() => {
+                    const m = briefFor(r);
+                    if (m.filesOver)
+                      return t('cockpit.bulkStart.orderBrief.filesOver', { max: BRIEF_FILES_MAX });
+                    if (m.promptOver)
+                      return t('cockpit.bulkStart.orderBrief.promptOver', {
+                        max: BRIEF_PROMPT_MAX,
+                      });
+                    return null;
+                  })()}
                 />
-              </motion.li>
-            ))}
+              </motion.li>,
+            ])}
           </ul>
         </>
       )}
@@ -527,6 +615,8 @@ function BulkRow({
   onChange,
   onStack,
   onAnswer,
+  withOrderBrief,
+  mergeProblem,
 }: {
   row: Row;
   /** All rows: the cards this one can be stacked on. */
@@ -542,6 +632,10 @@ function BulkRow({
   /** Start after that card (null = straight from the base branch). */
   onStack: (parentId: string | null) => void;
   onAnswer: (a: Answer) => void;
+  /** The card's order has a brief too: the agent gets both. */
+  withOrderBrief: boolean;
+  /** The card's brief and its order's brief together are more than one start takes. */
+  mergeProblem: string | null;
 }) {
   const { t } = useTranslation();
   const rowAgents = useAgentChoices([row.agent]);
@@ -692,8 +786,14 @@ function BulkRow({
               <span className="font-medium">Brief for the agent</span>
               <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
                 {briefSummary(row.brief)}
+                {withOrderBrief && ` ${t('cockpit.bulkStart.orderBrief.plus')}`}
               </span>
               {figmaProblem && <span className="text-xs text-destructive">check Figma link</span>}
+              {mergeProblem && (
+                <span className="text-xs text-destructive" title={mergeProblem}>
+                  {mergeProblem}
+                </span>
+              )}
             </summary>
             <div className="border-t border-hairline p-3">
               <CardBrief
@@ -708,6 +808,65 @@ function BulkRow({
         </div>
       )}
     </div>
+  );
+}
+
+/** The brief every card of one order (stack) gets, on top of each card's own. */
+function OrderBriefRow({
+  root,
+  chain,
+  value,
+  open,
+  locked,
+  onOpenChange,
+  onChange,
+}: {
+  root: Row;
+  /** The order's card titles, first to last. */
+  chain: string[];
+  value: Brief;
+  open: boolean;
+  locked: boolean;
+  onOpenChange: (open: boolean) => void;
+  onChange: (b: Brief) => void;
+}) {
+  const { t } = useTranslation();
+  const label = chain.join(' → ');
+  const problem = figmaLinkProblem(value.figmaUrl);
+  return (
+    <li id={`order-brief-${root.card.id}`} className="scroll-mt-4 py-3">
+      <details
+        className="group rounded-surface border border-foreground/20 bg-muted/30"
+        open={open || !!problem}
+        onToggle={(e) => onOpenChange(e.currentTarget.open)}
+      >
+        <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm">
+          <ChevronDown
+            className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180"
+            aria-hidden
+          />
+          <GitFork className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+          <span className="shrink-0 font-medium">{t('cockpit.bulkStart.orderBrief.title')}</span>
+          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={label}>
+            {label}
+          </span>
+          {!briefIsEmpty(value) && (
+            <span className="shrink-0 text-xs text-muted-foreground">{briefSummary(value)}</span>
+          )}
+          {problem && <span className="text-xs text-destructive">check Figma link</span>}
+        </summary>
+        <div className="grid gap-2 border-t border-hairline p-3">
+          <p className="text-xs text-muted-foreground">{t('cockpit.bulkStart.orderBrief.hint')}</p>
+          <BriefFields
+            agent={root.agent}
+            value={value}
+            onChange={onChange}
+            disabled={locked}
+            instructionsPlaceholder={t('cockpit.bulkStart.orderBrief.placeholder')}
+          />
+        </div>
+      </details>
+    </li>
   );
 }
 
