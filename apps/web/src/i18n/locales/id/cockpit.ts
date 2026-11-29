@@ -42,6 +42,12 @@ export const cockpit: Messages<typeof en> = {
     finished: 'selesai',
     failed: 'gagal',
   },
+  bulkStart: {
+    selectHint_one: 'Centang hingga {{count}} kartu dan mulai masing-masing dengan agent sendiri',
+    selectHint_other: 'Centang hingga {{count}} kartu dan mulai masing-masing dengan agent sendiri',
+    onlyFirst_one: ' Hanya {{count}} kartu pertama yang dimulai.',
+    onlyFirst_other: ' Hanya {{count}} kartu pertama yang dimulai.',
+  },
   load: {
     failed: 'Cockpit tidak bisa dimuat',
     noWorkspace:

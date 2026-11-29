@@ -25,6 +25,10 @@ import {
  *  - public   : what the API returns (secrets replaced by `*Set` booleans). Secrets are NEVER returned.
  */
 
+/** Cards one bulk start takes by default, and the most it can be set to (each card runs its own agent). */
+export const BULK_START_DEFAULT = 6;
+export const BULK_START_LIMIT = 20;
+
 export const SecretSchema = z.string().min(1).max(4096);
 
 // ───────────────────────────── shared enums / defaults ─────────────────────────────
@@ -276,6 +280,8 @@ const globalCommon = {
    * `execEffort`). Cursor runs in a TUI without an approval channel, so it keeps one model (`cursorModel`).
    */
   agentModels: AgentModelsSchema.prefault({}),
+  /** Most cards one bulk start takes; each runs its own agent (Settings > AI > Agent sessions). */
+  bulkStartMax: z.int().min(1).max(BULK_START_LIMIT).default(BULK_START_DEFAULT),
   /** Storage cleanup (no AI): run the safe rules once a day. Branches, APKs and clones always wait for a click. */
   storageCleanup: z.object({ auto: z.boolean().default(true) }).prefault({}),
   /** Which parts of the dashboard are switched on (Settings > General > Features). */

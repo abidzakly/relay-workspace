@@ -2,7 +2,8 @@ import { ColumnEffort } from '@/components/EffortChip';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { ListChecks, Rocket } from 'lucide-react';
-import { BULK_READY_MAX_CARDS, BULK_START_MAX, type StateCard } from '@relay/shared';
+import { useTranslation } from 'react-i18next';
+import { BULK_READY_MAX_CARDS, type StateCard } from '@relay/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/Badge';
 import { BulkReadyDialog } from '@/components/BulkReadyDialog';
@@ -26,7 +27,7 @@ import {
 import { describeError } from '@/lib/api';
 import { inEnabledRepos, visibleCards } from '@/lib/cardScope';
 import { useKpiCards } from '@/lib/kpiApi';
-import { useRepos, useSettings } from '@/lib/settingsApi';
+import { useBulkStartMax, useRepos, useSettings } from '@/lib/settingsApi';
 import { useHealthReport, useStateSnapshot } from '@/lib/stateApi';
 import { useUiStore } from '@/store/ui';
 import { PageTitle } from '@/components/PageTitle';
@@ -38,8 +39,10 @@ import { PageLoader } from '@/components/loading';
 export function Board() {
   const stateQ = useStateSnapshot();
   const healthQ = useHealthReport();
+  const { t } = useTranslation();
   const settingsQ = useSettings();
   const reposQ = useRepos();
+  const bulkStartMax = useBulkStartMax();
   const kpiQ = useKpiCards();
   const [filters, setFilters] = useState<BoardFilters>(NO_FILTERS);
   const [bulkIds, setBulkIds] = useState<string[] | null>(null);
@@ -50,10 +53,14 @@ export function Board() {
   const toggleSelected = useCallback(
     (id: string) =>
       setSelected((s) =>
-        s.includes(id) ? s.filter((x) => x !== id) : s.length >= BULK_START_MAX ? s : [...s, id],
+        s.includes(id) ? s.filter((x) => x !== id) : s.length >= bulkStartMax ? s : [...s, id],
       ),
-    [],
+    [bulkStartMax],
   );
+  // The limit can drop in Settings while cards are ticked: keep only as many as it allows.
+  useEffect(() => {
+    setSelected((s) => (s.length > bulkStartMax ? s.slice(0, bulkStartMax) : s));
+  }, [bulkStartMax]);
   const [highlight, setHighlight] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingMove | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -266,7 +273,7 @@ export function Board() {
           ) : (
             <Button
               variant="outline"
-              title={`Tick up to ${BULK_START_MAX} cards and start each with its own agent`}
+              title={t('cockpit.bulkStart.selectHint', { count: bulkStartMax })}
               onClick={() => setSelecting(true)}
             >
               <ListChecks />
@@ -401,7 +408,7 @@ export function Board() {
                                   disabled:
                                     !!agentStartBlock(t) ||
                                     (!selected.includes(t.card.id) &&
-                                      selected.length >= BULK_START_MAX),
+                                      selected.length >= bulkStartMax),
                                   reason: agentStartBlock(t) ?? undefined,
                                   onToggle: () => toggleSelected(t.card.id),
                                 },
