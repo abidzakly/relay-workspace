@@ -8,7 +8,13 @@ import { Button } from '@/components/ui/button';
 import { describeError } from '@/lib/api';
 import { SPRING } from '@/lib/motion/presets';
 import { cn } from '@/lib/utils';
-import { useCancelQueuedStart, useQueuedStartNow, useStartQueue } from '@/lib/workflowApi';
+import {
+  useCancelQueuedStart,
+  useQueuedStartNow,
+  useStackLinks,
+  useStartQueue,
+} from '@/lib/workflowApi';
+import { StackLinkItem } from './StackLinkItem';
 import { Spinner } from '@/components/loading';
 
 /** How long a started item stays in the list before it clears itself. */
@@ -17,13 +23,16 @@ const STARTED_LINGER_MS = 8000;
 /**
  * Stacked card starts from a bulk start, as one tile in the session dock: each waits for its parent card's branch to be
  * pushed, then starts from it. The tile opens a panel above the dock, so the queue never takes height from the chat.
- * Start one by hand (from the parent's branch as it is now), retry a failed one, or drop it.
+ * Start one by hand (from the parent's branch as it is now), retry a failed one, or drop it. Also lists sessions that
+ * wait for a card started before them (Start card, "Before a session").
  */
 export function StartQueueTile() {
   const { t } = useTranslation();
   const reduced = useReducedMotion();
   const q = useStartQueue();
   const items = q.data ?? [];
+  const links = useStackLinks().data ?? [];
+  const total = items.length + links.length;
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const panelId = useId();
@@ -45,20 +54,24 @@ export function StartQueueTile() {
   }, [open]);
 
   useEffect(() => {
-    if (items.length === 0) setOpen(false);
-  }, [items.length]);
+    if (total === 0) setOpen(false);
+  }, [total]);
 
-  if (items.length === 0) return null;
+  if (total === 0) return null;
 
-  const waiting = items.filter((x) => x.status === 'queued' || x.status === 'starting').length;
-  const failed = items.filter((x) => x.status === 'failed').length;
+  const waiting =
+    items.filter((x) => x.status === 'queued' || x.status === 'starting').length +
+    links.filter((l) => l.state === 'waiting').length;
+  const failed =
+    items.filter((x) => x.status === 'failed').length +
+    links.filter((l) => l.state === 'failed').length;
   const starting = items.some((x) => x.status === 'starting');
   const summary =
     waiting > 0
       ? t('cockpit.queue.waiting', { count: waiting })
       : failed > 0
         ? t('cockpit.queue.failed', { count: failed })
-        : t('cockpit.queue.started', { count: items.length });
+        : t('cockpit.queue.started', { count: total });
 
   return (
     <div ref={root} className="relative flex shrink-0">
@@ -115,6 +128,9 @@ export function StartQueueTile() {
             <div className="grid content-start gap-1.5 overflow-y-auto px-2 pb-2">
               {items.map((it) => (
                 <QueueItem key={it.id} it={it} onOpened={() => setOpen(false)} />
+              ))}
+              {links.map((l) => (
+                <StackLinkItem key={l.id} link={l} />
               ))}
             </div>
           </motion.div>

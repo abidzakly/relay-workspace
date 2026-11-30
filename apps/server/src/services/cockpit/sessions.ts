@@ -932,6 +932,10 @@ export class SessionManager {
         cols: i.cols,
         rows: i.rows,
         ...(i.cardId ? { cardId: i.cardId } : {}),
+        // Agents start in plan mode; a device test runs without one.
+        ...(isConversationKind(i.kind) && ENGINE_CAPS[i.kind].planApproval && !i.testRun
+          ? { planning: true }
+          : {}),
       },
       proc: null,
       ring: new RingBuffer(),
@@ -1132,7 +1136,8 @@ export class SessionManager {
         proc.onMode((mode) => {
           if (!s.spec) return;
           s.spec = { ...s.spec, mode };
-          this.persist(s);
+          if (s.info.planning !== undefined) this.setState(s, { planning: mode === 'plan' });
+          else this.persist(s);
         });
       }
     }

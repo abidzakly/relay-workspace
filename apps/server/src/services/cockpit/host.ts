@@ -19,6 +19,7 @@ import type {
   SessionKind,
 } from '@relay/shared';
 import type { HostAgentModels } from './agentAccount';
+import type { RebaseResult } from './rebaseOps';
 import type { SessionEvent } from './sessions';
 import type { ExistingBranch, IntegrityStep } from './workflowOps';
 import type {
@@ -193,6 +194,8 @@ export interface CockpitHost {
   // ── Test Bench: local history with trailers, and the one-commit squash before an MR.
   wsLog(ref: WsRef, base: string): Promise<WsCommit[]>;
   wsSquashForMr(ref: WsRef, branch: string, base: string): Promise<SquashResult>;
+  /** Rebases the checked-out branch onto `origin/<parent>` (`rebaseOps.ts`). Optional: an older host agent lacks it. */
+  wsRebaseOnto?(ref: WsRef, parent: string): Promise<RebaseResult>;
 
   // ── workflow
   wsIntegrity(ref: WsRef): Promise<{ ok: boolean; steps: IntegrityStep[] }>;

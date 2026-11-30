@@ -8,6 +8,7 @@ import type {
   ExplainThreadResult,
   MrChatMessage,
   QueuedCardStart,
+  SessionStackLink,
   AgentKind,
 } from '@relay/shared';
 import { del, get, post } from './api';
@@ -205,11 +206,48 @@ export function useCardStart() {
 const queueKey = ['cockpit', 'queue'] as const;
 
 /** Stacked card starts waiting for their parent card's branch. Refreshed by `cockpit.changed {what: 'queue'}`. */
+const fetchQueue = () =>
+  get<{ items: QueuedCardStart[]; links?: SessionStackLink[] }>('/api/cockpit/card-start/queue');
+
 export function useStartQueue() {
-  return useQuery({
-    queryKey: queueKey,
-    queryFn: async () =>
-      (await get<{ items: QueuedCardStart[] }>('/api/cockpit/card-start/queue')).items,
+  return useQuery({ queryKey: queueKey, queryFn: fetchQueue, select: (d) => d.items });
+}
+
+/** Sessions waiting for a card started before them ("Before a session"). Same request as the queue. */
+export function useStackLinks() {
+  return useQuery({ queryKey: queueKey, queryFn: fetchQueue, select: (d) => d.links ?? [] });
+}
+
+/** Starts a card before a session that still plans: that session waits, then is rebased onto the new branch. */
+export function useInsertBefore() {
+  const qc = useQueryClient();
+  return useMutation<
+    { link: SessionStackLink; sessionId: string | null; workspaceId: string },
+    Error,
+    Parameters<ReturnType<typeof useCardStart>['mutate']>[0] & { beforeSessionId: string }
+  >({
+    mutationFn: (b) => post('/api/cockpit/card-start/insert-before', b),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: queueKey });
+      void qc.invalidateQueries({ queryKey: sessionKeys.list });
+      void qc.invalidateQueries({ queryKey: ['cockpit', 'workspaces'] });
+    },
+  });
+}
+
+export function useRetryStackLink() {
+  const qc = useQueryClient();
+  return useMutation<SessionStackLink, Error, string>({
+    mutationFn: (id) => post(`/api/cockpit/card-start/stacks/${e(id)}/retry`, {}),
+    onSettled: () => void qc.invalidateQueries({ queryKey: queueKey }),
+  });
+}
+
+export function useRemoveStackLink() {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, string>({
+    mutationFn: (id) => del(`/api/cockpit/card-start/stacks/${e(id)}`),
+    onSettled: () => void qc.invalidateQueries({ queryKey: queueKey }),
   });
 }
 

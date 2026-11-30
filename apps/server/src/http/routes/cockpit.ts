@@ -37,6 +37,7 @@ import type { WorkspaceService } from '../../services/cockpit/workspaces';
 import type { CockpitSessionService } from '../../services/cockpit/sessionService';
 import type { CockpitWorkflowService } from '../../services/cockpit/workflow';
 import type { CardStartQueueService } from '../../services/cockpit/cardStartQueue';
+import type { SessionStacksService } from '../../services/cockpit/sessionStacks';
 import { ActionError } from '../../services/actionError';
 import type { CleanupService } from '../../services/cleanup/cleanupService';
 import { registerCockpitStream } from '../cockpitStream';
@@ -71,6 +72,8 @@ export interface CockpitDeps {
   workflow: CockpitWorkflowService;
   /** Stacked card starts waiting for their parent card. */
   startQueue?: CardStartQueueService;
+  /** Cards started before a session that was still planning. */
+  sessionStacks?: SessionStacksService;
   /** Storage cleanup (no AI). */
   cleanup?: CleanupService;
   testBench?: TestBenchService;
@@ -141,6 +144,11 @@ const CardStartBody = z
       .optional(),
   })
   .strict();
+
+const InsertBeforeBody = CardStartBody.extend({
+  /** The planning session the new card goes before. */
+  beforeSessionId: z.string().regex(/^[a-z0-9-]{8,64}$/),
+}).strict();
 
 const CardParams = z.object({ cardId: z.string().min(1).max(64) });
 /** A chat message, plus files for the agent to open (images included): base64, 5 MB each once decoded. */
@@ -455,7 +463,10 @@ export function registerCockpitRoutes(app: FastifyInstance, deps: CockpitDeps): 
   });
   // Stacked starts: a card waits for another card's branch to be pushed, then starts from it.
   app.get('/api/cockpit/card-start/queue', async () =>
-    run(() => ({ items: deps.startQueue?.list() ?? [] })),
+    run(() => ({
+      items: deps.startQueue?.list() ?? [],
+      links: deps.sessionStacks?.list() ?? [],
+    })),
   );
   app.post('/api/cockpit/card-start/queue', { bodyLimit: 72 * 1024 * 1024 }, async (req) => {
     const b = parseWith(QueueBody, req.body);
@@ -476,6 +487,32 @@ export function registerCockpitRoutes(app: FastifyInstance, deps: CockpitDeps): 
     const { id } = parseWith(QueueParams, req.params);
     return run(() => {
       deps.startQueue?.cancel(id);
+      return { ok: true };
+    });
+  });
+  // "Before a session": the new card goes first; the planning session waits, then is rebased onto it.
+  app.post(
+    '/api/cockpit/card-start/insert-before',
+    { bodyLimit: 72 * 1024 * 1024 },
+    async (req) => {
+      const b = parseWith(InsertBeforeBody, req.body);
+      return run(() => {
+        if (!deps.sessionStacks) throw new ActionError(404, 'not_available', 'Not available.');
+        return deps.sessionStacks.insertBefore(b);
+      });
+    },
+  );
+  app.post('/api/cockpit/card-start/stacks/:id/retry', async (req) => {
+    const { id } = parseWith(QueueParams, req.params);
+    return run(() => {
+      if (!deps.sessionStacks) throw new ActionError(404, 'not_available', 'Not available.');
+      return deps.sessionStacks.retry(id);
+    });
+  });
+  app.delete('/api/cockpit/card-start/stacks/:id', async (req) => {
+    const { id } = parseWith(QueueParams, req.params);
+    return run(() => {
+      deps.sessionStacks?.remove(id);
       return { ok: true };
     });
   });

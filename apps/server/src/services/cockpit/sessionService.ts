@@ -3,6 +3,7 @@ import {
   aiGeneratedByLabel,
   AgentModelsSchema,
   SessionStartSchema,
+  ConversationCommandSchema,
   type AgentModels,
   type CardStartAttachment,
   type CockpitSession,
@@ -71,6 +72,8 @@ export interface SessionServiceDeps {
   };
   /** Which session works on which MR. */
   mrLinks?: MrSessionLinks;
+  /** Throws to refuse a command, e.g. approving the plan of a session that waits for a card started before it. */
+  approvalGate?: (id: string, cmd: ConversationCommand) => Promise<void>;
   /** Called after chat files were saved, so cleanup knows what the attachment folder belongs to. */
   onAttachments?: (a: AttachmentRecord) => void;
   /** Unused: Cursor sessions are conversations now and queue their first prompt. Kept so callers still compile. */
@@ -208,7 +211,23 @@ export class CockpitSessionService {
     return s;
   }
 
-  input(id: string, data: string): Promise<void> {
+  /** Set after construction: the gate's owner (`SessionStacksService`) needs this service first. */
+  setApprovalGate(gate: (id: string, cmd: ConversationCommand) => Promise<void>): void {
+    this.d.approvalGate = gate;
+  }
+
+  async input(id: string, data: string): Promise<void> {
+    const gate = this.d.approvalGate;
+    if (gate && data.startsWith('{')) {
+      let cmd: ConversationCommand | null = null;
+      try {
+        const parsed = ConversationCommandSchema.safeParse(JSON.parse(data));
+        if (parsed.success) cmd = parsed.data;
+      } catch {
+        /* terminal input, not a command */
+      }
+      if (cmd) await gate(id, cmd);
+    }
     return this.d.host.sessionInput(id, data);
   }
 
