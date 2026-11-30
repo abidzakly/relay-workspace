@@ -1,4 +1,5 @@
 import { cockpit } from './cockpit';
+import { deck } from './deck';
 import { nav } from './nav';
 import { overview } from './overview';
 import { palette } from './palette';
@@ -8,4 +9,4 @@ import { testBench } from './testBench';
 import { shell } from './shell';
 
 /** English, the source locale. Add a key here and its Indonesian twin in `../id` (typecheck enforces it). */
-export const en = { nav, shell, palette, cockpit, testBench, settings, showcase, overview };
+export const en = { nav, shell, palette, cockpit, deck, testBench, settings, showcase, overview };

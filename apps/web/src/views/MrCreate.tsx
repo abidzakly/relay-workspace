@@ -45,6 +45,7 @@ import { useIntegrity } from '@/lib/workflowApi';
 import { safeHref } from '@/lib/utils';
 import { useCoarsePointer } from '@/workspace/useMedia';
 import { MrSteps } from '@/testBench/MrSteps';
+import type { SkipReviewState } from '@/review/deck/SkipReviewDialog';
 import { PageTitle } from '@/components/PageTitle';
 import { Spinner } from '@/components/loading';
 
@@ -329,17 +330,19 @@ function SummaryChat({
 export function MrCreate() {
   const { repo = '' } = useParams();
   const [search] = useSearchParams();
-  const { pathname, key: locationKey } = useLocation();
+  const { pathname, key: locationKey, state: locationState } = useLocation();
+  // "Skip review" in the deck opens this page with the skip and its reason already filled in.
+  const skipFromDeck = (locationState as Partial<SkipReviewState> | null)?.skipReviewReason;
   const navigate = useNavigate();
   const branch = search.get('branch') ?? '';
   const q = useMrCreatePreview(repo, branch);
   const create = useCreateMr();
   const summary = useMrSummary();
   const settings = useSettings();
-  const [skip, setSkip] = useState(false);
+  const [skip, setSkip] = useState(typeof skipFromDeck === 'string');
   const workspaces = useWorkspaces();
   const repoWs = (workspaces.data ?? []).find((w) => w.repoId === repo) ?? null;
-  const [reason, setReason] = useState('');
+  const [reason, setReason] = useState(typeof skipFromDeck === 'string' ? skipFromDeck : '');
   const [skipTest, setSkipTest] = useState(false);
   const [testReason, setTestReason] = useState('');
   const [proposing, setProposing] = useState(false);

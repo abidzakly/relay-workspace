@@ -55,6 +55,7 @@ import { CardBack } from './CardBack';
 import { CoverageRing } from './CoverageRing';
 import { ExplainableDiff } from './ExplainableDiff';
 import { IssueSheet } from './IssueSheet';
+import { SkipReviewDialog } from './SkipReviewDialog';
 import { SwipeCard, type SwipeDir } from './SwipeCard';
 import '../review.css';
 import { Spinner } from '@/components/loading';
@@ -372,10 +373,18 @@ function Deck({
   const finishedNotes = complete.data?.notes;
   const deckStatus = useDeckStatus(
     d.deckId,
-    complete.data !== undefined,
+    // A local deck asks early: where its branch goes next decides whether "Skip review" can lead to Create MR.
+    complete.data !== undefined || source.kind === 'local',
     sentIds.size > 0 || finishedNotes?.some((n) => n.status === 'sent') === true,
   );
   const liveStatus = deckStatus.data;
+  // "Skip review" leads to Create MR: only for a branch that has no MR yet (a compare deck, or a local branch).
+  const skipTo =
+    source.kind === 'compare'
+      ? { repoId: source.repoId, branch: source.to }
+      : liveStatus?.next?.kind === 'create_mr'
+        ? { repoId: liveStatus.next.repoId, branch: liveStatus.next.branch }
+        : null;
   // A push of nothing but fixes keeps the review: pick up the new diff instead of waiting for a save to be refused.
   useEffect(() => {
     if (liveStatus?.review === 'fix_only' && liveStatus.diffSha !== d.diffSha) onReload();
@@ -585,6 +594,9 @@ function Deck({
           value={coverage}
           label={`Coverage ${Math.round(coverage * 100)}%: ${perFile.map((f) => `${f.path} ${f.done}/${f.total}`).join(', ')}`}
         />
+        {skipTo && coverage < 1 && (
+          <SkipReviewDialog repoId={skipTo.repoId} branch={skipTo.branch} variant="icon" />
+        )}
         <button
           type="button"
           className="rv-icon-btn shrink-0"
@@ -732,9 +744,18 @@ function Deck({
           {coverage < 1 && (
             <div className="grid justify-items-center gap-2 text-center text-sm">
               <p>Some hunks have not been touched yet ({Math.round(coverage * 100)}%).</p>
-              <Button variant="outline" onClick={() => setState((s) => ({ ...s, cursor: 0 }))}>
-                Start over
-              </Button>
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button variant="outline" onClick={() => setState((s) => ({ ...s, cursor: 0 }))}>
+                  Start over
+                </Button>
+                {skipTo && (
+                  <SkipReviewDialog
+                    repoId={skipTo.repoId}
+                    branch={skipTo.branch}
+                    variant="button"
+                  />
+                )}
+              </div>
             </div>
           )}
         </div>
