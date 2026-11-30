@@ -16,6 +16,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
+import { useTranslation } from 'react-i18next';
 import {
   useEffect,
   useId,
@@ -23,10 +24,11 @@ import {
   useRef,
   useState,
   type ClipboardEvent,
-  type DragEvent,
   type KeyboardEvent,
 } from 'react';
 import { UPLOAD_IMAGE_MAX_BYTES, UPLOAD_IMAGE_TYPES, type MrInbox } from '@relay/shared';
+import { DropOverlay } from '@/components/dropzone/DropOverlay';
+import { useDropzone } from '@/components/dropzone/useDropzone';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Markdown } from '@/components/Markdown';
@@ -167,10 +169,10 @@ export function Composer({
   /** Starting text, e.g. a comment being edited. */
   initialValue?: string;
 }) {
+  const { t } = useTranslation();
   const [text, setText] = useState(initialValue ?? '');
   const [tab, setTab] = useState<'write' | 'preview'>('write');
   const [more, setMore] = useState(false);
-  const [drag, setDrag] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [trigger, setTrigger] = useState<ReturnType<typeof triggerAt>>(null);
   const [active, setActive] = useState(0);
@@ -269,11 +271,11 @@ export function Composer({
     if (!el) return;
     for (const f of files) {
       if (!IMAGE_TYPES.includes(f.type)) {
-        setNote(`${f.name || 'That file'} is not a PNG, JPEG, GIF or WebP image.`);
+        setNote(t('shell.upload.notAnImage', { name: f.name || t('shell.upload.thatFile') }));
         continue;
       }
       if (f.size > UPLOAD_IMAGE_MAX_BYTES) {
-        setNote(`${f.name || 'That image'} is larger than 5 MB.`);
+        setNote(t('shell.upload.imageOver5mb', { name: f.name || t('shell.upload.thatImage') }));
         continue;
       }
       const filename = safeFilename(f.name || 'pasted', f.type);
@@ -357,14 +359,16 @@ export function Composer({
       addImages(files);
     }
   };
-  const onDrop = (e: DragEvent<HTMLDivElement>) => {
-    setDrag(false);
-    const files = [...e.dataTransfer.files];
-    if (files.length) {
-      e.preventDefault();
-      addImages(files);
-    }
-  };
+  const dz = useDropzone(
+    {
+      accept: IMAGE_TYPES,
+      maxBytes: UPLOAD_IMAGE_MAX_BYTES,
+      acceptLabel: t('shell.upload.imagesLabel'),
+      disabled: pending,
+    },
+    addImages,
+    setNote,
+  );
 
   const toolBtn =
     'inline-flex size-8 shrink-0 items-center justify-center rounded-control text-muted-foreground transition-[background-color,color,transform] duration-150 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:scale-[0.97] disabled:opacity-40';
@@ -372,19 +376,9 @@ export function Composer({
   return (
     <div className={cn('grid min-w-0 gap-2', className)}>
       <div
-        onDragOver={(e) => {
-          if ([...e.dataTransfer.types].includes('Files')) {
-            e.preventDefault();
-            setDrag(true);
-          }
-        }}
-        onDragLeave={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrag(false);
-        }}
-        onDrop={onDrop}
+        {...dz.bind}
         className={cn(
           'relative min-w-0 rounded-control border border-input bg-card/60 transition-[border-color,box-shadow] duration-150 focus-within:border-foreground focus-within:ring-1 focus-within:ring-ring',
-          drag && 'border-dashed border-foreground ring-1 ring-ring',
         )}
       >
         {/* Toolbar: Write / Preview, then the formatting groups. Scrolls sideways on a phone. */}
@@ -442,8 +436,8 @@ export function Composer({
             <button
               type="button"
               className={toolBtn}
-              title="Attach an image (or paste / drop one)"
-              aria-label="Attach an image"
+              title={t('shell.upload.attachImageHint')}
+              aria-label={t('shell.upload.attachImage')}
               disabled={pending}
               onClick={() => fileRef.current?.click()}
             >
@@ -623,16 +617,18 @@ export function Composer({
           </div>
         )}
 
-        {drag && (
-          <div className="pointer-events-none absolute inset-0 grid place-items-center rounded-control bg-background/70 text-micro font-semibold tracking-[0.06em] uppercase">
-            Drop the image to attach it
-          </div>
-        )}
+        <DropOverlay
+          drag={dz.drag}
+          title={t('shell.dropzone.attachImages')}
+          hint={t('shell.upload.imagesHint')}
+        />
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
         <span className="mr-auto text-xs text-muted-foreground">
-          {uploading ? 'Uploading image…' : `Markdown · paste or drop images · ${SEND_HINT}`}
+          {uploading
+            ? t('shell.upload.uploadingImage')
+            : t('shell.upload.composerHint', { send: SEND_HINT })}
         </span>
         {onCancel && (
           <Button type="button" size="sm" variant="ghost" onClick={onCancel} disabled={pending}>

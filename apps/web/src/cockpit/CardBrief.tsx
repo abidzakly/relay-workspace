@@ -1,6 +1,9 @@
 import { ChevronDown, FileText, Paperclip, RefreshCw } from 'lucide-react';
-import { useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from 'react';
+import { useRef, useState, type ClipboardEvent, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { parseFigmaUrl, ENGINE_CAPS, type AgentKind as Agent } from '@relay/shared';
+import { DropOverlay } from '@/components/dropzone/DropOverlay';
+import { useDropzone } from '@/components/dropzone/useDropzone';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -227,7 +230,7 @@ export function BriefFields({
   /** The session's agent; the Figma edit checkbox is Claude only. Unset = the checkbox is hidden. */
   agent?: AgentKind;
 }) {
-  const [dragging, setDragging] = useState(false);
+  const { t } = useTranslation();
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   useRevokeOnUnmount(value.files);
@@ -246,15 +249,20 @@ export function BriefFields({
     e.preventDefault();
     add(files);
   };
-  const onDrop = (e: DragEvent) => {
-    e.preventDefault();
-    setDragging(false);
-    if (!disabled) add(e.dataTransfer.files);
-  };
+  const dz = useDropzone(
+    { maxFiles: BRIEF_FILES_MAX - value.files.length, ...(disabled ? { disabled } : {}) },
+    add,
+    setError,
+  );
 
   const figmaProblem = figmaLinkProblem(value.figmaUrl);
   return (
-    <div className="grid gap-3" onPaste={onPaste}>
+    <div className="relative grid gap-3 rounded-surface" onPaste={onPaste} {...dz.bind}>
+      <DropOverlay
+        drag={dz.drag}
+        title={t('shell.dropzone.attach')}
+        hint={t('shell.upload.filesHint', { count: BRIEF_FILES_MAX })}
+      />
       {children}
 
       <label className="grid gap-1 text-xs text-muted-foreground">
@@ -310,22 +318,11 @@ export function BriefFields({
         </label>
       )}
 
-      <div
-        onDragOver={(e) => {
-          e.preventDefault();
-          if (!disabled) setDragging(true);
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={onDrop}
-        className={cn(
-          'grid gap-2 rounded-surface border border-dashed px-3 py-2',
-          dragging ? 'border-foreground bg-accent/50' : 'border-hairline',
-        )}
-      >
+      <div className="grid gap-2 rounded-surface border border-dashed border-hairline px-3 py-2">
         <div className="flex items-center gap-2">
           <Paperclip className="size-4 shrink-0 text-muted-foreground" aria-hidden />
           <span className="min-w-0 flex-1 text-xs text-muted-foreground">
-            Drop, paste or pick files (images, PDF, logs). {BRIEF_FILES_MAX} max, 5 MB each.
+            {t('shell.upload.briefFiles', { count: BRIEF_FILES_MAX })}
           </span>
           <Button
             type="button"
@@ -335,7 +332,7 @@ export function BriefFields({
             disabled={disabled || value.files.length >= BRIEF_FILES_MAX}
             onClick={() => input.current?.click()}
           >
-            Add files
+            {t('shell.upload.addFiles')}
           </Button>
           <input
             ref={input}

@@ -7,8 +7,11 @@ import {
   type ChangeEvent,
   type CSSProperties,
 } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import { readerTitleOf, READER_BODY_MAX, type ReaderDoc, type ReaderFormat } from '@relay/shared';
+import { DropOverlay } from '@/components/dropzone/DropOverlay';
+import { useDropzone } from '@/components/dropzone/useDropzone';
 import { PageTitle } from '@/components/PageTitle';
 import { TimeAgo } from '@/components/TimeAgo';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -139,6 +142,9 @@ function Library({ onOpen }: { onOpen: (id: string) => void }) {
   );
 }
 
+/** What the new-doc form opens: Markdown or plain text. */
+const READER_ACCEPT = ['.md', '.markdown', '.mdx', '.txt', 'text/markdown', 'text/plain'] as const;
+
 function NewDoc({
   onCreated,
   onCancel,
@@ -146,6 +152,7 @@ function NewDoc({
   onCreated: (id: string) => void;
   onCancel: () => void;
 }) {
+  const { t } = useTranslation();
   const create = useCreateReaderDoc();
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
@@ -153,21 +160,32 @@ function NewDoc({
   const [fileError, setFileError] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
 
-  const onFile = (e: ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
-    e.target.value = '';
-    if (!f) return;
+  const load = (f: File) => {
     if (f.size > READER_BODY_MAX) {
-      setFileError('That file is too large to keep (1 MB of text at most).');
+      setFileError(t('shell.upload.readerTooLarge'));
       return;
     }
     setFileError(null);
     void f.text().then((text) => {
       setBody(text);
       setFormat(formatOf(f.name));
-      setTitle((t) => t || readerTitleOf(text, f.name.replace(/\.[^.]+$/, '')));
+      setTitle((cur) => cur || readerTitleOf(text, f.name.replace(/\.[^.]+$/, '')));
     });
   };
+  const onFile = (e: ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (f) load(f);
+  };
+  const dz = useDropzone(
+    {
+      accept: [...READER_ACCEPT],
+      maxFiles: 1,
+      acceptLabel: t('shell.upload.textLabel'),
+    },
+    (files) => load(files[0]!),
+    setFileError,
+  );
 
   const save = () =>
     create.mutate(
@@ -176,7 +194,12 @@ function NewDoc({
     );
 
   return (
-    <div className="grid gap-3 rounded-surface border bg-card p-4">
+    <div className="relative grid gap-3 rounded-surface border bg-card p-4" {...dz.bind}>
+      <DropOverlay
+        drag={dz.drag}
+        title={t('shell.dropzone.openFile')}
+        hint={t('shell.upload.textHint')}
+      />
       <div className="flex flex-wrap items-center gap-2">
         <Input
           value={title}
@@ -187,12 +210,12 @@ function NewDoc({
         <input
           ref={file}
           type="file"
-          accept=".md,.markdown,.mdx,.txt,text/markdown,text/plain"
+          accept={READER_ACCEPT.join(',')}
           className="hidden"
           onChange={onFile}
         />
         <Button variant="outline" onClick={() => file.current?.click()}>
-          <FileUp className="size-4" /> Open file
+          <FileUp className="size-4" /> {t('shell.upload.openFileButton')}
         </Button>
       </div>
       <Textarea

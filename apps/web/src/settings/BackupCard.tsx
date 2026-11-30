@@ -6,6 +6,8 @@ import {
   CONFIG_PASSPHRASE_MIN,
   type ConfigImportPreview,
 } from '@relay/shared';
+import { DropOverlay } from '@/components/dropzone/DropOverlay';
+import { useDropzone } from '@/components/dropzone/useDropzone';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
@@ -219,7 +221,7 @@ function ImportSection() {
     applier.reset();
     if (!picked) return;
     if (picked.size > CONFIG_FILE_MAX_BYTES) {
-      setFileError('This file is too large to be a config export.');
+      setFileError(t('shell.upload.configTooLarge'));
       return;
     }
     try {
@@ -230,12 +232,27 @@ function ImportSection() {
         (content as { secrets?: unknown }).secrets != null;
       setFile({ name: picked.name, content, sealed });
     } catch {
-      setFileError('This file is not valid JSON.');
+      setFileError(t('shell.upload.notJson'));
     }
   };
 
+  const dz = useDropzone(
+    {
+      accept: ['application/json', '.json'],
+      maxFiles: 1,
+      acceptLabel: t('shell.upload.jsonLabel'),
+    },
+    (files) => void onPick(files[0]),
+    setFileError,
+  );
+
   return (
-    <div className="grid gap-3">
+    <div className="relative grid gap-3 rounded-surface" {...dz.bind}>
+      <DropOverlay
+        drag={dz.drag}
+        title={t('shell.dropzone.pickFile')}
+        hint={t('shell.upload.jsonHint')}
+      />
       <h3 className="text-sm font-medium">Import config</h3>
       <p className="text-xs text-muted-foreground">
         The file is checked first and you see what would change. Nothing is written until you
@@ -243,7 +260,7 @@ function ImportSection() {
         are kept. The import is recorded in Audit.
       </p>
       <div className="grid max-w-md gap-1.5">
-        <Label htmlFor="import-file">Config file</Label>
+        <Label htmlFor="import-file">{t('shell.upload.configFile')}</Label>
         <Input
           id="import-file"
           ref={input}

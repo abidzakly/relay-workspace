@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { FileUp } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { DropOverlay } from '@/components/dropzone/DropOverlay';
+import { useDropzone } from '@/components/dropzone/useDropzone';
 import { PickRow, PickTag } from '@/components/PickRow';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -15,9 +18,11 @@ import { PageLoader } from '@/components/loading';
  * pick, the OAuth client read from its downloaded JSON, and the folders a service account can see.
  */
 
+const KEY_FILE_MAX_BYTES = 64 * 1024;
+
 /** Reads a picked file as text (a key or client JSON is a few KB). */
-function readText(file: File): Promise<string> {
-  return file.size > 64 * 1024 ? Promise.reject(new Error('That file is too large.')) : file.text();
+function readText(file: File, tooLarge: string): Promise<string> {
+  return file.size > KEY_FILE_MAX_BYTES ? Promise.reject(new Error(tooLarge)) : file.text();
 }
 
 function FilePick({
@@ -29,8 +34,23 @@ function FilePick({
   busy?: boolean;
   onText: (text: string) => void;
 }) {
+  const { t } = useTranslation();
   const input = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
+  const read = (f: File) => {
+    setError(null);
+    readText(f, t('shell.upload.fileTooLarge')).then(onText, (err: Error) => setError(err.message));
+  };
+  const dz = useDropzone(
+    {
+      accept: ['application/json', '.json'],
+      maxFiles: 1,
+      acceptLabel: t('shell.upload.jsonLabel'),
+      ...(busy ? { disabled: busy } : {}),
+    },
+    (files) => read(files[0]!),
+    setError,
+  );
   return (
     <div className="grid gap-1.5">
       <input
@@ -41,12 +61,10 @@ function FilePick({
         onChange={(e) => {
           const f = e.target.files?.[0];
           e.target.value = '';
-          if (!f) return;
-          setError(null);
-          readText(f).then(onText, (err: Error) => setError(err.message));
+          if (f) read(f);
         }}
       />
-      <div>
+      <div className="relative w-fit rounded-control" {...dz.bind}>
         <Button
           type="button"
           variant="outline"
@@ -54,8 +72,9 @@ function FilePick({
           onClick={() => input.current?.click()}
         >
           <FileUp aria-hidden />
-          {busy ? 'Reading…' : label}
+          {busy ? t('shell.upload.reading') : label}
         </Button>
+        <DropOverlay drag={dz.drag} title={t('shell.dropzone.pickFile')} compact />
       </div>
       {error ? <p className="text-xs text-destructive">{error}</p> : null}
     </div>
