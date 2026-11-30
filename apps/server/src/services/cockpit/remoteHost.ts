@@ -1,4 +1,4 @@
-import type { CommitResult, SquashResult, WsCommit } from './branchOps';
+import type { CommitResult, SquashOptions, SquashResult, WsCommit } from './branchOps';
 import {
   AgentRefusedError,
   AgentUnreachableError,
@@ -220,8 +220,18 @@ export class RemoteCockpitHost implements CockpitHost {
   wsLog(ref: WsRef, base: string): Promise<WsCommit[]> {
     return this.ws('log', { ref, base });
   }
-  wsSquashForMr(ref: WsRef, branch: string, base: string): Promise<SquashResult> {
-    return this.ws('squash-for-mr', { ref, branch, base }, 3 * 60_000);
+  wsSquashForMr(
+    ref: WsRef,
+    branch: string,
+    base: string,
+    opts?: SquashOptions,
+  ): Promise<SquashResult> {
+    // An older host agent drops `restack` and refuses with `has_children` again: nothing is rewritten.
+    return this.ws(
+      'squash-for-mr',
+      { ref, branch, base, ...(opts?.restack ? { restack: true } : {}) },
+      3 * 60_000,
+    );
   }
   wsRebaseOnto(ref: WsRef, parent: string): Promise<RebaseResult> {
     return this.ws('rebase-onto', { ref, parent }, 3 * 60_000);

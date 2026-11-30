@@ -1,4 +1,4 @@
-import { commitTree, squashForMr, wsLog } from './branchOps';
+import { commitTree, type SquashOptions, squashForMr, wsLog } from './branchOps';
 import { rebaseOntoOrigin } from './rebaseOps';
 import type {
   CockpitSession,
@@ -350,8 +350,8 @@ export class LocalCockpitHost implements CockpitHost {
     return wsLog(await this.cwd(ref), base);
   }
 
-  async wsSquashForMr(ref: WsRef, branch: string, base: string) {
-    return squashForMr(await this.cwd(ref), branch, base);
+  async wsSquashForMr(ref: WsRef, branch: string, base: string, opts?: SquashOptions) {
+    return squashForMr(await this.cwd(ref), branch, base, opts);
   }
 
   async wsRebaseOnto(ref: WsRef, parent: string) {

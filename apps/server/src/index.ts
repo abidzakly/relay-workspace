@@ -600,7 +600,8 @@ async function main(): Promise<void> {
         ai,
         deckReview: (source, diff) => decks.branchReview(source, diff),
         testGate: (repoId, branch) => testBench.gate(repoId, branch),
-        squash: (repoId, branch, parent) => benchFlow!.squashForMr(repoId, branch, parent),
+        squash: (repoId, branch, parent, opts) =>
+          benchFlow!.squashForMr(repoId, branch, parent, opts),
         workingTree: (repoId, branch) => benchFlow!.workingTree(repoId, branch),
         markCompleted: (cardId) => cardActions.markCompleted(cardId),
       }),

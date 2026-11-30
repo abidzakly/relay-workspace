@@ -13,6 +13,7 @@ import {
   type MrCreatePreview,
   type MrCreateRequest,
   type MrCreateResult,
+  type MrSquashConflict,
   type MrSummaryOutput,
 } from '@relay/shared';
 import type { AuditWriter } from '../audit/auditLog';
@@ -63,13 +64,22 @@ export interface MrCreateDeps {
   ) => Promise<{ reviewed: boolean; stale: boolean }>;
   /**
    * "1 MR = 1 commit": squash the branch onto its stacked parent (or the base) and push once
-   * with a lease, right before the MR is created. null = nothing done (no workspace has the branch).
+   * with a lease, right before the MR is created. null = nothing done (no workspace has the branch). `restack`
+   * rebuilds the branches built on this one on the squashed commit; without it they make the squash refuse
+   * (`has_children`, `details.children`).
    */
   squash?: (
     repoId: string,
     branch: string,
     parentBranch: string | null,
-  ) => Promise<{ oldHead: string; newHead: string; squashed: number; pushed: boolean } | null>;
+    opts: { restack: boolean },
+  ) => Promise<{
+    oldHead: string;
+    newHead: string;
+    squashed: number;
+    pushed: boolean;
+    restacked?: { branch: string; oldHead: string; newHead: string; pushed: boolean }[];
+  } | null>;
   /** The workspace holding the branch, with its uncommitted changes. null = no workspace has the branch checked out. */
   workingTree?: (repoId: string, branch: string) => Promise<MrCreatePreview['workspace']>;
   /** Test Bench gate: a `ready` run on the current HEAD. Without it, no device test is asked. */
@@ -82,6 +92,14 @@ export interface MrCreateDeps {
 }
 
 const MAX_CHAT_HISTORY_CHARS = 30_000;
+
+/** The branches named by a `has_children` squash refusal (local or remote host), or null for any other error. */
+function childrenOf(e: unknown): string[] | null {
+  const he = e as { code?: unknown; details?: unknown };
+  if (he?.code !== 'has_children') return null;
+  const c = (he.details as { children?: unknown } | undefined)?.children;
+  return Array.isArray(c) && c.length && c.every((x) => typeof x === 'string') ? c : null;
+}
 
 /** The conversation as prompt text; when too long the newest part is kept. Pure. */
 export function renderChatHistory(history: readonly MrChatMessage[]): string {
@@ -212,6 +230,7 @@ export class MrCreateService {
         ? { id: card.id, title: card.title, url: card.url ?? null, status: card.status ?? null }
         : null,
       commitCount: compare.commitCount,
+      commits: compare.commits,
       parents: anc.map((a) => ({ iid: a.iid, branch: a.branch })),
       stackPosition: anc.length + 1,
       warnings,
@@ -222,6 +241,28 @@ export class MrCreateService {
       ...(await this.testState(repoId, branch)),
       workspace: (await this.d.workingTree?.(repoId, branch).catch(() => null)) ?? null,
     };
+  }
+
+  /** The dialog's data for `has_children`: the branch's commits and each child's open MR (read live). */
+  private async squashConflict(
+    repoId: string,
+    p: MrCreatePreview,
+    children: string[],
+  ): Promise<MrSquashConflict> {
+    const svc = this.svc(repoId);
+    let rows: MrSquashConflict['children'];
+    try {
+      rows = await Promise.all(
+        children.map(async (branch) => {
+          const mr = (await svc.listMrs({ state: 'opened', sourceBranch: branch, maxPages: 1 }))
+            .mrs[0];
+          return { branch, mrIid: mr?.iid ?? null, mrUrl: mr?.webUrl ?? null };
+        }),
+      );
+    } catch (e) {
+      return mapGitlabError(e);
+    }
+    return { commits: p.commits, children: rows, canRestack: rows.every((r) => r.mrIid === null) };
   }
 
   private async testState(
@@ -313,13 +354,46 @@ export class MrCreateService {
     const repo = this.d.config.getRepo(req.repoId)!;
     const host = this.d.config.getGlobal().gitlab.host!;
     const dry = this.d.config.isDryRun();
-    // One commit per MR: squash before GitLab sees the MR (never in a dry run: it rewrites the branch).
+    // One commit per MR: squash before GitLab sees the MR (never in a dry run: it rewrites the branch). `keep` = the
+    // user chose to open the MR with the commits as they are.
+    const mode = req.squash ?? 'squash';
     let squash: Awaited<ReturnType<NonNullable<MrCreateDeps['squash']>>> = null;
-    if (!dry && this.d.squash) {
+    if (!dry && this.d.squash && mode !== 'keep') {
       // `parents` is deepest first: the direct parent is the last one.
       const parent = p.parents.at(-1)?.branch ?? null;
+      const run = (restack: boolean) => this.d.squash!(req.repoId, req.branch, parent, { restack });
       try {
-        squash = await this.d.squash(req.repoId, req.branch, parent);
+        try {
+          // `restack` too starts with a plain squash: it names the branches built on this one without rewriting
+          // anything, so their MRs can be checked first.
+          squash = await run(false);
+        } catch (e) {
+          const children = childrenOf(e);
+          if (!children) throw e;
+          const conflict = await this.squashConflict(req.repoId, p, children);
+          if (mode !== 'restack') {
+            throw new MrCreateError(
+              409,
+              'squash_has_children',
+              `This branch has ${p.commitCount} commits and other branches are built on it (${children.join(', ')}). Choose: squash and restack them, or keep the commits. The MR was not created.`,
+              conflict,
+            );
+          }
+          if (!conflict.canRestack) {
+            throw new MrCreateError(
+              409,
+              'restack_blocked',
+              `Not restacked: ${conflict.children
+                .filter((c) => c.mrIid !== null)
+                .map((c) => `${c.branch} has MR !${c.mrIid}`)
+                .join(
+                  ', ',
+                )}. Keep the commits instead, or squash those branches by hand. The MR was not created.`,
+              conflict,
+            );
+          }
+          squash = await run(true);
+        }
       } catch (e) {
         if (e instanceof ActionError) throw e;
         const he = e as { code?: string; status?: number; message?: string };
@@ -354,6 +428,16 @@ export class MrCreateService {
             ...(squash && squash.squashed > 1
               ? { squashed: { commits: squash.squashed, from: squash.oldHead, to: squash.newHead } }
               : {}),
+            ...(squash?.restacked?.length
+              ? {
+                  restacked: squash.restacked.map((r) => ({
+                    branch: r.branch,
+                    from: r.oldHead,
+                    to: r.newHead,
+                  })),
+                }
+              : {}),
+            ...(mode === 'keep' ? { squash: 'kept', commits: p.commitCount } : {}),
             ...(p.testRequired && !p.testOk && req.skipTestReason
               ? { skipTestReason: req.skipTestReason }
               : {}),
