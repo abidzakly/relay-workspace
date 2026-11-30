@@ -120,6 +120,9 @@ export const cockpit = {
     startAgent: 'Start an agent',
     openTerminal: 'Open a terminal',
   },
+  ask: {
+    staleHint: 'Relay restarted since this was asked. Your answer goes to the agent as a message.',
+  },
   phase: {
     label: 'Progress',
     plan: 'Plan',

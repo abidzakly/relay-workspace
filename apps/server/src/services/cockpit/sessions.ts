@@ -28,6 +28,8 @@ import {
   type SessionKind,
   type TestRunProfile,
   type ConversationMode,
+  ConversationCommandSchema,
+  type ConversationCommand,
   type ClaudeBackendProfile,
   isConversationKind,
   ENGINE_CAPS,
@@ -45,6 +47,7 @@ import { CodexConversation } from './codexConversation';
 import { CURSOR_BIN, CURSOR_MODEL } from './cursorCli';
 import { CockpitHostError } from './host';
 import type { PersistedSpec, SessionStore } from './sessionStore';
+import { openAsks, staleReply, type AskEvent } from './staleAsks';
 import {
   PLAYWRIGHT_MCP_NAME,
   playwrightServer,
@@ -147,6 +150,8 @@ interface Live {
   spec?: PersistedSpec;
   /** The user ended it: nothing of it is kept any more. */
   ended?: boolean;
+  /** Asks left open by a restart: their answers go to the resumed agent as messages. */
+  staleAsks?: Map<string, AskEvent>;
 }
 
 interface Spawned {
@@ -829,6 +834,7 @@ export class SessionManager {
         listeners: new Set(),
         bytesSinceInput: 0,
         spec: p.spec,
+        staleAsks: openAsks(p.events),
       });
     }
   }
@@ -847,6 +853,13 @@ export class SessionManager {
     s.info = { ...s.info, ...patch };
     this.persist(s);
     this.emit(s, { t: 'state', session: s.info });
+  }
+
+  /** Session output: kept in the replay ring, on disk for a kept session, and sent to its viewers. */
+  private record(s: Live, data: string): void {
+    const offset = s.ring.append(data);
+    if (s.spec && !s.ended) this.store?.appendEvents(s.info.id, data);
+    this.emit(s, { t: 'data', data, offset });
   }
 
   private persist(s: Live): void {
@@ -1128,12 +1141,10 @@ export class SessionManager {
       // Ignore a process that was replaced (a restart of a kept session).
       if (s.proc !== proc) return;
       watchUrl?.(data);
-      const offset = s.ring.append(data);
-      if (s.spec && !s.ended) this.store?.appendEvents(s.info.id, data);
       s.bytesSinceInput += data.length;
       const wasIdle = s.info.state !== 'running';
       s.info = { ...s.info, lastOutputAt: this.now() };
-      this.emit(s, { t: 'data', data, offset });
+      this.record(s, data);
       if (wasIdle && !isConversation(proc)) {
         this.setState(s, { state: 'running', waiting: false });
       }
@@ -1258,7 +1269,38 @@ export class SessionManager {
     if (s.info.waiting && !isConversation(proc)) {
       this.setState(s, { waiting: false });
     }
-    proc.write(data);
+    for (const d of this.settleStale(s, data) ?? [data]) proc.write(d);
+  }
+
+  /**
+   * An answer to an ask a restart left open: its card closes and the answer goes to the resumed agent as a message
+   * (the new process never asked it). A plain message instead moves on from every such ask. Null: send `data` as is.
+   */
+  private settleStale(s: Live, data: string): string[] | null {
+    const open = s.staleAsks;
+    if (!open?.size) return null;
+    let cmd: ConversationCommand | null = null;
+    try {
+      const parsed = ConversationCommandSchema.safeParse(JSON.parse(data));
+      if (parsed.success) cmd = parsed.data;
+    } catch {
+      return null;
+    }
+    const done = (id: string, outcome: string) =>
+      this.record(s, `${JSON.stringify({ k: 'ask_done', id, outcome })}\n`);
+    if (cmd?.type === 'answer') {
+      const ask = open.get(cmd.id);
+      if (!ask) return null;
+      open.delete(cmd.id);
+      const reply = staleReply(ask, cmd);
+      done(cmd.id, reply.outcome);
+      return reply.commands.map((c) => JSON.stringify(c));
+    }
+    if (cmd?.type === 'prompt') {
+      for (const id of open.keys()) done(id, 'cancelled');
+      open.clear();
+    }
+    return null;
   }
 
   resize(id: string, cols: number, rows: number): void {

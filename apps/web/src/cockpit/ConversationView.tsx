@@ -330,7 +330,16 @@ function QuestionActions({
   );
 }
 
-function AskCard({ ask, onCommand }: { ask: DocAsk; onCommand: (c: ConversationCommand) => void }) {
+function AskCard({
+  ask,
+  paused,
+  onCommand,
+}: {
+  ask: DocAsk;
+  paused: boolean;
+  onCommand: (c: ConversationCommand) => void;
+}) {
+  const { t } = useTranslation();
   if (ask.outcome) {
     return (
       <div className="grid gap-2">
@@ -355,6 +364,7 @@ function AskCard({ ask, onCommand }: { ask: DocAsk; onCommand: (c: ConversationC
       aria-label={ask.summary}
     >
       <p className="text-sm font-semibold text-emphasis">{ask.summary}</p>
+      {paused && <p className="text-xs text-muted-foreground">{t('cockpit.ask.staleHint')}</p>}
       {ask.plan && <Markdown source={ask.plan} className="ck-prose" />}
       {ask.detail && (
         <pre className="overflow-x-auto rounded-lg bg-muted p-2.5 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">
@@ -383,11 +393,14 @@ function AskCard({ ask, onCommand }: { ask: DocAsk; onCommand: (c: ConversationC
 function Block({
   item,
   turn,
+  paused,
   onCommand,
 }: {
   item: DocItem;
   /** This item's turn number (1 for the first message). */
   turn: number;
+  /** The host restarted since: an open ask's answer goes to the resumed agent as a message. */
+  paused: boolean;
   onCommand: (c: ConversationCommand) => void;
 }) {
   switch (item.kind) {
@@ -400,7 +413,7 @@ function Block({
     case 'tools':
       return <ToolsLine tools={item.tools} />;
     case 'ask':
-      return <AskCard ask={item.ask} onCommand={onCommand} />;
+      return <AskCard ask={item.ask} paused={paused} onCommand={onCommand} />;
     case 'fallback':
       return <FallbackNote item={item} />;
     case 'notice':
@@ -832,7 +845,7 @@ export function ConversationView({ s, returnTo }: { s: SessionView; returnTo?: s
             {doc.items.map((item, i) =>
               i < foldBefore ? null : (
                 <Fragment key={i}>
-                  <Block item={item} turn={turns[i]!} onCommand={onCommand} />
+                  <Block item={item} turn={turns[i]!} paused={paused} onCommand={onCommand} />
                   {exportCardAfter(doc.items, i, working, s.title)}
                 </Fragment>
               ),

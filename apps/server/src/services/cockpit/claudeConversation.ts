@@ -11,6 +11,7 @@ import {
 import type { NodePtyProcess } from '../ptyBackend';
 import { launchSpec, signalTree } from '../../util/platform';
 import { isModelUnavailable, modelUnavailableReason } from '../ai/modelFallback';
+import { CockpitHostError } from './host';
 
 /**
  * A Claude session as a document instead of a terminal: `claude -p` speaking stream-json over stdio, the same control
@@ -264,16 +265,26 @@ export class ClaudeConversation implements NodePtyProcess {
     this.modeListener = listener;
   }
 
-  /** The session's input: one `ConversationCommand` as JSON. Anything else is ignored, it cannot reach the agent. */
+  /** The session's input: one `ConversationCommand` as JSON. Anything else is refused, it cannot reach the agent. */
   write(data: string): void {
     let parsed: unknown;
     try {
       parsed = JSON.parse(data);
     } catch {
-      return;
+      parsed = null;
     }
     const cmd = ConversationCommandSchema.safeParse(parsed);
-    if (cmd.success) this.run(cmd.data);
+    if (!cmd.success) {
+      throw new CockpitHostError('bad_input', 'The agent could not read that input.', 400);
+    }
+    if (this.exited) {
+      throw new CockpitHostError(
+        'session_exited',
+        'The agent has stopped. Send it a message.',
+        409,
+      );
+    }
+    this.run(cmd.data);
   }
 
   kill(): void {
@@ -364,7 +375,13 @@ export class ClaudeConversation implements NodePtyProcess {
 
   private answer(cmd: Extract<ConversationCommand, { type: 'answer' }>): void {
     const pending = this.asks.get(cmd.id);
-    if (!pending) return;
+    if (!pending) {
+      throw new CockpitHostError(
+        'ask_gone',
+        'This question is no longer open: it was already answered or the agent moved on.',
+        409,
+      );
+    }
     this.asks.delete(cmd.id);
     const reply = (response: Json) =>
       this.send({
