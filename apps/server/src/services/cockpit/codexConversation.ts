@@ -11,6 +11,7 @@ import { launchSpec, signalTree } from '../../util/platform';
 import { isModelUnavailable, modelUnavailableReason } from '../ai/modelFallback';
 import { AGENT_RULES } from './agentRules';
 import { toolSummary, type ConversationStatus } from './claudeConversation';
+import { CockpitHostError } from './host';
 
 /**
  * A Codex session as a document, like `CursorConversation`: every turn is one `codex exec --json` run, the first one
@@ -242,7 +243,13 @@ export class CodexConversation implements NodePtyProcess {
   }
 
   private answer(cmd: Extract<ConversationCommand, { type: 'answer' }>): void {
-    if (cmd.id !== this.pendingPlan) return;
+    if (cmd.id !== this.pendingPlan) {
+      throw new CockpitHostError(
+        'ask_gone',
+        'This question is no longer open: it was already answered or the agent moved on.',
+        409,
+      );
+    }
     this.pendingPlan = null;
     if (cmd.allow) {
       this.emit({ k: 'ask_done', id: cmd.id, outcome: 'approved' });

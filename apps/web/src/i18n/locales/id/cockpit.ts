@@ -121,6 +121,10 @@ export const cockpit: Messages<typeof en> = {
     startAgent: 'Mulai agen',
     openTerminal: 'Buka terminal',
   },
+  ask: {
+    staleHint:
+      'Relay dimulai ulang sejak pertanyaan ini muncul. Jawabanmu dikirim ke agen sebagai pesan.',
+  },
   phase: {
     label: 'Progres',
     plan: 'Rencana',

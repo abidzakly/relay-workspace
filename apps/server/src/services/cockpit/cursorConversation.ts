@@ -10,6 +10,7 @@ import type { NodePtyProcess } from '../ptyBackend';
 import { launchSpec, signalTree } from '../../util/platform';
 import { isModelUnavailable, modelUnavailableReason } from '../ai/modelFallback';
 import { toolSummary, type ConversationStatus } from './claudeConversation';
+import { CockpitHostError } from './host';
 
 /**
  * A Cursor session as a document, like `ClaudeConversation`. `cursor-agent` has no stdin protocol, so every turn is one
@@ -286,7 +287,13 @@ export class CursorConversation implements NodePtyProcess {
   }
 
   private answer(cmd: Extract<ConversationCommand, { type: 'answer' }>): void {
-    if (cmd.id !== this.pendingPlan) return;
+    if (cmd.id !== this.pendingPlan) {
+      throw new CockpitHostError(
+        'ask_gone',
+        'This question is no longer open: it was already answered or the agent moved on.',
+        409,
+      );
+    }
     this.pendingPlan = null;
     if (cmd.allow) {
       this.emit({ k: 'ask_done', id: cmd.id, outcome: 'approved' });
