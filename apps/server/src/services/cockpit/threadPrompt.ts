@@ -35,6 +35,16 @@ export function figmaToolsSection(tools: { write: boolean } | null): string | nu
   ].join('\n');
 }
 
+/** A tool the Start dialog offered but the user left empty: the agent must not use it or ask about it. */
+export type SkippedTool = 'Figma';
+
+/** The override line for tools left empty in the dialog, or '' when none were. */
+function skippedToolsNote(skipped: readonly SkippedTool[] | undefined): string {
+  if (!skipped || skipped.length === 0) return '';
+  const names = skipped.join(' or ');
+  return `- I did not pick anything from ${names} for this session, on purpose: do not use ${names}, do not ask me about ${skipped.length > 1 ? 'them' : 'it'}, and do not list ${skipped.length > 1 ? 'them' : 'it'} as open questions.\n`;
+}
+
 export interface CardStartBody {
   markdown: string;
   truncated: boolean;
@@ -64,6 +74,8 @@ export function cardStartPrompt(card: {
   figma?: { write: boolean } | null;
   /** Stacked start: the branch was made from another card's branch, after that card's agent pushed its work. */
   stackedOn?: { title: string; branch: string } | null;
+  /** Tools the user left empty in the Start dialog. */
+  skipped?: readonly SkippedTool[];
 }): string {
   const push = card.replaced
     ? `git push --force-with-lease -u origin ${card.branchName}`
@@ -102,7 +114,7 @@ ${failed.map((f) => `- ${f}`).join('\n')}`);
 These points override the workflow file for this session:
 - The card status is already "In Progress" and the branch already exists: skip the steps that set them up.
 - Finish by pushing: ${push}
-${card.stackedOn ? `- This branch stacks on ${card.stackedOn.branch} (card "${card.stackedOn.title}"): its work is already here. Build on top of it, do not redo or revert it. The MR will target ${card.stackedOn.branch}.\n` : ''}${card.reused ? `- The branch existed before this start: look at its commits (git log ${card.base}..HEAD) and build on them instead of starting over.\n` : ''}${card.replaced ? `- The branch existed before and was just reset to ${card.base}; origin may still hold the old commits. Do not merge or pull them in: the force push replaces them.\n` : ''}- Do NOT create a merge request and do not run mrc. I review the pushed branch first and open the MR myself.
+${card.stackedOn ? `- This branch stacks on ${card.stackedOn.branch} (card "${card.stackedOn.title}"): its work is already here. Build on top of it, do not redo or revert it. The MR will target ${card.stackedOn.branch}.\n` : ''}${card.reused ? `- The branch existed before this start: look at its commits (git log ${card.base}..HEAD) and build on them instead of starting over.\n` : ''}${card.replaced ? `- The branch existed before and was just reset to ${card.base}; origin may still hold the old commits. Do not merge or pull them in: the force push replaces them.\n` : ''}${skippedToolsNote(card.skipped)}- Do NOT create a merge request and do not run mrc. I review the pushed branch first and open the MR myself.
 
 This session starts in plan mode. Read the card, the attachments and the relevant code, then present a plan for my approval:
 1. **Requirements**: a numbered list of everything this card asks for, merged from ALL of it: acceptance criteria, requirements, tasks, notes, description, to-dos, tables, images and my instructions. Acceptance criteria are often only a subset: an item that appears only in another section is still a requirement. Merge duplicates. Tag each one [card], [parent], [image] or [mine] by where it comes from, and mark [not in AC] when the card has acceptance criteria that do not cover it.
@@ -405,6 +417,8 @@ export function mrRevisePrompt(i: {
   failedAttachments: readonly string[];
   /** The session has the Figma bridge tools; `write` = it may also edit Figma. */
   figma?: { write: boolean } | null;
+  /** Tools the user left empty in the dialog. */
+  skipped?: readonly SkippedTool[];
 }): string {
   const b = i.branch;
   const extra = i.extraPrompt?.trim() ?? '';
@@ -440,7 +454,7 @@ These points override the workflow file for this session:
 - This session starts in plan mode. Present a plan first: what to change and where, and any open questions. Change files only after I approve it.
 - Work on ${b} only. Do not create, switch or rename branches, and do not ask me which branch to use.
 - Change only what my instructions ask for. Build on the existing commits: do not redo or revert earlier work unless I ask.
-- Add your work as NEW commits on top of ${b}. Do not amend, squash, rebase or force-push.
+${skippedToolsNote(i.skipped)}- Add your work as NEW commits on top of ${b}. Do not amend, squash, rebase or force-push.
 - ${i.mr ? 'Do NOT push. Do not comment on, edit or mark the MR ready on GitLab, and do not run mrc. I review and test the commits first, then push myself.' : 'Do NOT push, do not run mrc and do not create the MR. I review and test the commits first, then create the MR myself.'}
 - Stop after the commit and summarize what you changed, commit by commit.
 ${NO_VERIFY}`;

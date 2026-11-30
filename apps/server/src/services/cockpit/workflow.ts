@@ -51,6 +51,7 @@ import {
   extractUploads,
   mrRevisePrompt,
   threadPrompt,
+  type SkippedTool,
   type ThreadAgentMode,
 } from './threadPrompt';
 import type { WorkspaceService } from './workspaces';
@@ -960,7 +961,7 @@ export class CockpitWorkflowService {
         extraPrompt: input.extraPrompt ?? null,
         attachments,
         failedAttachments: failed,
-        figma: ENGINE_CAPS[agent].mcp ? { write: input.figmaWrite === true } : null,
+        ...figmaPrompt(ENGINE_CAPS[agent].mcp, input.figmaWrite === true, attachments),
       }),
     );
     return {
@@ -1239,12 +1240,28 @@ export class CockpitWorkflowService {
         extraPrompt: input.extraPrompt ?? null,
         attachments,
         failedAttachments: failed,
-        figma: ENGINE_CAPS[input.agent].mcp ? { write: input.figmaWrite === true } : null,
+        ...figmaPrompt(ENGINE_CAPS[input.agent].mcp, input.figmaWrite === true, attachments),
         stackedOn: input.stackedOn ?? null,
       }),
     );
     return { ...done, sessionId: s.id };
   }
+}
+
+/**
+ * The Figma part of a start prompt: the tools are described only when the dialog picked Figma (a link, the card's
+ * Figma specs, or write). Left empty = not wanted, and the agent is told not to ask about it.
+ */
+function figmaPrompt(
+  mcp: boolean,
+  write: boolean,
+  attachments: readonly { source: BriefSource }[],
+): { figma: { write: boolean } | null; skipped: SkippedTool[] } {
+  const files = attachments.some((f) => f.source === 'figma');
+  return {
+    figma: mcp && (write || files) ? { write } : null,
+    skipped: write || files ? [] : ['Figma'],
+  };
 }
 
 const PREVIEW_CHARS = 1_500;
