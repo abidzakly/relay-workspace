@@ -2,11 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { AgentKind, CardStartAttachment, QueuedCardStart } from '@relay/shared';
 import type { AppDb } from '../../db';
-import { branchPushes, cardStartQueue, mrs } from '../../db/schema';
+import { cardStartQueue } from '../../db/schema';
 import type { EventBus } from '../../sync/eventBus';
 import type { Logger } from '../../util/logger';
 import { ActionError } from '../actionError';
 import { listCards } from '../notionStore';
+import { branchPushed } from './branchPushed';
 import type { CockpitWorkflowService } from './workflow';
 import type { ExistingBranch } from './workflowOps';
 import type { WorkspaceService } from './workspaces';
@@ -200,26 +201,10 @@ export class CardStartQueueService {
       ?.branchName?.trim();
     try {
       const repoId = this.d.workspaces.get(row.workspaceId).repoId;
-      return !!branch && !!repoId && this.pushed(repoId, branch);
+      return !!branch && !!repoId && branchPushed(this.d.store, repoId, branch);
     } catch {
       return false;
     }
-  }
-
-  /** The parent's branch reached origin: pushed, or it has an MR. */
-  private pushed(repoId: string, branch: string): boolean {
-    const push = this.d.store.db
-      .select({ sha: branchPushes.sha })
-      .from(branchPushes)
-      .where(and(eq(branchPushes.repoId, repoId), eq(branchPushes.branch, branch)))
-      .get();
-    if (push) return true;
-    const mr = this.d.store.db
-      .select({ iid: mrs.iid })
-      .from(mrs)
-      .where(and(eq(mrs.repoId, repoId), eq(mrs.sourceBranch, branch)))
-      .get();
-    return !!mr;
   }
 
   /** Starts every queued card whose parent's branch is pushed. One at a time, like the bulk start. */

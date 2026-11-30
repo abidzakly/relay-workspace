@@ -97,6 +97,7 @@ const WsSchemas = {
     branch: z.string().min(1).max(255),
     base: z.string().min(1).max(262),
   }),
+  'rebase-onto': z.object({ ref: RefSchema, parent: z.string().min(1).max(255) }),
   'cleanup-facts': z.object({ ref: RefSchema, base: z.string().min(1).max(200) }),
   'cleanup-apply': z.object({
     ref: RefSchema,
@@ -226,6 +227,7 @@ export function registerCockpitAgentRoutes(app: FastifyInstance, host: LocalCock
         z.infer<(typeof WsSchemas)['commit']> &
         z.infer<(typeof WsSchemas)['save-attachment']> &
         z.infer<(typeof WsSchemas)['squash-for-mr']> &
+        z.infer<(typeof WsSchemas)['rebase-onto']> &
         z.infer<(typeof WsSchemas)['cleanup-apply']> &
         z.infer<(typeof WsSchemas)['remove-worktree']> &
         z.infer<(typeof WsSchemas)['delete-branch']>;
@@ -285,6 +287,10 @@ export function registerCockpitAgentRoutes(app: FastifyInstance, host: LocalCock
             return await host.wsLog(b.ref, b.base);
           case 'squash-for-mr':
             return await host.wsSquashForMr(b.ref, b.branch, b.base);
+          case 'rebase-onto':
+            if (!host.wsRebaseOnto)
+              return reply.code(404).send({ error: 'unknown op', code: 'not_found' });
+            return await host.wsRebaseOnto(b.ref, b.parent);
           case 'save-attachment':
             return await host.wsSaveAttachment(b.ref, b.group, b.name, b.dataBase64);
           case 'cleanup-facts':

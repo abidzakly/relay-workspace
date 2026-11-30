@@ -65,6 +65,7 @@ import { recordAttachments } from './services/cockpit/attachmentStore';
 import { CardContentService } from './services/cockpit/cardContent';
 import { CockpitWorkflowService } from './services/cockpit/workflow';
 import { CardStartQueueService } from './services/cockpit/cardStartQueue';
+import { SESSION_STACKS_STATE, SessionStacksService } from './services/cockpit/sessionStacks';
 import { defaultClonesRoot, GitExec } from './services/gitExec';
 import { GamificationService } from './services/gamificationService';
 import { HttpClient } from './services/httpClient';
@@ -397,6 +398,21 @@ async function main(): Promise<void> {
   // Stacked bulk starts: a card waits for its parent card's branch to be pushed, then starts from it.
   const startQueue = new CardStartQueueService({ store: app, workflow, workspaces, log, bus });
   startQueue.start();
+  // "Before a session": a planning session waits for a card started ahead of it, then is rebased onto it.
+  const sessionStacks = new SessionStacksService({
+    store: app,
+    state: {
+      load: () => store.getState(SESSION_STACKS_STATE),
+      save: (v) => store.setState(SESSION_STACKS_STATE, v),
+    },
+    host: cockpitHost,
+    sessions,
+    workflow,
+    workspaces,
+    log,
+    bus,
+  });
+  sessionStacks.start();
   const reviewDiff = createDiffReader({
     config: store,
     cache: app,
@@ -571,6 +587,7 @@ async function main(): Promise<void> {
       sessions,
       workflow,
       startQueue,
+      sessionStacks,
       cleanup,
       mrCreate: new MrCreateService({
         config: store,

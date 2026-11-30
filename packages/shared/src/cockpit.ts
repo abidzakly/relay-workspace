@@ -181,6 +181,8 @@ export const CockpitSessionSchema = z.object({
   rows: z.number().int(),
   /** The board card this session works on (started from a card). */
   cardId: z.string().max(64).optional(),
+  /** An agent that still plans: its plan is not approved yet, so it has not changed files. */
+  planning: z.boolean().optional(),
   /**
    * Its process is gone (host restart) but its chat is kept: the next message starts the agent again and resumes the
    * same conversation. Kept until the user ends the session.
@@ -372,5 +374,25 @@ export interface QueuedCardStart {
   errorCode: string | null;
   sessionId: string | null;
   startedWorkspaceId: string | null;
+  createdAt: number;
+}
+
+/**
+ * A card started before a session that was still planning (Start card, "Before a session"). The session waits for the
+ * new card's branch to be pushed, is then rebased onto it, and only then may its plan be approved.
+ */
+export interface SessionStackLink {
+  id: string;
+  /** The session that now comes after the new card. */
+  childSessionId: string;
+  childCardId: string;
+  childTitle: string;
+  childWorkspaceId: string;
+  parentCardId: string;
+  parentTitle: string;
+  parentBranch: string;
+  /** `waiting` for the parent's push, `rebased` onto it, or `failed` (rebase conflict, git error). */
+  state: 'waiting' | 'rebased' | 'failed';
+  error: string | null;
   createdAt: number;
 }

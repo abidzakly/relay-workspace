@@ -1,5 +1,6 @@
-import { Rocket, Sparkles } from 'lucide-react';
+import { ListPlus, Rocket, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { type Workspace, type AgentKind } from '@relay/shared';
 import { AgentOptions, useInstalledAgents } from '@/lib/agentPicker';
 import { PickRow, PickTag } from '@/components/PickRow';
@@ -18,7 +19,13 @@ import { useApplyWrite, usePreviewWrite } from '@/lib/cardApi';
 import { useSettings } from '@/lib/settingsApi';
 import { useStateSnapshot } from '@/lib/stateApi';
 import { GeneratedBy } from '@/components/GeneratedBy';
-import { useBases, useBaseSuggest, useCardStart } from '@/lib/workflowApi';
+import {
+  useBases,
+  useBaseSuggest,
+  useCardStart,
+  useEnqueueCardStart,
+  useInsertBefore,
+} from '@/lib/workflowApi';
 import {
   briefAttachments,
   CardBrief,
@@ -30,11 +37,14 @@ import {
 import { DirtyTreePanel } from './DirtyTreePanel';
 import { ExistingBranchPrompt } from './ExistingBranchPrompt';
 import { Spinner } from '@/components/loading';
+import { OrderModePicker, OrderTargetList, useOrderTargets, type OrderMode } from './RunningOrder';
 
 /**
  * Card start from the app: pick a card (or arrive with one from the Board) → ALWAYS choose
  * the base branch (the base, a branch with an open MR, or ask AI) → status In Progress (the usual preview + token write)
  * → `git checkout -b <Branch formula> <base>` → an agent session that follows the repo's `ruleset/` and stops at the push.
+ * The order can also follow the work already running: after a card session (queued until its branch is pushed), or
+ * before one that still plans (that session waits and is rebased onto this card's branch).
  */
 export function StartCardDialog({
   ws,
@@ -52,10 +62,17 @@ export function StartCardDialog({
   onClose: () => void;
   onStarted: (sessionId: string | null, workspaceId: string) => void;
 }) {
+  const { t } = useTranslation();
   const state = useStateSnapshot();
   const preview = usePreviewWrite();
   const apply = useApplyWrite();
-  const start = useCardStart();
+  const direct = useCardStart();
+  const enqueue = useEnqueueCardStart();
+  const insert = useInsertBefore();
+  const [mode, setMode] = useState<OrderMode>('branch');
+  const [targetCardId, setTargetCardId] = useState<string | null>(null);
+  // Whichever start this order uses: its error and pending state drive the panels below.
+  const start = mode === 'after' ? enqueue : mode === 'before' ? insert : direct;
   const suggest = useBaseSuggest();
   const [filter, setFilter] = useState('');
   const [pickedCardId, setPickedCardId] = useState<string | null>(null);
@@ -92,8 +109,11 @@ export function StartCardDialog({
   // The answer belongs to one card in one workspace: it must not carry over.
   useEffect(() => {
     setBase('');
+    setTargetCardId(null);
     suggest.reset();
-    start.reset();
+    direct.reset();
+    enqueue.reset();
+    insert.reset();
   }, [workspaceId, cardId, open]);
 
   const workspace = workspaces.find((w) => w.id === workspaceId) ?? ws;
@@ -116,6 +136,13 @@ export function StartCardDialog({
       .slice(0, 40);
   }, [allCards, filter, workspace.repoId]);
   const busy = encoding || preview.isPending || apply.isPending || start.isPending;
+  const targets = useOrderTargets(cardId, workspace.repoId ?? null);
+  const target = targets.find((x) => x.cardId === targetCardId) ?? null;
+  const targetOk =
+    mode === 'branch' ||
+    (!!target && (mode === 'after' || (target.phase === 'planning' && !!target.sessionId)));
+  // A queued card starts from its parent's branch; the other two need a base.
+  const needsBase = mode !== 'after';
 
   /** The brief as the API takes it; files are read only now, right before the start. */
   const withBrief = async () => {
@@ -131,7 +158,7 @@ export function StartCardDialog({
         ...figmaWriteRequest(brief, agent),
       };
     } catch (e) {
-      setEncodeError(`Could not read a file: ${(e as Error).message}`);
+      setEncodeError(t('cockpit.startCard.fileError', { message: (e as Error).message }));
       return null;
     } finally {
       setEncoding(false);
@@ -141,53 +168,60 @@ export function StartCardDialog({
   const branchExists = start.error instanceof ApiError && start.error.code === 'branch_exists';
   const treeDirty = start.error instanceof ApiError && start.error.code === 'ws_dirty';
 
-  /** After the tree was stashed or discarded: the status write (if any) already ran, so only the start is retried. */
-  const startAfterClean = async () => {
-    if (!card || !base) return;
-    const extra = await withBrief();
-    if (!extra) return;
-    start.mutate(
-      { cardId: card.id, workspaceId, base, agent: agent || null, ...extra },
-      {
-        onSuccess: (r) => {
-          onStarted(r.sessionId, workspaceId);
-          onClose();
+  /** The start for the chosen order. `existing` answers a branch clash; a dirty tree was cleaned before a retry. */
+  const launch = (extra: Awaited<ReturnType<typeof withBrief>>, existing?: 'replace' | 'reuse') => {
+    if (!card || !extra) return;
+    const done = (sessionId: string | null, ws: string) => {
+      onStarted(sessionId, ws);
+      onClose();
+    };
+    if (mode === 'after') {
+      if (!target || !agent) return;
+      enqueue.mutate(
+        {
+          cardId: card.id,
+          parentCardId: target.cardId,
+          workspaceId,
+          agent,
+          ...extra,
         },
-      },
-    );
+        { onSuccess: () => done(null, workspaceId) },
+      );
+      return;
+    }
+    if (!base) return;
+    const body = {
+      cardId: card.id,
+      workspaceId,
+      base,
+      agent: agent || null,
+      ...(existing ? { existing } : {}),
+      ...extra,
+    };
+    if (mode === 'before') {
+      if (!target?.sessionId) return;
+      insert.mutate(
+        { ...body, beforeSessionId: target.sessionId },
+        { onSuccess: (r) => done(r.sessionId, r.workspaceId) },
+      );
+      return;
+    }
+    direct.mutate(body, { onSuccess: (r) => done(r.sessionId, workspaceId) });
   };
+
+  /** After the tree was stashed or discarded: the status write (if any) already ran, so only the start is retried. */
+  const startAfterClean = async () => launch(await withBrief());
 
   /** The branch already exists and the user chose what to do with it: only the start is retried. */
-  const startWithExisting = async (existing: 'replace' | 'reuse') => {
-    if (!card || !base) return;
-    const extra = await withBrief();
-    if (!extra) return;
-    start.mutate(
-      { cardId: card.id, workspaceId, base, agent: agent || null, existing, ...extra },
-      {
-        onSuccess: (r) => {
-          onStarted(r.sessionId, workspaceId);
-          onClose();
-        },
-      },
-    );
-  };
+  const startWithExisting = async (existing: 'replace' | 'reuse') =>
+    launch(await withBrief(), existing);
 
   const go = async () => {
-    if (!card || !base) return;
+    if (!card || (needsBase && !base) || !targetOk) return;
     // Files are read before the status write: a bad file must not leave the card In Progress with no agent.
     const extra = await withBrief();
     if (!extra) return;
-    const begin = () =>
-      start.mutate(
-        { cardId: card.id, workspaceId, base, agent: agent || null, ...extra },
-        {
-          onSuccess: (r) => {
-            onStarted(r.sessionId, workspaceId);
-            onClose();
-          },
-        },
-      );
+    const begin = () => launch(extra);
     if (/in progress/i.test(card.status ?? '')) return begin();
     preview.mutate(
       { kind: 'status', cardId: card.id, to: 'In Progress' },
@@ -208,11 +242,13 @@ export function StartCardDialog({
     <Dialog open={open} onOpenChange={(o) => !o && !busy && onClose()}>
       <DialogContent className="top-auto bottom-0 w-full sm:w-[calc(100%-1.5rem)] max-h-[90dvh] max-w-none translate-y-0 overflow-y-auto rounded-t-sheet rounded-b-none sm:bottom-auto sm:top-1/2 sm:max-w-lg sm:-translate-y-1/2 sm:rounded-sheet">
         <DialogHeader>
-          <DialogTitle>{resuming ? 'Continue card' : 'Start card'}</DialogTitle>
+          <DialogTitle>
+            {resuming ? t('cockpit.startCard.titleResume') : t('cockpit.startCard.title')}
+          </DialogTitle>
           <DialogDescription>
             {resuming
-              ? "The card is already In Progress, so its status stays. Creates the branch from the Branch formula, then opens an agent in plan mode. After you approve its plan, it follows the repo's ruleset and pushes without creating an MR."
-              : "Sets the status to In Progress, creates the branch from the Branch formula, then opens an agent in plan mode. After you approve its plan, it follows the repo's ruleset and pushes without creating an MR."}
+              ? t('cockpit.startCard.descriptionResume')
+              : t('cockpit.startCard.description')}
           </DialogDescription>
         </DialogHeader>
         {givenCardId ? (
@@ -223,12 +259,14 @@ export function StartCardDialog({
                   {card.title}
                 </span>
                 <span className="block font-mono text-2xs text-muted-foreground [overflow-wrap:anywhere]">
-                  {card.branchName ?? 'No Branch formula'} · {card.status ?? '—'}
+                  {card.branchName ?? t('cockpit.startCard.noBranch')} · {card.status ?? '—'}
                 </span>
               </>
             ) : (
               <span className="text-sm text-muted-foreground">
-                {state.isPending ? 'Loading the card…' : 'This card is not in the cache.'}
+                {state.isPending
+                  ? t('cockpit.startCard.loadingCard')
+                  : t('cockpit.startCard.notCached')}
               </span>
             )}
           </div>
@@ -237,7 +275,7 @@ export function StartCardDialog({
             <Input
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
-              placeholder="Search cards…"
+              placeholder={t('cockpit.startCard.search')}
             />
             <ul className="grid max-h-56 gap-1.5 overflow-y-auto p-0.5">
               {cards.map((c) => (
@@ -254,14 +292,14 @@ export function StartCardDialog({
                 </li>
               ))}
               {state.data && cards.length === 0 && (
-                <p className="text-sm text-muted-foreground">No matching cards.</p>
+                <p className="text-sm text-muted-foreground">{t('cockpit.startCard.noCards')}</p>
               )}
             </ul>
           </>
         )}
         <div className="grid gap-2 sm:grid-cols-2">
           <label className="grid gap-1 text-xs text-muted-foreground">
-            Workspace
+            {t('cockpit.startCard.workspace')}
             <Select value={workspaceId} onChange={(e) => setWorkspaceId(e.target.value)}>
               {workspaces.map((w) => (
                 <option key={w.id} value={w.id}>
@@ -271,60 +309,97 @@ export function StartCardDialog({
             </Select>
           </label>
           <label className="grid gap-1 text-xs text-muted-foreground">
-            Agent
+            {t('cockpit.startCard.agent')}
             <Select value={agent} onChange={(e) => setAgent(e.target.value as typeof agent)}>
               <AgentOptions agents={agents} />
-              <option value="">No agent</option>
+              <option value="">{t('cockpit.startCard.noAgent')}</option>
             </Select>
           </label>
         </div>
         <fieldset className="grid gap-1.5">
-          <div className="flex items-center gap-2">
-            <legend className="text-sm font-medium">Start from which branch?</legend>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="ml-auto h-7 text-xs"
-              disabled={!card || suggest.isPending}
-              onClick={() =>
-                card &&
-                suggest.mutate(
-                  { cardId: card.id, workspaceId },
-                  { onSuccess: (r) => setBase(r.base) },
-                )
-              }
-            >
-              {suggest.isPending ? (
-                <Spinner className="size-3.5" aria-hidden />
-              ) : (
-                <Sparkles className="size-3.5" aria-hidden />
-              )}
-              Analyze with AI
-            </Button>
-          </div>
-          <div className="grid max-h-52 gap-1.5 overflow-y-auto p-0.5">
-            {(bases.data ?? []).map((b) => (
-              <PickRow
-                key={b.name}
-                size="sm"
-                selected={base === b.name}
-                onSelect={() => setBase(b.name)}
-                title={<span className="font-mono text-xs">{b.label}</span>}
-                trailing={suggest.data?.base === b.name ? <PickTag em>AI pick</PickTag> : null}
-                pickedLabel=""
+          <legend className="mb-1.5 text-sm font-medium">
+            {t('cockpit.startCard.order.legend')}
+          </legend>
+          <OrderModePicker
+            value={mode}
+            onChange={(m) => {
+              setMode(m);
+              setTargetCardId(null);
+            }}
+            disabled={busy}
+          />
+          {mode !== 'branch' && (
+            <>
+              <p className="text-xs text-muted-foreground">
+                {t(`cockpit.startCard.order.${mode}Hint`)}
+              </p>
+              <OrderTargetList
+                mode={mode}
+                targets={targets}
+                value={targetCardId}
+                onChange={setTargetCardId}
               />
-            ))}
-            {bases.isPending && <Spinner className="size-4" />}
-          </div>
-          {suggest.data && <p className="text-xs text-muted-foreground">{suggest.data.reason}</p>}
-          {suggest.data?.generatedBy && <GeneratedBy by={suggest.data.generatedBy} />}
-          {(bases.error || suggest.error) && (
-            <p className="text-xs text-destructive">
-              {describeError(bases.error ?? suggest.error)}
-            </p>
+              {mode === 'after' && !agent && (
+                <p className="text-xs text-destructive">
+                  {t('cockpit.startCard.order.needsAgent')}
+                </p>
+              )}
+            </>
           )}
         </fieldset>
+        {needsBase && (
+          <fieldset className="grid gap-1.5">
+            <div className="flex items-center gap-2">
+              <legend className="text-sm font-medium">{t('cockpit.startCard.baseLegend')}</legend>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="ml-auto h-7 text-xs"
+                disabled={!card || suggest.isPending}
+                onClick={() =>
+                  card &&
+                  suggest.mutate(
+                    { cardId: card.id, workspaceId },
+                    { onSuccess: (r) => setBase(r.base) },
+                  )
+                }
+              >
+                {suggest.isPending ? (
+                  <Spinner className="size-3.5" aria-hidden />
+                ) : (
+                  <Sparkles className="size-3.5" aria-hidden />
+                )}
+                {t('cockpit.startCard.analyze')}
+              </Button>
+            </div>
+            <div className="grid max-h-52 gap-1.5 overflow-y-auto p-0.5">
+              {(bases.data ?? []).map((b) => (
+                <PickRow
+                  key={b.name}
+                  size="sm"
+                  selected={base === b.name}
+                  onSelect={() => setBase(b.name)}
+                  title={<span className="font-mono text-xs">{b.label}</span>}
+                  trailing={
+                    suggest.data?.base === b.name ? (
+                      <PickTag em>{t('cockpit.startCard.aiPick')}</PickTag>
+                    ) : null
+                  }
+                  pickedLabel=""
+                />
+              ))}
+              {bases.isPending && <Spinner className="size-4" />}
+            </div>
+            {suggest.data && <p className="text-xs text-muted-foreground">{suggest.data.reason}</p>}
+            {suggest.data?.generatedBy && <GeneratedBy by={suggest.data.generatedBy} />}
+            {(bases.error || suggest.error) && (
+              <p className="text-xs text-destructive">
+                {describeError(bases.error ?? suggest.error)}
+              </p>
+            )}
+          </fieldset>
+        )}
         {agent && (
           <CardBrief
             cardId={card?.id ?? null}
@@ -336,12 +411,23 @@ export function StartCardDialog({
         )}
         <Button
           disabled={
-            !card?.branchName || !base || busy || (!!agent && !!figmaLinkProblem(brief.figmaUrl))
+            !card?.branchName ||
+            (needsBase && !base) ||
+            !targetOk ||
+            (mode === 'after' && !agent) ||
+            busy ||
+            (!!agent && !!figmaLinkProblem(brief.figmaUrl))
           }
           onClick={() => void go()}
         >
-          {busy ? <Spinner className="size-4" /> : <Rocket className="size-4" />}
-          Start
+          {busy ? (
+            <Spinner className="size-4" />
+          ) : mode === 'after' ? (
+            <ListPlus className="size-4" />
+          ) : (
+            <Rocket className="size-4" />
+          )}
+          {mode === 'after' ? t('cockpit.startCard.queue') : t('cockpit.startCard.start')}
         </Button>
         {(preview.error || apply.error || (start.error && !treeDirty && !branchExists)) && (
           <p className="text-sm text-destructive">
