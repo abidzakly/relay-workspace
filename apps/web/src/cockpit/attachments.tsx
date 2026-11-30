@@ -1,6 +1,8 @@
 import { FileText, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { CardStartAttachment } from '@relay/shared';
+import { i18n } from '@/i18n';
 import { toBase64 } from '@/lib/base64';
 
 /** Files the agent opens: Start with agent, Make more changes, and the Cockpit chat. */
@@ -23,11 +25,15 @@ export function addFiles(
   const problems: string[] = [];
   for (const file of list) {
     if (files.length >= ATTACH_FILES_MAX) {
-      problems.push(`At most ${ATTACH_FILES_MAX} files.`);
+      problems.push(i18n.t('shell.upload.tooManyFiles', { count: ATTACH_FILES_MAX }));
       break;
     }
     if (file.size > ATTACH_FILE_MAX_BYTES) {
-      problems.push(`${file.name || 'The pasted file'} is over 5 MB.`);
+      problems.push(
+        i18n.t('shell.upload.fileOver5mb', {
+          name: file.name || i18n.t('shell.upload.pastedFile'),
+        }),
+      );
       continue;
     }
     if (file.size === 0) continue;
@@ -83,6 +89,7 @@ export function AttachmentList({
   onRemove: (id: string) => void;
   disabled?: boolean;
 }) {
+  const { t } = useTranslation();
   if (files.length === 0) return null;
   return (
     <ul className="grid gap-1">
@@ -100,13 +107,17 @@ export function AttachmentList({
           ) : (
             <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden />
           )}
-          <span className="min-w-0 flex-1 truncate text-xs">{f.file.name || 'Pasted image'}</span>
+          <span className="min-w-0 flex-1 truncate text-xs">
+            {f.file.name || t('shell.upload.pastedImage')}
+          </span>
           <span className="shrink-0 font-mono text-2xs text-muted-foreground">
             {sizeLabel(f.file.size)}
           </span>
           <button
             type="button"
-            aria-label={`Remove ${f.file.name || 'pasted image'}`}
+            aria-label={t('shell.upload.removeFile', {
+              name: f.file.name || t('shell.upload.pastedImage'),
+            })}
             className="rounded-control p-1 text-muted-foreground hover:bg-accent/50 hover:text-foreground"
             disabled={disabled}
             onClick={() => onRemove(f.id)}

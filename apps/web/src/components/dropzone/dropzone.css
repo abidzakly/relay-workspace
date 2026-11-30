@@ -1,0 +1,94 @@
+/* The drag-over overlay of every upload area (DropOverlay.tsx). Two looks, picked in Settings > Appearance. */
+
+.dz {
+  border-radius: inherit;
+  --dz-tone: var(--foreground);
+}
+.dz[data-reject] {
+  --dz-tone: var(--destructive);
+}
+
+.dz[data-reject] .dz-title {
+  color: var(--destructive);
+}
+
+.dz-mark {
+  color: var(--dz-tone);
+  background: color-mix(in oklch, var(--dz-tone) 12%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in oklch, var(--dz-tone) 22%, transparent);
+}
+
+/* Veil: the area frosts over, with a dashed rim that breathes. */
+.dz-veil {
+  background: color-mix(in oklch, var(--glass-bg) 88%, var(--dz-tone) 4%);
+  -webkit-backdrop-filter: var(--glass-blur-strong);
+  backdrop-filter: var(--glass-blur-strong);
+}
+.dz-veil::before {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border-radius: inherit;
+  border: 1.5px dashed color-mix(in oklch, var(--dz-tone) 55%, transparent);
+  animation: dz-breathe 1.8s ease-in-out infinite;
+}
+.dz-veil.dz-compact::before {
+  inset: 2px;
+}
+.dz-veil[data-reject]::before {
+  animation: none;
+  border-style: solid;
+}
+.dz-veil .dz-mark {
+  animation: dz-bob 1.8s ease-in-out infinite;
+}
+.dz-veil[data-reject] .dz-mark {
+  animation: none;
+}
+
+@keyframes dz-breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+    inset: 6px;
+  }
+  50% {
+    opacity: 1;
+    inset: 9px;
+  }
+}
+@keyframes dz-bob {
+  0%,
+  100% {
+    transform: translateY(-1px);
+  }
+  50% {
+    transform: translateY(2px);
+  }
+}
+
+/* Pad: the area dims and a solid pad rises for the files to land on. */
+.dz-pad-scrim {
+  background: color-mix(in oklch, var(--background) 62%, transparent);
+}
+.dz-pad {
+  background: var(--card);
+  border: 1px solid color-mix(in oklch, var(--dz-tone) 35%, var(--border));
+  box-shadow: var(--glass-shadow);
+}
+.dz-chip {
+  color: var(--foreground);
+  background: color-mix(in oklch, var(--foreground) 8%, transparent);
+}
+.dz-chip[data-bad] {
+  color: var(--destructive);
+  background: color-mix(in oklch, var(--destructive) 12%, transparent);
+  text-decoration: line-through;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dz-veil::before,
+  .dz-veil .dz-mark {
+    animation: none;
+  }
+}

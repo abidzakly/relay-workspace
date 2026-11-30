@@ -15,7 +15,6 @@ import {
   useRef,
   useState,
   type ClipboardEvent,
-  type DragEvent,
   type KeyboardEvent,
 } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -28,6 +27,8 @@ import {
   type ConversationCommand,
   type ConversationMode,
 } from '@relay/shared';
+import { DropOverlay } from '@/components/dropzone/DropOverlay';
+import { useDropzone } from '@/components/dropzone/useDropzone';
 import { Markdown } from '@/components/Markdown';
 import { MicButton } from '@/components/MicButton';
 import { useModelFallbackStore } from '@/components/ModelFallbackAlert';
@@ -502,12 +503,12 @@ function Editor({
   /** Resolves true once the message (and its files) reached the agent. */
   onSend: (text: string, files: readonly AttachFile[]) => Promise<boolean>;
 }) {
+  const { t } = useTranslation();
   const key = `cockpit-draft:${sessionId}`;
   const [text, setText] = useState(() => readDraft(key));
   const [files, setFiles] = useState<AttachFile[]>([]);
   const [fileError, setFileError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
-  const [dragging, setDragging] = useState(false);
   const touch = useCoarsePointer();
   const ref = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -533,27 +534,23 @@ function Editor({
     e.preventDefault();
     add(pasted);
   };
-  const onDrop = (e: DragEvent) => {
-    e.preventDefault();
-    setDragging(false);
-    add(e.dataTransfer.files);
-  };
+  const dz = useDropzone({ maxFiles: ATTACH_FILES_MAX - files.length }, add, setFileError);
   const canSend = !sending && (!!text.trim() || files.length > 0);
   const submit = () => {
     if (!canSend) return;
-    const t = text.trim() || 'See the attached files.';
+    const message = text.trim() || 'See the attached files.';
     const sent = files;
     change('');
     if (sent.length === 0) {
-      void onSend(t, sent);
+      void onSend(message, sent);
       return;
     }
     // Files stay on screen until they reached the agent, so a failed send can be retried.
     setSending(true);
-    void onSend(t, sent).then((ok) => {
+    void onSend(message, sent).then((ok) => {
       setSending(false);
       if (!ok) {
-        if (t !== 'See the attached files.') change(t);
+        if (message !== 'See the attached files.') change(message);
         return;
       }
       revokePreviews(sent);
@@ -570,17 +567,15 @@ function Editor({
   return (
     <div
       className={cn(
-        'rounded-surface border bg-popover shadow-rest transition-shadow focus-within:shadow-lift focus-within:ring-1 focus-within:ring-ring/40',
-        dragging && 'border-foreground bg-accent/50',
+        'relative rounded-surface border bg-popover shadow-rest transition-shadow focus-within:shadow-lift focus-within:ring-1 focus-within:ring-ring/40',
       )}
-      onDragOver={(e) => {
-        if (!e.dataTransfer.types.includes('Files')) return;
-        e.preventDefault();
-        setDragging(true);
-      }}
-      onDragLeave={() => setDragging(false)}
-      onDrop={onDrop}
+      {...dz.bind}
     >
+      <DropOverlay
+        drag={dz.drag}
+        title={t('shell.dropzone.attach')}
+        hint={t('shell.upload.filesHint', { count: ATTACH_FILES_MAX })}
+      />
       {files.length > 0 && (
         <div className="px-4 pt-3">
           <AttachmentList
@@ -614,8 +609,8 @@ function Editor({
           size="sm"
           variant="ghost"
           className="rounded-xl px-2"
-          aria-label="Attach files"
-          title={`Attach files (paste or drop works too). ${ATTACH_FILES_MAX} max, 5 MB each.`}
+          aria-label={t('shell.upload.attachFiles')}
+          title={t('shell.upload.attachFilesHint', { count: ATTACH_FILES_MAX })}
           disabled={sending || files.length >= ATTACH_FILES_MAX}
           onClick={() => picker.current?.click()}
         >
@@ -631,7 +626,7 @@ function Editor({
             e.target.value = '';
           }}
         />
-        <MicButton onText={(t) => change(text ? `${text} ${t}` : t)} />
+        <MicButton onText={(spoken) => change(text ? `${text} ${spoken}` : spoken)} />
         <Button
           size="sm"
           className="rounded-xl"

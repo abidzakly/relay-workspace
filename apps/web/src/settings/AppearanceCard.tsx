@@ -15,6 +15,7 @@ import {
   type Lang,
   type Theme,
 } from '@/store/ui';
+import { DropStylePicker } from './DropStylePicker';
 import { LoaderStylePicker } from './LoaderStylePicker';
 import { SectionCard } from './SectionCard';
 
@@ -79,6 +80,7 @@ export function AppearanceCard() {
           </Select>
         </div>
         <LoaderStylePicker />
+        <DropStylePicker />
         <div className="grid gap-1.5">
           <Label htmlFor="ap-scope">{t('settings.appearance.scope')}</Label>
           <Select

@@ -1,5 +1,8 @@
 import { Check, Circle } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { isSigningFailure, type SigningFileStatus } from '@relay/shared';
+import { DropOverlay } from '@/components/dropzone/DropOverlay';
+import { useDropzone } from '@/components/dropzone/useDropzone';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Input } from '@/components/ui/input';
 import { describeError } from '@/lib/api';
@@ -34,15 +37,25 @@ export function SigningUpload({
   /** What to do once the files are in place. */
   next: string;
 }) {
+  const { t } = useTranslation();
   const relevant = isSigningFailure(error);
   const status = useSigningStatus(repo, relevant);
   const upload = useUploadSigningFiles(repo);
+  const supported = status.data?.supported === true;
+  const dz = useDropzone({ disabled: upload.isPending || !supported }, (files) =>
+    upload.mutate(files),
+  );
   if (!relevant) return null;
 
   const data = status.data;
   const complete = data?.properties?.present === true && data.keystore?.present === true;
   return (
-    <Alert variant="warning">
+    <Alert variant="warning" className="relative" {...dz.bind}>
+      <DropOverlay
+        drag={dz.drag}
+        title={t('shell.dropzone.pickFile')}
+        hint={t('shell.upload.signingHint')}
+      />
       <AlertTitle>
         {complete ? 'Signing files are in place' : 'Signing files are needed'}
       </AlertTitle>
@@ -74,7 +87,7 @@ export function SigningUpload({
               <Input
                 type="file"
                 multiple
-                aria-label="Signing files"
+                aria-label={t('shell.upload.signingFiles')}
                 className="max-w-sm"
                 disabled={upload.isPending}
                 onChange={(e) => {
