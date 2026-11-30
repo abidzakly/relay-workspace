@@ -3,6 +3,7 @@ import { RunBranchButton } from '@/components/runBranch/RunBranchButton';
 import {
   ArrowLeft,
   Check,
+  ChevronDown,
   CheckCircle2,
   ExternalLink,
   GitPullRequestCreate,
@@ -23,10 +24,17 @@ import {
   MR_CHAT_MAX_MESSAGE,
   type AiGeneratedBy,
   type MrChatMessage,
+  MrSquashConflictSchema,
   type MrCreatePreview,
+  type MrCreateRequest,
   type MrCreateResult,
+  type MrSquashConflict,
+  type MrSquashMode,
   type MrSummaryOutput,
 } from '@relay/shared';
+import { useTranslation } from 'react-i18next';
+import { CommitList } from '@/components/mr/CommitList';
+import { SquashChoiceDialog } from '@/components/mr/SquashChoiceDialog';
 import { Badge } from '@/components/Badge';
 import { GeneratedBy } from '@/components/GeneratedBy';
 import { MicButton } from '@/components/MicButton';
@@ -326,6 +334,14 @@ function SummaryChat({
   );
 }
 
+/** The squash met branches built on this one: the dialog's data, or null for any other error. */
+function squashConflictOf(e: unknown): MrSquashConflict | null {
+  if (!(e instanceof ApiError)) return null;
+  if (e.code !== 'squash_has_children' && e.code !== 'restack_blocked') return null;
+  const d = MrSquashConflictSchema.safeParse(e.details);
+  return d.success ? d.data : null;
+}
+
 /** `/mr-create/:repo?branch=`: confirmation screen of "Create MR". */
 export function MrCreate() {
   const { repo = '' } = useParams();
@@ -347,6 +363,10 @@ export function MrCreate() {
   const [testReason, setTestReason] = useState('');
   const [proposing, setProposing] = useState(false);
   const [linking, setLinking] = useState(false);
+  const [showCommits, setShowCommits] = useState(false);
+  /** Kept while the user's choice runs, so the dialog shows its progress instead of closing. */
+  const [conflict, setConflict] = useState<MrSquashConflict | null>(null);
+  const { t: tr } = useTranslation();
 
   if (!repo || !branch) {
     return <Alert variant="destructive">Invalid address.</Alert>;
@@ -399,6 +419,25 @@ export function MrCreate() {
   const deck = deckPath({ kind: 'compare', repoId: repo, from: t.targetBranch, to: branch });
   const bench = `/test-bench/${encodeURIComponent(repo)}?branch=${encodeURIComponent(branch)}`;
   const deckState = { from: `${pathname}?branch=${encodeURIComponent(branch)}`, popOnBack: true };
+  const submit = (squash?: Exclude<MrSquashMode, 'squash'>) => {
+    const body: MrCreateRequest = {
+      repoId: repo,
+      branch,
+      ...(!p.deckCompleted && skip ? { skipReviewReason: reason.trim() } : {}),
+      ...(p.testRequired && !p.testOk && skipTest ? { skipTestReason: testReason.trim() } : {}),
+      ...(squash ? { squash } : {}),
+    };
+    create.mutate(body, {
+      onSuccess: () => setConflict(null),
+      onError: (e) => {
+        // The squash met branches built on this one: ask what to do instead of showing the raw error.
+        setConflict(squashConflictOf(e));
+        // The tree changed after the preview was read: show the changes panel instead of the raw error.
+        if (e instanceof ApiError && e.code === 'dirty') void q.refetch();
+      },
+    });
+  };
+  const choosing = create.isPending ? (create.variables?.squash ?? null) : null;
 
   return (
     <div className="mx-auto grid w-full max-w-2xl min-w-0 gap-4 p-1 sm:p-4">
@@ -513,8 +552,37 @@ export function MrCreate() {
             <Badge variant="outline">Not a draft</Badge>
           </span>
         </Field>
-        <Field label="Commit">
-          <Badge variant="outline">{p.commitCount}</Badge>
+        <Field label={tr('mrCreate.commits.field')}>
+          <button
+            type="button"
+            onClick={() => setShowCommits((v) => !v)}
+            aria-expanded={showCommits}
+            aria-controls="mr-create-commits"
+            title={
+              showCommits
+                ? tr('mrCreate.commits.hide')
+                : tr('mrCreate.commits.show', { count: p.commitCount })
+            }
+            className="inline-flex items-center gap-1 rounded-full transition-transform duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:scale-[0.97]"
+          >
+            <Badge variant="outline" className="cursor-pointer hover:bg-accent">
+              {p.commitCount}
+              <ChevronDown
+                aria-hidden
+                className={`transition-transform duration-150 ${showCommits ? 'rotate-180' : ''}`}
+              />
+            </Badge>
+            <span className="sr-only">
+              {showCommits
+                ? tr('mrCreate.commits.hide')
+                : tr('mrCreate.commits.show', { count: p.commitCount })}
+            </span>
+          </button>
+          {showCommits && (
+            <div id="mr-create-commits" className="mt-2 rounded-xl bg-muted/50 p-3">
+              <CommitList commits={p.commits} total={p.commitCount} />
+            </div>
+          )}
         </Field>
         {p.card && <Field label="Card">{p.card.title}</Field>}
       </section>
@@ -702,24 +770,7 @@ export function MrCreate() {
         size="lg"
         className="h-12 rounded-surface"
         disabled={!canCreate}
-        onClick={() =>
-          create.mutate(
-            {
-              repoId: repo,
-              branch,
-              ...(!p.deckCompleted && skip ? { skipReviewReason: reason.trim() } : {}),
-              ...(p.testRequired && !p.testOk && skipTest
-                ? { skipTestReason: testReason.trim() }
-                : {}),
-            },
-            {
-              // The tree changed after the preview was read: show the changes panel instead of the raw error.
-              onError: (e) => {
-                if (e instanceof ApiError && e.code === 'dirty') void q.refetch();
-              },
-            },
-          )
-        }
+        onClick={() => submit()}
       >
         {create.isPending ? (
           <Spinner className="size-4" />
@@ -729,9 +780,17 @@ export function MrCreate() {
         {dryRun ? 'Simulate MR' : 'Create MR'}
       </Button>
       {create.error &&
+        !conflict &&
         !(create.error instanceof ApiError && create.error.code === 'dirty' && trackedDirty) && (
           <p className="text-sm text-destructive wrap-anywhere">{describeError(create.error)}</p>
         )}
+      <SquashChoiceDialog
+        conflict={conflict}
+        commitCount={p.commitCount}
+        pending={choosing}
+        onChoose={(mode) => submit(mode)}
+        onClose={() => setConflict(null)}
+      />
       {create.data && <Created r={create.data} cardId={p.card?.id ?? null} />}
     </div>
   );

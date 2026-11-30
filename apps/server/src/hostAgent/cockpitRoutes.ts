@@ -96,6 +96,7 @@ const WsSchemas = {
     ref: RefSchema,
     branch: z.string().min(1).max(255),
     base: z.string().min(1).max(262),
+    restack: z.boolean().optional(),
   }),
   'rebase-onto': z.object({ ref: RefSchema, parent: z.string().min(1).max(255) }),
   'cleanup-facts': z.object({ ref: RefSchema, base: z.string().min(1).max(200) }),
@@ -286,7 +287,7 @@ export function registerCockpitAgentRoutes(app: FastifyInstance, host: LocalCock
           case 'log':
             return await host.wsLog(b.ref, b.base);
           case 'squash-for-mr':
-            return await host.wsSquashForMr(b.ref, b.branch, b.base);
+            return await host.wsSquashForMr(b.ref, b.branch, b.base, { restack: b.restack });
           case 'rebase-onto':
             if (!host.wsRebaseOnto)
               return reply.code(404).send({ error: 'unknown op', code: 'not_found' });

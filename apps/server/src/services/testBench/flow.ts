@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ConfigStore } from '../../config/store';
 import { ActionError } from '../actionError';
-import type { SquashResult, WsCommit } from '../cockpit/branchOps';
+import type { SquashOptions, SquashResult, WsCommit } from '../cockpit/branchOps';
 import type { WsStatusView } from '@relay/shared';
 import type { CockpitHost } from '../cockpit/host';
 import { testFixPrompt } from '../cockpit/threadPrompt';
@@ -157,12 +157,14 @@ export class TestBenchFlow {
 
   /**
    * "1 MR = 1 commit": squash the branch onto `parentBranch` (a stacked parent) or the repo base, push once with a
-   * lease, and carry a `ready` test run to the new HEAD. Refused when an MR is already open.
+   * lease, and carry a `ready` test run to the new HEAD. Refused when an MR is already open. `restack` rebuilds the
+   * branches built on this one on the squashed commit; their test runs are carried too.
    */
   async squashForMr(
     repoId: string,
     branch: string,
     parentBranch: string | null,
+    opts: SquashOptions = {},
   ): Promise<SquashResult | null> {
     if (this.d.hasOpenMr(repoId, branch)) {
       throw new ActionError(
@@ -178,8 +180,11 @@ export class TestBenchFlow {
       this.d.workspaces.ref(on.id),
       branch,
       `origin/${parentBranch ?? this.base(repoId)}`,
+      opts,
     );
     this.d.bench.carryRun(repoId, branch, r.oldHead, r.newHead);
+    for (const c of r.restacked ?? [])
+      this.d.bench.carryRun(repoId, c.branch, c.oldHead, c.newHead);
     return r;
   }
 }

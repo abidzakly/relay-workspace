@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { MrSummaryOutputSchema } from './ai';
 import { BranchNameSchema, EpochMsSchema, RepoIdSchema } from './common';
 import { MrStackRefSchema } from './mrStack';
+import { CommitSummarySchema } from './review';
 
 /**
  * "Ready for MR" + Create MR from the app. The MR is EXACTLY the `mrc` workflow:
@@ -59,6 +60,8 @@ export const MrCreatePreviewSchema = z.object({
   template: MrTemplateSchema,
   card: ReadyCardSchema.nullable(),
   commitCount: z.number().int().nonnegative(),
+  /** The commits in `base...branch` as GitLab has them, newest first. */
+  commits: z.array(CommitSummarySchema).default([]),
   /** Open ancestors: MRs (iid) or branches without MR (iid null). Parent first. */
   parents: z.array(z.object({ iid: z.number().int().positive().nullable(), branch: z.string() })),
   /** 1-based position of this MR in its stack (1 = would be mergeable first). */
@@ -95,6 +98,9 @@ export const MrCreatePreviewSchema = z.object({
 });
 export type MrCreatePreview = z.infer<typeof MrCreatePreviewSchema>;
 
+export const MR_SQUASH_MODES = ['squash', 'restack', 'keep'] as const;
+export type MrSquashMode = (typeof MR_SQUASH_MODES)[number];
+
 export const MrCreateRequestSchema = z
   .object({
     repoId: RepoIdSchema,
@@ -103,9 +109,34 @@ export const MrCreateRequestSchema = z
     skipReviewReason: z.string().trim().min(3).max(500).optional(),
     /** Required when the branch was not tested on a device: recorded in the audit log. */
     skipTestReason: z.string().trim().min(3).max(500).optional(),
+    /**
+     * What happens to the branch's commits before the MR: `squash` (default) makes one commit and refuses when other
+     * branches are built on it; `restack` squashes and rebuilds those branches on the new commit (refused when any of
+     * them has an open MR); `keep` leaves the commits as they are.
+     */
+    squash: z.enum(MR_SQUASH_MODES).optional(),
   })
   .strict();
 export type MrCreateRequest = z.infer<typeof MrCreateRequestSchema>;
+
+/**
+ * `details` of the 409 `squash_has_children`: the squash met branches built on this one. The page asks whether to
+ * squash and restack them, or keep the commits.
+ */
+export const MrSquashConflictSchema = z.object({
+  commits: z.array(CommitSummarySchema),
+  children: z.array(
+    z.object({
+      branch: z.string(),
+      /** Open MR of that branch; restacking is refused while one is open. */
+      mrIid: z.number().int().positive().nullable(),
+      mrUrl: z.string().nullable(),
+    }),
+  ),
+  /** No child has an open MR. */
+  canRestack: z.boolean(),
+});
+export type MrSquashConflict = z.infer<typeof MrSquashConflictSchema>;
 
 /** What Create MR did to the branch's Notion card after GitLab accepted the MR. */
 export const MrCreateNotionSchema = z.object({

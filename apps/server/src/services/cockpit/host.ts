@@ -9,7 +9,7 @@ import type {
   LocalBranchList,
   TestRunProfile,
 } from '@relay/shared';
-import type { CommitResult, SquashResult, WsCommit } from './branchOps';
+import type { CommitResult, SquashOptions, SquashResult, WsCommit } from './branchOps';
 import type {
   CockpitSession,
   DiffFile,
@@ -193,7 +193,12 @@ export interface CockpitHost {
 
   // ── Test Bench: local history with trailers, and the one-commit squash before an MR.
   wsLog(ref: WsRef, base: string): Promise<WsCommit[]>;
-  wsSquashForMr(ref: WsRef, branch: string, base: string): Promise<SquashResult>;
+  wsSquashForMr(
+    ref: WsRef,
+    branch: string,
+    base: string,
+    opts?: SquashOptions,
+  ): Promise<SquashResult>;
   /** Rebases the checked-out branch onto `origin/<parent>` (`rebaseOps.ts`). Optional: an older host agent lacks it. */
   wsRebaseOnto?(ref: WsRef, parent: string): Promise<RebaseResult>;
 
