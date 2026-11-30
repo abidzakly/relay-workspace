@@ -19,7 +19,6 @@ import { FilesView } from '@/cockpit/FilesView';
 import { ReviewView } from '@/cockpit/ReviewView';
 import { RunView } from '@/cockpit/RunView';
 import { AttentionPanel } from '@/cockpit/AttentionPanel';
-import { StartQueue } from '@/cockpit/StartQueue';
 import { Helper, useFinishedSessionReward } from '@/cockpit/Helper';
 import { SessionDock } from '@/cockpit/SessionDock';
 import { StartCardDialog } from '@/cockpit/StartCardDialog';
@@ -286,7 +285,6 @@ export function Cockpit() {
       style={fit.height ? { height: fit.height } : undefined}
       className="mx-auto flex h-[calc(100dvh-9rem)] w-full max-w-6xl min-w-0 flex-col gap-3 md:h-[calc(100dvh-7.5rem)]"
     >
-      <StartQueue />
       <section className="ck-sheet flex min-h-0 flex-1 flex-col overflow-hidden rounded-sheet">
         <header className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-hairline px-3 py-2.5 md:px-5">
           <h1 className="sr-only">{t('cockpit.title')}</h1>

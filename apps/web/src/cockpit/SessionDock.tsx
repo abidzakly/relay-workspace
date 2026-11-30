@@ -6,11 +6,12 @@ import type { SessionView } from '@/lib/sessionApi';
 import { SPRING } from '@/lib/motion/presets';
 import { cn } from '@/lib/utils';
 import { Helper, helperState } from './Helper';
+import { StartQueueTile } from './StartQueue';
 import { WS_DOT } from './wsColors';
 
 /**
  * Every session as a helper in one dock under the focus sheet: its figure shows what it is doing, a badge marks the
- * ones waiting for you, and the open one stands lifted. New session and Start card sit at the dock's end.
+ * ones waiting for you, and the open one stands lifted. Queued card starts sit in one tile after them. New session and Start card sit at the dock's end.
  */
 export function SessionDock({
   sessions,
@@ -99,6 +100,7 @@ export function SessionDock({
           );
         })}
       </ul>
+      <StartQueueTile />
       <span aria-hidden className="my-2 w-px shrink-0 bg-hairline" />
       <button
         type="button"
