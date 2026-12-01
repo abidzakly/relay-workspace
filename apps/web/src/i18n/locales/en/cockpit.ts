@@ -144,6 +144,18 @@ export const cockpit = {
     queue: 'Queue',
     fileError: 'Could not read a file: {{message}}',
   },
+  brief: {
+    figmaLabel: 'Figma links (optional)',
+    figmaPlaceholder: 'https://www.figma.com/design/…?node-id=12-34',
+    figmaAdd: 'Add Figma link',
+    figmaRemove: 'Remove this Figma link',
+    figmaHint:
+      "The agent gets every layer's properties and a render of each link, read from the Figma plugin and kept for this card until its MR is merged. Up to {{max}} nodes, counting the Figma links in the card.",
+    figmaNotFigma: 'Not a Figma design link: {{link}}',
+    figmaNoNode:
+      'This link has no node. In Figma, select the frame and use Copy link to selection.',
+    figmaCheck: 'check Figma link',
+  },
   fallback: {
     note: '<0>{{from}}</0> is {{reason}}.',
     switched: 'Switched to {{to}} and sent your message again.',

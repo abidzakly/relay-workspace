@@ -850,7 +850,9 @@ function BulkRow({
                 {briefSummary(row.brief)}
                 {withOrderBrief && ` ${t('cockpit.bulkStart.orderBrief.plus')}`}
               </span>
-              {figmaProblem && <span className="text-xs text-destructive">check Figma link</span>}
+              {figmaProblem && (
+                <span className="text-xs text-destructive">{t('cockpit.brief.figmaCheck')}</span>
+              )}
               {mergeProblem && (
                 <span className="text-xs text-destructive" title={mergeProblem}>
                   {mergeProblem}
@@ -915,7 +917,9 @@ function OrderBriefRow({
           {!briefIsEmpty(value) && (
             <span className="shrink-0 text-xs text-muted-foreground">{briefSummary(value)}</span>
           )}
-          {problem && <span className="text-xs text-destructive">check Figma link</span>}
+          {problem && (
+            <span className="text-xs text-destructive">{t('cockpit.brief.figmaCheck')}</span>
+          )}
         </summary>
         <div className="grid gap-2 border-t border-hairline p-3">
           <p className="text-xs text-muted-foreground">{t('cockpit.bulkStart.orderBrief.hint')}</p>

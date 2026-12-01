@@ -145,6 +145,18 @@ export const cockpit: Messages<typeof en> = {
     queue: 'Antrekan',
     fileError: 'Berkas tidak bisa dibaca: {{message}}',
   },
+  brief: {
+    figmaLabel: 'Link Figma (opsional)',
+    figmaPlaceholder: 'https://www.figma.com/design/…?node-id=12-34',
+    figmaAdd: 'Tambah link Figma',
+    figmaRemove: 'Hapus link Figma ini',
+    figmaHint:
+      'Agen mendapat properti setiap layer dan render dari tiap link, dibaca dari plugin Figma dan disimpan untuk kartu ini sampai MR-nya di-merge. Maksimal {{max}} node, termasuk link Figma di kartu.',
+    figmaNotFigma: 'Bukan link desain Figma: {{link}}',
+    figmaNoNode:
+      'Link ini tidak punya node. Di Figma, pilih frame lalu gunakan Copy link to selection.',
+    figmaCheck: 'cek link Figma',
+  },
   fallback: {
     note: '<0>{{from}}</0> tidak bisa dipakai ({{reason}}).',
     switched: 'Beralih ke {{to}} dan mengirim ulang pesanmu.',
