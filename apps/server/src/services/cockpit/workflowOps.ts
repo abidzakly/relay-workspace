@@ -24,7 +24,36 @@ export interface IntegrityStep {
 
 const tail = (s: string, n = 40) => s.split('\n').slice(-n).join('\n').trim();
 
-function run(cwd: string, file: string, args: string[], timeoutMs: number): Promise<IntegrityStep> {
+const ISSUE = /^\s*(error|warning|info) - /;
+
+/**
+ * `dart analyze` detail: the counts first, then every error and warning, then the last lines. Issues are sorted by
+ * severity, so a tail alone shows only infos and hides what the user needs to fix.
+ */
+function analyzeDetail(output: string): string {
+  const lines = output.split('\n');
+  const count = { error: 0, warning: 0, info: 0 };
+  const serious: string[] = [];
+  for (const l of lines) {
+    const sev = ISSUE.exec(l)?.[1] as keyof typeof count | undefined;
+    if (!sev) continue;
+    count[sev]++;
+    if (sev !== 'info') serious.push(l.trim());
+  }
+  if (count.error + count.warning + count.info === 0) return tail(output);
+  const head = `${count.error} errors, ${count.warning} warnings, ${count.info} infos`;
+  const shown = serious.slice(0, 40);
+  const more = serious.length > shown.length ? [`… ${serious.length - shown.length} more`] : [];
+  return [head, ...shown, ...more, '', tail(output, 10)].join('\n').trim();
+}
+
+function run(
+  cwd: string,
+  file: string,
+  args: string[],
+  timeoutMs: number,
+  detail: (output: string) => string = tail,
+): Promise<IntegrityStep> {
   const started = Date.now();
   // flutter, fvm and dart are `.bat` launchers on Windows: launchSpec runs them through cmd.exe.
   const l = launchSpec(file, args);
@@ -44,12 +73,15 @@ function run(cwd: string, file: string, args: string[], timeoutMs: number): Prom
         resolve({
           name: [file, ...args].join(' '),
           ok: !err,
-          tail: tail(`${out}\n${errOut}`),
+          tail: detail(`${out}\n${errOut}`),
           durationMs: Date.now() - started,
         }),
     );
   });
 }
+
+/** Only analyzer errors fail the gate: warnings and infos (an unused import, a long line) are listed, not fatal. */
+const ANALYZE = ['analyze', '--no-fatal-warnings', 'lib/'];
 
 /** `flutter pub get && dart analyze lib/` (fvm-aware). The second step runs only when the first passed. */
 export async function integrityCheck(
@@ -71,8 +103,8 @@ export async function integrityCheck(
   if (pub.ok) {
     steps.push(
       fvm
-        ? await run(cwd, 'fvm', ['dart', 'analyze', 'lib/'], 5 * 60_000)
-        : await run(cwd, 'dart', ['analyze', 'lib/'], 5 * 60_000),
+        ? await run(cwd, 'fvm', ['dart', ...ANALYZE], 5 * 60_000, analyzeDetail)
+        : await run(cwd, 'dart', ANALYZE, 5 * 60_000, analyzeDetail),
     );
   }
   return { ok: steps.every((s) => s.ok) && steps.length === 2, steps };

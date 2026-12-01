@@ -10,6 +10,7 @@ import type { NodePtyProcess } from '../ptyBackend';
 import { launchSpec, signalTree } from '../../util/platform';
 import { isModelUnavailable, modelUnavailableReason } from '../ai/modelFallback';
 import { AGENT_RULES } from './agentRules';
+import { isBenignExit } from './benignExit';
 import { toolSummary, type ConversationStatus } from './claudeConversation';
 import { CockpitHostError } from './host';
 
@@ -429,7 +430,10 @@ export class CodexConversation implements NodePtyProcess {
     }
     this.shownTools.delete(id);
     const exit = typeof item.exit_code === 'number' ? item.exit_code : 0;
-    const ok = item.status !== 'failed' && item.status !== 'declined' && exit === 0;
+    // A search that found nothing exits 1 and Codex marks it failed; it is an answer, not an error.
+    const benign =
+      item.type === 'command_execution' && isBenignExit(commandOf(str(item.command) ?? ''), exit);
+    const ok = benign || (item.status !== 'failed' && item.status !== 'declined' && exit === 0);
     const output =
       str(item.aggregated_output) ?? str(rec(item.error).message) ?? str(item.result) ?? '';
     this.emit({

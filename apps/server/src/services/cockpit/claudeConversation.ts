@@ -11,6 +11,7 @@ import {
 import type { NodePtyProcess } from '../ptyBackend';
 import { launchSpec, signalTree } from '../../util/platform';
 import { isModelUnavailable, modelUnavailableReason } from '../ai/modelFallback';
+import { isBenignExit } from './benignExit';
 import { CockpitHostError } from './host';
 
 /**
@@ -191,7 +192,8 @@ export class ClaudeConversation implements NodePtyProcess {
   /** Every session starts in plan mode: see `commandFor`. */
   private mode: ConversationMode = 'plan';
   private readonly asks = new Map<string, PendingAsk>();
-  private readonly shownTools = new Set<string>();
+  /** Shown tool ids, with the command of a Bash call (to tell a search that found nothing from a failure). */
+  private readonly shownTools = new Map<string, string | null>();
   private stderr = '';
   /** The model the session runs on now, as last set. */
   private model: string | null = null;
@@ -508,7 +510,7 @@ export class ClaudeConversation implements NodePtyProcess {
         const name = str(c.name) ?? 'tool';
         const input = rec(c.input);
         if (!id || HIDDEN_TOOLS.has(name) || this.isPlanFile(name, input)) continue;
-        this.shownTools.add(id);
+        this.shownTools.set(id, name === 'Bash' ? str(input.command) : null);
         this.emit({ k: 'tool', id, name, summary: toolSummary(name, input, this.cwd) });
       }
     }
@@ -527,9 +529,15 @@ export class ClaudeConversation implements NodePtyProcess {
     for (const raw of message.content) {
       const c = rec(raw);
       const id = str(c.tool_use_id);
-      if (c.type !== 'tool_result' || !id || !this.shownTools.delete(id)) continue;
-      const ok = c.is_error !== true;
-      const output = resultText(c.content).slice(0, TOOL_OUTPUT_MAX);
+      if (c.type !== 'tool_result' || !id || !this.shownTools.has(id)) continue;
+      const command = this.shownTools.get(id) ?? null;
+      this.shownTools.delete(id);
+      const text = resultText(c.content);
+      // Claude reports any non-zero exit as an error; exit 1 of a search that found nothing is not one.
+      const ok =
+        c.is_error !== true ||
+        (/^(?:Error: )?Exit code 1\b/.test(text) && isBenignExit(command, 1));
+      const output = text.slice(0, TOOL_OUTPUT_MAX);
       this.emit({ k: 'tool_done', id, ok, ...(output ? { output } : {}) });
     }
   }
