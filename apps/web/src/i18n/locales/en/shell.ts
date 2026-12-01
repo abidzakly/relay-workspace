@@ -73,8 +73,8 @@ export const shell = {
     compat_apiHint: 'Claude is not available: your custom API answers AI actions.',
     none: 'AI off',
     noneHint: 'No AI engine is available.',
-    title: '{{hint}} Click to test the connection.',
-    label: 'AI engine: {{label}}. Check connection',
+    title: '{{hint}} Click for usage limits.',
+    label: 'AI engine: {{label}}. Usage limits',
     checkDescription:
       'Sends one short message to each engine. They are tried in this order: {{order}}.',
     checkTesting: 'Testing every engine…',

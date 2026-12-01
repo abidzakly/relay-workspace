@@ -30,6 +30,7 @@ import {
   type AiOutput,
   type AiPrompts,
   type AiTemplate,
+  type AiUsageResponse,
 } from '@relay/shared';
 import type { AppDb } from '../../db';
 import { aiCache } from '../../db/schema';
@@ -49,6 +50,7 @@ import {
 } from './provider';
 import { isModelUnavailable, modelUnavailableReason } from './modelFallback';
 import { renderTemplate } from './templates';
+import { buildUsage } from './usage';
 
 /**
  * The one entry point for AI: tries the engines in `ENGINE_ORDER` (the CLIs on the Mac, then the API key), renders
@@ -487,6 +489,16 @@ export class AiService {
             })();
       return { engine, available, reason, on: !off.has(engine) };
     });
+  }
+
+  /** Plan-limit usage per engine, in the user's order, with Relay's own cooldowns (`usage.ts`). */
+  async usage(refresh = false): Promise<AiUsageResponse> {
+    const host = this.d.host;
+    const [engines, probe] = await Promise.all([
+      this.engines(),
+      host?.agentUsage ? host.agentUsage(refresh).catch(() => null) : Promise.resolve(undefined),
+    ]);
+    return buildUsage(engines, probe, this.cooling, this.now());
   }
 
   /**

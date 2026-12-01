@@ -16,6 +16,7 @@ import type {
 } from '@relay/shared';
 import { readNdjson } from '../../hostAgent/protocol';
 import type { HostAgentModels } from './agentAccount';
+import type { HostAgentUsage } from '@relay/shared';
 import type { RebaseResult } from './rebaseOps';
 import type { SessionEvent } from './sessions';
 import type { ExistingBranch, IntegrityStep } from './workflowOps';
@@ -95,6 +96,17 @@ export class RemoteCockpitHost implements CockpitHost {
         `/v1/cockpit/agent-models${refresh ? '?refresh=1' : ''}`,
         undefined,
         60_000,
+      ),
+    );
+  }
+
+  agentUsage(refresh = false): Promise<HostAgentUsage> {
+    return viaAgent(() =>
+      this.agent.json<HostAgentUsage>(
+        'GET',
+        `/v1/cockpit/agent-usage${refresh ? '?refresh=1' : ''}`,
+        undefined,
+        30_000,
       ),
     );
   }

@@ -50,6 +50,8 @@ import {
 } from './webRun';
 import type { Logger } from '../../util/logger';
 import { hostAgentModels, type HostAgentModels } from './agentAccount';
+import { hostAgentUsage } from './agentUsage';
+import type { HostAgentUsage } from '@relay/shared';
 import { claudeAvailability, runClaudeCli } from './claudeCli';
 import { cursorAvailability, runCursorCli } from './cursorCli';
 import { antigravityAvailability, runAntigravityCli } from './antigravityCli';
@@ -161,6 +163,10 @@ export class LocalCockpitHost implements CockpitHost {
 
   agentModels(refresh = false): Promise<HostAgentModels> {
     return hostAgentModels(refresh);
+  }
+
+  agentUsage(refresh = false): Promise<HostAgentUsage> {
+    return hostAgentUsage(refresh);
   }
 
   protected cwd(ref: WsRef): Promise<string> {

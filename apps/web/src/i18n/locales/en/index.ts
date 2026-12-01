@@ -9,6 +9,7 @@ import { review } from './review';
 import { settings } from './settings';
 import { showcase } from './showcase';
 import { testBench } from './testBench';
+import { usage } from './usage';
 import { shell } from './shell';
 
 /** English, the source locale. Add a key here and its Indonesian twin in `../id` (typecheck enforces it). */
@@ -21,6 +22,7 @@ export const en = {
   deck,
   review,
   testBench,
+  usage,
   mrCreate,
   settings,
   showcase,

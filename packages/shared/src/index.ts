@@ -35,6 +35,7 @@ export * from './mrStack';
 export * from './ai';
 export * from './apiProviders';
 export * from './agentModels';
+export * from './aiUsage';
 export * from './reviewDeck';
 export * from './reviewAssist';
 export * from './mrCreate';
