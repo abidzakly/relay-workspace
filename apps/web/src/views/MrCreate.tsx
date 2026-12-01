@@ -596,34 +596,47 @@ function MrCreatePage() {
       </section>
 
       {p.warnings.length > 0 && (
-        <ul className="grid gap-1.5">
-          {p.warnings.map((w) => (
-            <li
-              key={w.code}
-              className={`flex items-start gap-2 rounded-xl px-3 py-2 text-sm ${
-                w.code === 'parent_without_mr' || w.code === 'no_notion_url'
-                  ? 'bg-destructive/10 text-destructive'
-                  : 'bg-warning/10 text-warning'
-              }`}
-            >
-              {w.code === 'parent_without_mr' ? (
-                <ShieldAlert className="mt-0.5 size-4 shrink-0" />
-              ) : (
-                <TriangleAlert className="mt-0.5 size-4 shrink-0" />
-              )}
-              <span className="min-w-0 flex-1">{w.message}</span>
-              {w.code === 'no_notion_url' && (
-                <button
-                  type="button"
-                  onClick={() => setLinking(true)}
-                  className="-my-1 inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-destructive/30 px-2.5 text-xs font-medium text-destructive transition-[background-color,transform] duration-150 hover:bg-destructive/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:scale-[0.97]"
-                >
-                  <Link2 className="size-3.5" aria-hidden /> Link a card
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
+        <div className="grid gap-1.5">
+          {p.warnings.map((w) => {
+            const blocking = w.code === 'parent_without_mr' || w.code === 'no_notion_url';
+            const Icon = w.code === 'parent_without_mr' ? ShieldAlert : TriangleAlert;
+            return (
+              <Alert
+                key={w.code}
+                variant={blocking ? 'destructive' : 'warning'}
+                className="flex items-start gap-2"
+              >
+                <Icon
+                  className={`mt-0.5 size-4 shrink-0 ${blocking ? '' : 'text-warning'}`}
+                  aria-hidden
+                />
+                <AlertDescription className="min-w-0 flex-1">
+                  {tr(`mrCreate.warnings.${w.code}`, {
+                    branches: p.parents
+                      .filter((x) => x.iid === null)
+                      .map((x) => x.branch)
+                      .join(', '),
+                    mrs: p.parents
+                      .filter((x) => x.iid !== null)
+                      .map((x) => `!${x.iid}`)
+                      .join(', '),
+                  })}
+                </AlertDescription>
+                {w.code === 'no_notion_url' && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="-my-1 shrink-0"
+                    onClick={() => setLinking(true)}
+                  >
+                    <Link2 className="size-3.5" aria-hidden /> {tr('mrCreate.warnings.linkCard')}
+                  </Button>
+                )}
+              </Alert>
+            );
+          })}
+        </div>
       )}
       {linking && <CardLinkDialog repo={repo} branch={branch} onClose={() => setLinking(false)} />}
       <StackPicture p={p} />

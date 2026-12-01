@@ -144,6 +144,11 @@ export const cockpit: Messages<typeof en> = {
     queue: 'Antrekan',
     fileError: 'Berkas tidak bisa dibaca: {{message}}',
   },
+  fallback: {
+    note: '<0>{{from}}</0> tidak bisa dipakai ({{reason}}).',
+    switched: 'Beralih ke {{to}} dan mengirim ulang pesanmu.',
+    defaultModel: 'model default',
+  },
   load: {
     failed: 'Cockpit tidak bisa dimuat',
     noWorkspace:

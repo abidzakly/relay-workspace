@@ -17,7 +17,7 @@ import {
   type ClipboardEvent,
   type KeyboardEvent,
 } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import {
   AGENT_LABELS,
@@ -33,6 +33,7 @@ import { Markdown } from '@/components/Markdown';
 import { MicButton } from '@/components/MicButton';
 import { useModelFallbackStore } from '@/components/ModelFallbackAlert';
 import { PickRow } from '@/components/PickRow';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
@@ -454,23 +455,25 @@ function FallbackNote({ item }: { item: Extract<DocItem, { kind: 'fallback' }> }
       .getState()
       .push({ agent: item.agent, from: item.from, to: item.to, reason: item.reason });
   }, [item]);
+  const { t } = useTranslation();
   const to =
     item.to === 'default'
-      ? 'the default model'
+      ? t('cockpit.fallback.defaultModel')
       : item.to === 'auto'
         ? 'Auto'
         : agentModelLabel(item.to);
   return (
-    <div
-      role="status"
-      className="flex items-start gap-2.5 rounded-xl border border-warning/30 bg-warning/10 px-3 py-2.5 text-sm"
-    >
+    <Alert variant="warning" size="sm" role="status" className="flex items-start gap-2.5 text-sm">
       <Sparkles className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
-      <p className="min-w-0 [overflow-wrap:anywhere]">
-        <span className="font-medium">{agentModelLabel(item.from)}</span> is {item.reason}.{' '}
-        <span className="text-muted-foreground">Switched to {to} and sent your message again.</span>
-      </p>
-    </div>
+      <AlertDescription className="min-w-0">
+        <Trans
+          i18nKey="cockpit.fallback.note"
+          values={{ from: agentModelLabel(item.from), reason: item.reason }}
+          components={[<span key="from" className="font-medium" />]}
+        />{' '}
+        <span className="text-muted-foreground">{t('cockpit.fallback.switched', { to })}</span>
+      </AlertDescription>
+    </Alert>
   );
 }
 

@@ -143,6 +143,11 @@ export const cockpit = {
     queue: 'Queue',
     fileError: 'Could not read a file: {{message}}',
   },
+  fallback: {
+    note: '<0>{{from}}</0> is {{reason}}.',
+    switched: 'Switched to {{to}} and sent your message again.',
+    defaultModel: 'the default model',
+  },
   load: {
     failed: 'Could not load the Cockpit',
     noWorkspace:

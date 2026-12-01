@@ -11,6 +11,18 @@ export const shell = {
     none: 'Nothing matches. Enter keeps what you typed.',
     more: 'Showing {{shown}} of {{count}}: type to narrow.',
   },
+  dialog: {
+    close: 'Close',
+  },
+  confirm: {
+    cancel: 'Cancel',
+    confirm: 'Confirm',
+  },
+  reader: {
+    deleteTitle: 'Delete “{{title}}”?',
+    deleteDescription: 'The document is removed from the Reader.',
+    delete: 'Delete',
+  },
   theme: {
     label: 'Theme',
     light: 'Wake',

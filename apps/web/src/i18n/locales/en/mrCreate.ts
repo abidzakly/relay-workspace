@@ -40,6 +40,12 @@ export const mrCreate = {
     startedTitle: 'First commit: {{date}}',
     noDate: 'start date unknown',
   },
+  warnings: {
+    parent_without_mr: 'Parent {{branches}} has no MR yet: create the parent MR first.',
+    stack_parent_open: 'Stacked on {{mrs}}: merge one at a time, parent first.',
+    no_notion_url: 'No Notion card has this Branch formula.',
+    linkCard: 'Link a card',
+  },
   squash: {
     title_one: 'This branch has {{count}} commit, and other branches are built on it',
     title_other: 'This branch has {{count}} commits, and other branches are built on it',
