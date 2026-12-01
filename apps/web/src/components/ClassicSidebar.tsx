@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { NavLink } from 'react-router';
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { AiStatusButton } from '@/components/AiCheck';
+import { AppVersion } from '@/components/AppVersion';
 import { CommandButton } from '@/components/CommandPalette';
 import { ConnectionIndicator } from '@/components/ConnectionIndicator';
 import { ContinueTesting } from '@/components/ContinueTesting';
@@ -13,6 +14,7 @@ import { XpChip } from '@/components/XpChip';
 import { Button } from '@/components/ui/button';
 import type { NavItem } from '@/components/nav';
 import { navLabel } from '@/i18n/labels';
+import { APP_VERSION } from '@/lib/version';
 import { formatCombo, useBinding } from '@/lib/keybindings';
 import { cn } from '@/lib/utils';
 import { useUiStore } from '@/store/ui';
@@ -47,7 +49,7 @@ export function ClassicSidebar({ items }: { items: NavItem[] }) {
         <NavLink to="/overview" className="min-w-0 type-micro text-foreground">
           <span className={cn('truncate', collapsed && 'md:hidden')}>Relay</span>
           {collapsed ? (
-            <span aria-hidden className="hidden md:inline">
+            <span aria-hidden title={APP_VERSION} className="hidden md:inline">
               R
             </span>
           ) : null}
@@ -157,7 +159,10 @@ export function ClassicSidebar({ items }: { items: NavItem[] }) {
             <NotificationBell />
             <SoundToggle />
           </div>
-          <span className="type-micro text-muted-foreground">{t('shell.localOnly')}</span>
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="type-micro text-muted-foreground">{t('shell.localOnly')}</span>
+            <AppVersion />
+          </div>
         </div>
       )}
     </aside>

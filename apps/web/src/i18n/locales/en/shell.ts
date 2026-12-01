@@ -2,6 +2,7 @@
 export const shell = {
   localOnly: '127.0.0.1 only',
   loading: 'Loading…',
+  version: 'Version {{version}}',
   steps: {
     label: 'Steps',
     back: 'Back',
