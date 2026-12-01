@@ -62,15 +62,14 @@ export function useAgentPicker(agentPick: AgentKind | null, modelPick: string | 
   return { agent, model, models, agents, cfg };
 }
 
-/** `<option>`s for an agent `<Select>`. */
-export function AgentOptions({ agents }: { agents: readonly AgentKind[] }) {
-  return (
-    <>
-      {agents.map((k) => (
-        <option key={k} value={k}>
-          {AGENT_LABELS[k]}
-        </option>
-      ))}
-    </>
-  );
+/**
+ * `<option>`s for an agent `<Select>`. A plain function, not a component: `Select` reads its `<option>` children
+ * directly, and the options of a component element would stay hidden inside it.
+ */
+export function agentOptions(agents: readonly AgentKind[]) {
+  return agents.map((k) => (
+    <option key={k} value={k}>
+      {AGENT_LABELS[k]}
+    </option>
+  ));
 }

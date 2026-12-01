@@ -159,6 +159,7 @@ export function CardTile({
   highlighted,
   onJump,
   select,
+  onStart,
 }: {
   tile: CardTileModel;
   /** This card's SLA line. null = it has none: not one of my cards, or finished in an earlier month. */
@@ -168,6 +169,8 @@ export function CardTile({
   onJump: (cardId: string) => void;
   /** Board select mode (bulk start): a checkbox on the tile. Disabled = the card cannot be started. */
   select?: { checked: boolean; disabled: boolean; reason?: string; onToggle: () => void };
+  /** Opens the Start card dialog on the Board. Without it, the button goes to the Cockpit to start there. */
+  onStart?: (cardId: string) => void;
 }) {
   const { card, mr, link, severity, family, parentChip, statusMismatch } = tile;
   const chip = LINK_CHIP[link];
@@ -349,11 +352,17 @@ export function CardTile({
         <StatusMenu card={card} />
         {AGENT_LABEL[tile.column] &&
           (card.branchName ? (
-            <Button asChild size="sm" className="h-7 text-xs">
-              <Link to={`/cockpit?startCard=${encodeURIComponent(card.id)}`}>
+            onStart ? (
+              <Button size="sm" className="h-7 text-xs" onClick={() => onStart(card.id)}>
                 <Rocket className="size-3.5" aria-hidden /> {AGENT_LABEL[tile.column]}
-              </Link>
-            </Button>
+              </Button>
+            ) : (
+              <Button asChild size="sm" className="h-7 text-xs">
+                <Link to={`/cockpit?startCard=${encodeURIComponent(card.id)}`}>
+                  <Rocket className="size-3.5" aria-hidden /> {AGENT_LABEL[tile.column]}
+                </Link>
+              </Button>
+            )
           ) : (
             <Button
               size="sm"

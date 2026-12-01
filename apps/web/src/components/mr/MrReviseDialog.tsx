@@ -2,7 +2,7 @@ import { Wand2 } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { agentModelLabel, type AgentKind } from '@relay/shared';
-import { AgentOptions, useAgentPicker } from '@/lib/agentPicker';
+import { agentOptions, useAgentPicker } from '@/lib/agentPicker';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -126,7 +126,7 @@ export function MrReviseDialog({
                     setModelPick(null);
                   }}
                 >
-                  <AgentOptions agents={agents} />
+                  {agentOptions(agents)}
                 </Select>
               </label>
               <label className="grid gap-1 text-xs text-muted-foreground">

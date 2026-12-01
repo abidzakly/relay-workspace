@@ -21,7 +21,7 @@ import {
 } from '@relay/shared';
 import { describeError } from '@/lib/api';
 import { sessionHref, sessionStateLabel, useMrSessions } from '@/lib/mrSessions';
-import { AgentOptions, useAgentPicker } from '@/lib/agentPicker';
+import { agentOptions, useAgentPicker } from '@/lib/agentPicker';
 import {
   useThreadAgent,
   useThreadChat,
@@ -307,7 +307,7 @@ export function ThreadAgentActions({
             setModelPick(null);
           }}
         >
-          <AgentOptions agents={agents} />
+          {agentOptions(agents)}
         </Select>
         <Select
           aria-label="Model for Ask AI, Review and Fix"

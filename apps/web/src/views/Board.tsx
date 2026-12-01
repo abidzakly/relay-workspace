@@ -1,6 +1,6 @@
 import { ColumnEffort } from '@/components/EffortChip';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { ListChecks, Rocket } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { BULK_READY_MAX_CARDS, type StateCard } from '@relay/shared';
@@ -8,6 +8,9 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/Badge';
 import { BulkReadyDialog } from '@/components/BulkReadyDialog';
 import { BulkStartDialog } from '@/cockpit/BulkStartDialog';
+import { StartCardDialog } from '@/cockpit/StartCardDialog';
+import { orderWorkspaces } from '@/cockpit/orderWorkspaces';
+import { useWorkspaces } from '@/lib/cockpitApi';
 import { MonthFilter, NoIdentityNotice } from '@/components/MonthFilter';
 import { Button } from '@/components/ui/button';
 import { TimeAgo } from '@/components/TimeAgo';
@@ -50,6 +53,12 @@ export function Board() {
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [bulkStart, setBulkStart] = useState<StateCard[] | null>(null);
+  // "Start with agent" on a tile: the dialog opens here, and the Cockpit only once the start went through.
+  const [startCardId, setStartCardId] = useState<string | null>(null);
+  const navigate = useNavigate();
+  const wsQ = useWorkspaces();
+  const workspaces = useMemo(() => orderWorkspaces(wsQ.data ?? []), [wsQ.data]);
+  const onStart = workspaces.length > 0 ? setStartCardId : undefined;
   const toggleSelected = useCallback(
     (id: string) =>
       setSelected((s) =>
@@ -318,6 +327,20 @@ export function Board() {
           setSelected([]);
         }}
       />
+      {workspaces[0] && (
+        <StartCardDialog
+          ws={workspaces[0]}
+          workspaces={workspaces}
+          cardId={startCardId}
+          open={startCardId !== null}
+          onClose={() => setStartCardId(null)}
+          onStarted={(sessionId, workspaceId) => {
+            const q = new URLSearchParams({ ws: workspaceId, tab: 'agent' });
+            if (sessionId) q.set('session', sessionId);
+            void navigate(`/cockpit?${q.toString()}`);
+          }}
+        />
+      )}
       <NoIdentityNotice />
       {domainFallback && (
         <Alert>
@@ -372,6 +395,7 @@ export function Board() {
                   repoName={repoName}
                   highlighted={false}
                   onJump={jump}
+                  onStart={onStart}
                 />
               ) : null;
             }}
@@ -426,6 +450,7 @@ export function Board() {
                           repoName={repoName}
                           highlighted={highlight === nid(t.card.id)}
                           onJump={jump}
+                          onStart={onStart}
                           {...(selecting
                             ? {
                                 select: {

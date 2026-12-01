@@ -10,7 +10,7 @@ import {
 } from '@relay/shared';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
-import { AgentOptions, useInstalledAgents } from '@/lib/agentPicker';
+import { agentOptions, useInstalledAgents } from '@/lib/agentPicker';
 import { describeError } from '@/lib/api';
 import { useResumeAiRun, useStartAiRun, useStopAiRun } from '@/lib/testBenchApi';
 import { Spinner } from '@/components/loading';
@@ -89,7 +89,7 @@ export function AiRunPanel({
             value={prefs.engine}
             onChange={(e) => setPref({ ...prefs, engine: e.target.value as TestRunEngine })}
           >
-            <AgentOptions agents={agents} />
+            {agentOptions(agents)}
           </Select>
           {prefs.engine === 'cursor' && (
             <Select
