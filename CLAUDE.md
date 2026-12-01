@@ -33,3 +33,14 @@ Every new or changed user-facing string in `apps/web` goes through it, never as 
 
 Not translated: user content, AI output, and data from GitLab or Notion (card titles, statuses, repo names).
 When you touch a page that still has English literals, move the strings you change into the locale files.
+
+## Release notes: the in-app changelog
+
+Every release ships its notes inside the app (`/changelog`, `apps/web/src/changelog/`). Before tagging `vX.Y.Z`:
+
+1. Add `apps/web/src/changelog/notes/vX.Y.Z.en.md` and `vX.Y.Z.id.md` in the PR that prepares the release (the notes ship
+   with the code they describe). Frontmatter: `version`, `date` (YYYY-MM-DD), `headline` (one short line, shown in the
+   serif accent), and `edition` only in the company edition.
+2. Body: an intro line, then `## Area` sections of `- **Lead:** text` bullets, and `## Update` (`## Cara memperbarui` in
+   Indonesian) with the update command in a code block. Fixes go under `## Fixes` / `## Perbaikan`.
+3. The GitHub release body is the English file without its frontmatter.

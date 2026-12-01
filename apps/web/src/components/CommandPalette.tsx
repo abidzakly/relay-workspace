@@ -147,6 +147,14 @@ function PaletteBody({ confirmWrite, bulkReady }: WriteOpeners) {
         keywords: 'tour onboarding features intro what new help',
         run: () => useShowcaseStore.getState().setOpen(true),
       }),
+      item({
+        id: 'whats-new',
+        kind: 'view',
+        label: t('palette.whatsNew'),
+        hint: t('palette.whatsNewHint'),
+        keywords: 'changelog release notes version update new',
+        run: () => void navigate('/changelog'),
+      }),
     );
     if (dryRun !== undefined) {
       const next = !dryRun;

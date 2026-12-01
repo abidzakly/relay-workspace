@@ -21,6 +21,7 @@ import { describeError } from '@/lib/api';
 import type { GlobalConfigPublic } from '@relay/shared';
 import { useSettings } from '@/lib/settingsApi';
 import { AppearanceCard } from '@/settings/AppearanceCard';
+import { AboutCard } from '@/settings/AboutCard';
 import { ShortcutsCard } from '@/settings/ShortcutsCard';
 import { VisualsCard } from '@/settings/VisualsCard';
 import { BackupCard } from '@/settings/BackupCard';
@@ -61,6 +62,7 @@ function cards(s: GlobalConfigPublic): Record<string, ReactNode> {
     features: <FeaturesCard settings={s} />,
     safety: <SafetyCard settings={s} />,
     notifications: <NotificationsCard settings={s} />,
+    about: <AboutCard />,
     // Keyed on each section's own server values: saving one section never wipes another's unsaved edits.
     gitlab: <GitlabCard key={`gl:${JSON.stringify(toGitlabDraft(s))}`} settings={s} />,
     reviewer: <ReviewerCard settings={s} />,

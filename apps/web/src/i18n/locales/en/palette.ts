@@ -11,6 +11,8 @@ export const palette = {
   aiCheckHint: 'Test Claude and Cursor now',
   showcase: 'Feature tour',
   showcaseHint: 'What each switched-on feature does',
+  whatsNew: "What's new",
+  whatsNewHint: 'Release notes for every version',
   dryRunOn: 'Turn dry-run on',
   dryRunOff: 'Turn dry-run off (writes become real)',
   saving: 'Saving…',

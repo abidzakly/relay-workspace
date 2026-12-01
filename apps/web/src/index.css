@@ -2765,3 +2765,171 @@ li[data-state='now'] .sb-node {
     transition: none;
   }
 }
+
+/*
+ * Changelog (views/Changelog.tsx): every release is a printed sheet in a pile, newest on top. A sheet sticks once its
+ * bottom reaches the bottom of the view (`--h` is its height, `--view-h` the scroller's), so a tall one is read through
+ * first; each later sheet sticks a step lower, leaving the edges of the ones beneath. `--cover` (0–1, set on scroll)
+ * is how far the next sheet has slid over this one: the covered sheet steps back and fades toward the paper.
+ * While filtering, the pile lies flat (`data-flat`).
+ */
+.cl-pile {
+  --pile-top: 4rem;
+}
+@media (min-width: 768px) {
+  .cl-pile {
+    --pile-top: 2.5rem;
+  }
+}
+.cl-sheet {
+  position: sticky;
+  top: min(
+    calc(var(--pile-top) + var(--i, 0) * 0.625rem),
+    calc(var(--view-h, 100vh) - var(--h, 0px) - 1rem)
+  );
+}
+.cl-pile[data-flat] .cl-sheet {
+  position: relative;
+  top: auto;
+}
+/* The scroll target sits in the flow, not on the stuck sheet; it carries the gap between sheets. */
+.cl-anchor {
+  height: 0;
+  margin-top: 2.5rem;
+}
+.cl-anchor:first-child {
+  margin-top: 0;
+}
+.cl-paper {
+  position: relative;
+  isolation: isolate;
+  padding: 1.75rem 1.25rem 1.25rem;
+  background: var(--card);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sheet);
+  box-shadow:
+    0 1px 0 var(--hairline),
+    0 28px 60px -36px rgb(var(--elevation) / 0.55);
+  transform-origin: 50% 0;
+  transform: scale(calc(1 - var(--cover, 0) * 0.045));
+  will-change: transform;
+}
+@media (min-width: 768px) {
+  .cl-paper {
+    padding: 3rem 3.25rem 2rem;
+  }
+}
+.cl-paper::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  z-index: 2;
+  border-radius: inherit;
+  background: var(--background);
+  opacity: calc(var(--cover, 0) * 0.6);
+  pointer-events: none;
+}
+.cl-paper-new {
+  border-color: color-mix(in oklch, var(--emphasis) 35%, var(--hairline));
+}
+/* The sheets beneath, peeking above the top edge: the pile reads at rest, before any scroll. */
+.cl-under {
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 6rem;
+  background: var(--card);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sheet);
+  pointer-events: none;
+  transform-origin: 50% 0;
+}
+.cl-under-1 {
+  transform: translateY(-0.55rem) scale(0.975) rotate(-0.35deg);
+  filter: brightness(0.965);
+}
+.cl-under-2 {
+  transform: translateY(-1.1rem) scale(0.95) rotate(0.45deg);
+  filter: brightness(0.93);
+}
+.dark .cl-under-1 {
+  filter: brightness(0.86);
+}
+.dark .cl-under-2 {
+  filter: brightness(0.74);
+}
+.cl-end {
+  position: relative;
+  margin-top: 2.5rem;
+  z-index: 1;
+  padding: 5rem 1rem 3rem;
+  text-align: center;
+  background: var(--background);
+}
+.cl-md :where(p + p, ul, ol, pre) {
+  margin-top: 0.6em;
+}
+.cl-md :where(ul) {
+  list-style: disc;
+  padding-left: 1.2em;
+}
+.cl-md :where(a) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--border);
+}
+.cl-md :where(a:hover) {
+  text-decoration-color: currentColor;
+}
+.cl-md :where(code) {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  padding: 0.08em 0.35em;
+  border-radius: var(--radius);
+  background: var(--muted);
+}
+.cl-md :where(pre) {
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius-surface);
+  background: var(--terminal);
+  color: var(--terminal-foreground);
+  overflow-x: auto;
+  font-size: 0.8125rem;
+}
+.cl-md :where(pre code) {
+  padding: 0;
+  background: none;
+}
+.cl-spine {
+  --progress: 0;
+}
+.cl-spine-rail {
+  position: absolute;
+  top: 0.75rem;
+  bottom: 0.75rem;
+  left: calc(0.375rem - 0.5px);
+  width: 1px;
+  background: var(--border);
+}
+.cl-spine-rail::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--foreground);
+  transform-origin: 50% 0;
+  transform: scaleY(var(--progress));
+}
+::highlight(cl-match) {
+  background-color: color-mix(in oklch, var(--terracotta) 45%, transparent);
+  color: var(--foreground);
+}
+@media (prefers-reduced-motion: reduce) {
+  .cl-paper {
+    transform: none;
+  }
+  .cl-paper::after {
+    opacity: 0;
+  }
+}

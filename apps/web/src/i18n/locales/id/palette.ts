@@ -13,6 +13,8 @@ export const palette: Messages<typeof en> = {
   aiCheckHint: 'Uji Claude dan Cursor sekarang',
   showcase: 'Tur fitur',
   showcaseHint: 'Kegunaan setiap fitur yang aktif',
+  whatsNew: 'Yang baru',
+  whatsNewHint: 'Catatan rilis setiap versi',
   dryRunOn: 'Nyalakan dry-run',
   dryRunOff: 'Matikan dry-run (penulisan jadi sungguhan)',
   saving: 'Menyimpan…',

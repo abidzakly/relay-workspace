@@ -4,6 +4,7 @@ import { ClassicSidebar } from '@/components/ClassicSidebar';
 import { CommandPalette } from '@/components/CommandPalette';
 import { MeetingAlert } from '@/components/MeetingAlert';
 import { ModelFallbackAlert } from './ModelFallbackAlert';
+import { WhatsNewNotice } from '@/changelog/WhatsNewNotice';
 import { OnboardingDialog } from '@/components/OnboardingDialog';
 import { ShowcaseDialog } from '@/components/ShowcaseDialog';
 import { PageSwap } from '@/components/PageSwap';
@@ -37,6 +38,8 @@ export function Layout() {
         <RewardLayer />
         <MeetingAlert />
         <ModelFallbackAlert />
+      <WhatsNewNotice />
+        <WhatsNewNotice />
         <WorkspaceShell>
           <Outlet />
         </WorkspaceShell>
