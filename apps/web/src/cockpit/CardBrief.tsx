@@ -1,4 +1,4 @@
-import { ChevronDown, FileText, Paperclip, RefreshCw } from 'lucide-react';
+import { ChevronDown, FileText, Paperclip, Plus, RefreshCw, X } from 'lucide-react';
 import { useRef, useState, type ClipboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { parseFigmaUrl, ENGINE_CAPS, type AgentKind as Agent } from '@relay/shared';
@@ -49,15 +49,18 @@ export function figmaWriteRequest(
   return !!agent && ENGINE_CAPS[agent].mcp && b.figmaWrite ? { figmaWrite: true } : {};
 }
 
+/** Figma node links the Start dialog takes: the server reads at most this many nodes per card. */
+export const FIGMA_LINKS_MAX = 6;
+
+export type FigmaLinkProblem = { code: 'notFigma'; link: string } | { code: 'noNode' };
+
 /** Why the typed Figma links cannot be used, or null. A link must point at a node: a whole file is too big. */
-export function figmaLinkProblem(text: string): string | null {
+export function figmaLinkProblem(text: string): FigmaLinkProblem | null {
   const links = text.split(/\s+/).filter(Boolean);
   for (const l of links) {
     const p = parseFigmaUrl(l);
-    if (!p) return `Not a Figma design link: ${l.slice(0, 60)}`;
-    if (!p.nodeId) {
-      return 'This link has no node. In Figma, select the frame and use Copy link to selection.';
-    }
+    if (!p) return { code: 'notFigma', link: l.slice(0, 60) };
+    if (!p.nodeId) return { code: 'noNode' };
   }
   return null;
 }
@@ -255,7 +258,6 @@ export function BriefFields({
     setError,
   );
 
-  const figmaProblem = figmaLinkProblem(value.figmaUrl);
   return (
     <div className="relative grid gap-3 rounded-surface" onPaste={onPaste} {...dz.bind}>
       <DropOverlay
@@ -277,26 +279,11 @@ export function BriefFields({
         />
       </label>
 
-      <label className="grid gap-1 text-xs text-muted-foreground">
-        Figma link (optional)
-        <Input
-          value={value.figmaUrl}
-          maxLength={4_000}
-          disabled={disabled}
-          onChange={(e) => onChange({ ...value, figmaUrl: e.target.value })}
-          placeholder="https://www.figma.com/design/…?node-id=12-34"
-          aria-invalid={!!figmaProblem}
-          className="text-sm text-foreground"
-        />
-        {figmaProblem ? (
-          <span className="text-destructive">{figmaProblem}</span>
-        ) : (
-          <span>
-            The agent gets every layer's properties and a render, read from the Figma plugin and
-            kept for this card until its MR is merged. Figma links in the card are included too.
-          </span>
-        )}
-      </label>
+      <FigmaLinksField
+        value={value.figmaUrl}
+        onChange={(figmaUrl) => onChange({ ...value, figmaUrl })}
+        {...(disabled !== undefined ? { disabled } : {})}
+      />
 
       {agent !== undefined && (
         <label className="flex items-start gap-2 text-xs">
@@ -351,6 +338,107 @@ export function BriefFields({
           {...(disabled !== undefined ? { disabled } : {})}
         />
         {error && <p className="text-xs text-destructive">{error}</p>}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The Figma links of a brief, one input per link. The value stays one string, one link per line, as the API takes it.
+ * Pasting several links into one input splits them into rows.
+ */
+function FigmaLinksField({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  disabled?: boolean;
+}) {
+  const { t } = useTranslation();
+  const rows = value.split('\n');
+  /** Set by "Add Figma link": the new row takes the focus once it renders. */
+  const focusNew = useRef(false);
+  const set = (next: string[]) => onChange(next.join('\n'));
+  const problemText = (p: FigmaLinkProblem) =>
+    p.code === 'notFigma'
+      ? t('cockpit.brief.figmaNotFigma', { link: p.link })
+      : t('cockpit.brief.figmaNoNode');
+
+  const onPaste = (i: number, e: ClipboardEvent<HTMLInputElement>) => {
+    const links = e.clipboardData.getData('text').split(/\s+/).filter(Boolean);
+    if (links.length < 2) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const next = [...rows.slice(0, i), ...links, ...rows.slice(i + 1)].filter(
+      (r, j, all) => r.trim() || j === all.length - 1,
+    );
+    set(next.slice(0, FIGMA_LINKS_MAX));
+  };
+
+  return (
+    <div className="grid gap-1 text-xs text-muted-foreground">
+      <span>{t('cockpit.brief.figmaLabel')}</span>
+      {rows.map((row, i) => {
+        const problem = figmaLinkProblem(row);
+        return (
+          <div key={i} className="grid gap-1">
+            <div className="flex items-center gap-1">
+              <Input
+                ref={(el) => {
+                  if (el && focusNew.current && i === rows.length - 1) {
+                    focusNew.current = false;
+                    el.focus();
+                  }
+                }}
+                value={row}
+                maxLength={1_000}
+                disabled={disabled}
+                onChange={(e) => set(rows.map((r, j) => (j === i ? e.target.value : r)))}
+                onPaste={(e) => onPaste(i, e)}
+                placeholder={t('cockpit.brief.figmaPlaceholder')}
+                aria-label={t('cockpit.brief.figmaLabel')}
+                aria-invalid={!!problem}
+                className="text-sm text-foreground"
+              />
+              {rows.length > 1 && (
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="size-8 shrink-0"
+                  disabled={disabled}
+                  aria-label={t('cockpit.brief.figmaRemove')}
+                  title={t('cockpit.brief.figmaRemove')}
+                  onClick={() => set(rows.filter((_, j) => j !== i))}
+                >
+                  <X className="size-4" aria-hidden />
+                </Button>
+              )}
+            </div>
+            {problem && <span className="text-destructive">{problemText(problem)}</span>}
+          </div>
+        );
+      })}
+      <div className="flex items-start gap-2">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-7 shrink-0 text-xs"
+          disabled={disabled || rows.length >= FIGMA_LINKS_MAX || !rows[rows.length - 1]?.trim()}
+          onClick={() => {
+            focusNew.current = true;
+            set([...rows, '']);
+          }}
+        >
+          <Plus className="size-3.5" aria-hidden />
+          {t('cockpit.brief.figmaAdd')}
+        </Button>
+        <span className="min-w-0 flex-1">
+          {t('cockpit.brief.figmaHint', { max: FIGMA_LINKS_MAX })}
+        </span>
       </div>
     </div>
   );
