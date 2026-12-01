@@ -76,7 +76,7 @@ function NewSession({
   ];
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="top-auto bottom-0 w-full sm:w-[calc(100%-1.5rem)] max-w-none translate-y-0 rounded-t-sheet rounded-b-none sm:bottom-auto sm:top-1/2 sm:max-w-md sm:-translate-y-1/2 sm:rounded-sheet">
+      <DialogContent variant="sheet" className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>New session</DialogTitle>
         </DialogHeader>
