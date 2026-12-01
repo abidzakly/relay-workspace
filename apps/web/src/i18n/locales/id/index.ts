@@ -1,6 +1,7 @@
 import type { Messages } from '../../types';
 import type { en } from '../en';
 import { branches } from './branches';
+import { changelog } from './changelog';
 import { cockpit } from './cockpit';
 import { deck } from './deck';
 import { mrCreate } from './mrCreate';
@@ -20,6 +21,7 @@ export const id: Messages<typeof en> = {
   shell,
   palette,
   branches,
+  changelog,
   cockpit,
   deck,
   review,

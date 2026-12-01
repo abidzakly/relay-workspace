@@ -56,6 +56,12 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     keywords: ['web push', 'browser', 'ignore my own actions', 'events', 'alerts'],
   },
   {
+    id: 'about',
+    group: 'general',
+    title: 'About',
+    keywords: ['version', 'changelog', 'release notes', "what's new", 'update', 'edition'],
+  },
+  {
     id: 'gitlab',
     group: 'connections',
     title: 'GitLab & public URL',

@@ -63,6 +63,11 @@ interface UiState {
   sidebarCollapsed: boolean;
   /** Rebound shortcuts, by id (`lib/keybindings.ts`). Missing = the default combo. */
   keybindings: Record<string, string>;
+  /**
+   * The newest release whose notes this browser has seen (changelog/useWhatsNew.ts). null = never set (a fresh
+   * install: recorded silently on first load); '' = this browser predates the changelog, so only the newest is new.
+   */
+  lastSeenVersion: string | null;
   setTheme: (v: Theme) => void;
   setLang: (v: Lang) => void;
   setMode3d: (v: CoreMode) => void;
@@ -85,6 +90,7 @@ interface UiState {
   toggleSidebar: () => void;
   /** null = back to the default combo. */
   setKeybinding: (id: string, combo: string | null) => void;
+  setLastSeenVersion: (v: string) => void;
 }
 
 const ALL_VISUALS: Record<VisualPage, boolean> = {
@@ -121,6 +127,7 @@ export const useUiStore = create<UiState>()(
       logView: { release: 'visual', builds: 'visual' },
       sidebarCollapsed: false,
       keybindings: {},
+      lastSeenVersion: null,
       setTheme: (theme) => set({ theme }),
       setLang: (lang) => set({ lang }),
       setMode3d: (mode3d) => set({ mode3d }),
@@ -161,10 +168,11 @@ export const useUiStore = create<UiState>()(
           else delete next[id];
           return { keybindings: next };
         }),
+      setLastSeenVersion: (lastSeenVersion) => set({ lastSeenVersion }),
     }),
     {
       name: UI_STORAGE_KEY,
-      version: 4,
+      version: 5,
       // v2 added the Ship mode and made it the default; v3 added the Living Workspace landing.
       migrate: (persisted, version) => {
         let s = (persisted ?? {}) as Partial<UiState>;
@@ -172,6 +180,8 @@ export const useUiStore = create<UiState>()(
         if (version < 3) s = { ...s, homeMode: 'scene' };
         // v4 added page visuals, all on.
         if (version < 4) s = { ...s, visuals: ALL_VISUALS, otherVisuals: true };
+        // v5 added the changelog: a browser that was here before it gets the newest release as new.
+        if (version < 5) s = { ...s, lastSeenVersion: '' };
         return s as UiState;
       },
       partialize: (s) => ({
@@ -195,6 +205,7 @@ export const useUiStore = create<UiState>()(
         logView: s.logView,
         sidebarCollapsed: s.sidebarCollapsed,
         keybindings: s.keybindings,
+        lastSeenVersion: s.lastSeenVersion,
       }),
     },
   ),

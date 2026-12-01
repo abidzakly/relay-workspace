@@ -7,6 +7,7 @@ import { useUiStore } from '@/store/ui';
 
 // Each view is its own chunk, so the first load carries only the shell and the page it opens.
 const Audit = lazy(() => import('@/views/Audit').then((m) => ({ default: m.Audit })));
+const Changelog = lazy(() => import('@/views/Changelog').then((m) => ({ default: m.Changelog })));
 const Board = lazy(() => import('@/views/Board').then((m) => ({ default: m.Board })));
 const Builds = lazy(() => import('@/views/Builds').then((m) => ({ default: m.Builds })));
 const CodeReview = lazy(() =>
@@ -140,6 +141,7 @@ export const router = createBrowserRouter([
       { path: 'meetings', element: page(Meetings) },
       { path: 'reader', element: page(Reader) },
       { path: 'settings', element: page(Settings) },
+      { path: 'changelog', element: page(Changelog) },
       { path: 'audit', element: page(Audit) },
       { path: '*', element: <Navigate to="/" replace /> },
     ],

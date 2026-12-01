@@ -37,8 +37,19 @@ export const settings = {
     data: 'Data',
     browser: 'This browser',
   },
+  about: {
+    version: 'Version',
+    build: 'Build',
+    edition: 'Edition',
+    editionPersonal: 'Personal',
+    latest: 'Latest notes',
+    open: 'Open the changelog',
+    unseen_one: '{{count}} release you haven’t read',
+    unseen_other: '{{count}} releases you haven’t read',
+  },
   /** Keyed by section id (`SETTINGS_SECTIONS[].id`, the card's `id`). */
   sections: {
+    about: 'About',
     features: 'Features',
     safety: 'Safety & engine',
     notifications: 'Notifications',
@@ -60,6 +71,7 @@ export const settings = {
     visuals: 'Page visuals',
   },
   descriptions: {
+    about: 'The version this browser is running and what changed in it.',
     features:
       'Switch off what you do not use. {{count}} of {{total}} on. Nothing is deleted when a feature is off.',
     safety: 'Dry-run records what a write WOULD do without calling GitLab, Notion or Drive.',

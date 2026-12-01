@@ -1,4 +1,5 @@
 import { branches } from './branches';
+import { changelog } from './changelog';
 import { cockpit } from './cockpit';
 import { deck } from './deck';
 import { mrCreate } from './mrCreate';
@@ -18,6 +19,7 @@ export const en = {
   shell,
   palette,
   branches,
+  changelog,
   cockpit,
   deck,
   review,

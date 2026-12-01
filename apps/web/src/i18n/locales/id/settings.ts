@@ -37,7 +37,18 @@ export const settings: Messages<typeof en> = {
     data: 'Data',
     browser: 'Browser ini',
   },
+  about: {
+    version: 'Versi',
+    build: 'Build',
+    edition: 'Edisi',
+    editionPersonal: 'Personal',
+    latest: 'Catatan terbaru',
+    open: 'Buka changelog',
+    unseen_one: '{{count}} rilis belum kamu baca',
+    unseen_other: '{{count}} rilis belum kamu baca',
+  },
   sections: {
+    about: 'Tentang',
     features: 'Fitur',
     safety: 'Keamanan & mesin',
     notifications: 'Notifikasi',
@@ -59,6 +70,7 @@ export const settings: Messages<typeof en> = {
     visuals: 'Visual halaman',
   },
   descriptions: {
+    about: 'Versi yang dijalankan browser ini dan apa yang berubah di dalamnya.',
     features:
       'Matikan yang tidak kamu pakai. {{count}} dari {{total}} nyala. Tidak ada yang dihapus saat fitur dimatikan.',
     safety:
