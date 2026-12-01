@@ -1,7 +1,9 @@
 import { motion, useReducedMotion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router';
 import { WakeDreamSwitch } from '@/components/ThemeToggle';
 import { SPRING } from '@/lib/motion/presets';
+import { cn } from '@/lib/utils';
 
 /** Where the pill rests: `bottom-5`, centred. */
 const HOME_BOTTOM = 20;
@@ -22,6 +24,8 @@ export function FloatingThemeSwitch() {
   const ref = useRef<HTMLDivElement>(null);
   const [lift, setLift] = useState(0);
   const reduced = useReducedMotion();
+  // The Cockpit on a phone gives every pixel to the chat: the top bar's theme toggle stands in for the pill.
+  const onCockpit = useLocation().pathname.startsWith('/cockpit');
 
   useEffect(() => {
     let frame = 0;
@@ -62,7 +66,12 @@ export function FloatingThemeSwitch() {
   }, []);
 
   return (
-    <div className="pointer-events-none fixed bottom-5 left-1/2 z-40 -translate-x-1/2">
+    <div
+      className={cn(
+        'pointer-events-none fixed bottom-5 left-1/2 z-40 -translate-x-1/2',
+        onCockpit && 'max-md:hidden',
+      )}
+    >
       <motion.div
         ref={ref}
         className="pointer-events-auto"

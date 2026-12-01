@@ -292,10 +292,10 @@ export function Cockpit() {
     <div
       ref={fit.ref}
       style={fit.height ? { height: fit.height } : undefined}
-      className="mx-auto flex h-[calc(100dvh-9rem)] w-full max-w-6xl min-w-0 flex-col gap-3 md:h-[calc(100dvh-7.5rem)]"
+      className="mx-auto flex h-[calc(100dvh-9rem)] w-full max-w-6xl min-w-0 flex-col gap-2 max-md:-mt-3 md:h-[calc(100dvh-7.5rem)] md:gap-3"
     >
       <section className="ck-sheet flex min-h-0 flex-1 flex-col overflow-hidden rounded-sheet">
-        <header className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-hairline px-3 py-2.5 md:px-5">
+        <header className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-hairline px-3 py-2 md:gap-y-2 md:px-5 md:py-2.5">
           <h1 className="sr-only">{t('cockpit.title')}</h1>
           <WorkspaceMenu
             workspaces={workspaces}
@@ -326,7 +326,7 @@ export function Cockpit() {
                 onClick={() => set({ tab: x.id })}
                 aria-current={tab === x.id ? 'page' : undefined}
                 className={cn(
-                  'flex h-8 flex-1 shrink-0 items-center justify-center gap-1.5 rounded-control px-2.5 text-xs sm:px-3 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:flex-none',
+                  'flex h-7 flex-1 shrink-0 items-center justify-center gap-1.5 rounded-control px-2.5 text-xs sm:px-3 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:h-8 md:flex-none',
                   tab === x.id
                     ? 'bg-card font-semibold text-foreground shadow-rest'
                     : 'text-muted-foreground hover:text-foreground',
@@ -345,7 +345,7 @@ export function Cockpit() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
             className={cn(
-              'flex min-h-0 flex-1 flex-col gap-2 px-3 py-3 md:px-6 md:py-4',
+              'flex min-h-0 flex-1 flex-col gap-2 px-2.5 py-2 md:px-6 md:py-4',
               !(sessionTab && active) && 'overflow-y-auto',
             )}
           >

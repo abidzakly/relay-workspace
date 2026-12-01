@@ -3,6 +3,7 @@ import {
   Check,
   ChevronRight,
   CircleStop,
+  Ellipsis,
   Layers,
   Paperclip,
   SendHorizontal,
@@ -654,6 +655,8 @@ export function ConversationView({ s, returnTo }: { s: SessionView; returnTo?: s
   const doc = useConversation(s.id);
   const kill = useKillSession();
   const [showEarlier, setShowEarlier] = useState(false);
+  // On a phone the session controls fold behind one button, so the chat keeps the room.
+  const [controlsOpen, setControlsOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -701,7 +704,7 @@ export function ConversationView({ s, returnTo }: { s: SessionView; returnTo?: s
   };
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 sm:gap-3">
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 text-xs text-muted-foreground">
         <PhaseTrack now={phase.now} done={phase.done} planned={phase.planned} />
         <span className="flex min-w-0 items-center gap-1.5">
@@ -718,8 +721,37 @@ export function ConversationView({ s, returnTo }: { s: SessionView; returnTo?: s
         </span>
         <MrBackLink s={s} />
         <BenchBackLink to={returnTo} />
-        {/* The controls: one scrolling row on a phone, pushed right on a desk. */}
-        <div className="flex shrink-0 items-center gap-2 overflow-x-auto [scrollbar-width:none] max-sm:w-full sm:ml-auto">
+        {/* On a phone: Stop stays at hand, the other controls open from one button. */}
+        <span className="ml-auto flex shrink-0 items-center gap-1 sm:hidden">
+          {working && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 px-2"
+              onClick={() => onCommand({ type: 'interrupt' })}
+            >
+              <CircleStop className="size-3.5" aria-hidden /> {t('cockpit.controls.stop')}
+            </Button>
+          )}
+          <Button
+            size="icon"
+            variant="ghost"
+            className="size-7"
+            aria-label={t('cockpit.controls.label')}
+            title={t('cockpit.controls.label')}
+            aria-expanded={controlsOpen}
+            onClick={() => setControlsOpen((o) => !o)}
+          >
+            <Ellipsis className="size-4" aria-hidden />
+          </Button>
+        </span>
+        {/* The controls: one scrolling row on a phone (folded until asked for), pushed right on a desk. */}
+        <div
+          className={cn(
+            'flex shrink-0 items-center gap-2 overflow-x-auto [scrollbar-width:none] max-sm:w-full sm:ml-auto',
+            !controlsOpen && 'max-sm:hidden',
+          )}
+        >
           {!exited && !paused && (
             <>
               <Select
@@ -772,10 +804,10 @@ export function ConversationView({ s, returnTo }: { s: SessionView; returnTo?: s
             <Button
               size="sm"
               variant="outline"
-              className="h-8"
+              className="h-8 max-sm:hidden"
               onClick={() => onCommand({ type: 'interrupt' })}
             >
-              <CircleStop className="size-3.5" aria-hidden /> Stop
+              <CircleStop className="size-3.5" aria-hidden /> {t('cockpit.controls.stop')}
             </Button>
           )}
           <ExportMenu
@@ -803,7 +835,7 @@ export function ConversationView({ s, returnTo }: { s: SessionView; returnTo?: s
         </div>
       </div>
       <div
-        className="ck-meter -mx-3 md:-mx-6"
+        className="ck-meter -mx-2.5 md:-mx-6"
         data-live={working ? '' : undefined}
         role="presentation"
       >

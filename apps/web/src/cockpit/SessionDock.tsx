@@ -42,7 +42,7 @@ export function SessionDock({
   return (
     <nav
       aria-label={t('cockpit.dock.label')}
-      className="glass mx-auto flex max-w-full min-w-0 shrink-0 items-stretch gap-1 rounded-sheet p-1.5"
+      className="glass mx-auto flex max-w-full min-w-0 shrink-0 items-stretch gap-1 rounded-sheet p-1 md:p-1.5"
     >
       <ul className="flex min-w-0 items-stretch gap-1 overflow-x-auto [scrollbar-width:none]">
         {sessions.length === 0 && (
@@ -64,7 +64,7 @@ export function SessionDock({
                 animate={{ y: on ? -3 : 0 }}
                 transition={reduced ? { duration: 0 } : SPRING.settle}
                 className={cn(
-                  'relative grid w-24 justify-items-center gap-0.5 rounded-surface px-1.5 pt-1.5 pb-1 text-center sm:w-28 [@media(max-height:760px)]:pt-1',
+                  'relative grid w-20 justify-items-center gap-0.5 rounded-surface px-1.5 pt-1 pb-1 text-center sm:w-24 md:w-28 md:pt-1.5 [@media(max-height:760px)]:pt-1',
                   'focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
                   on
                     ? 'bg-card text-foreground shadow-rest'
@@ -89,7 +89,7 @@ export function SessionDock({
                 </span>
                 <span
                   className={cn(
-                    'text-micro [@media(max-height:760px)]:hidden',
+                    'text-micro max-md:hidden [@media(max-height:760px)]:hidden',
                     needs ? 'font-semibold text-emphasis' : 'text-muted-foreground',
                   )}
                 >
@@ -107,7 +107,7 @@ export function SessionDock({
         onClick={onNew}
         aria-label={t('cockpit.dock.newSession')}
         title={t('cockpit.dock.newSession')}
-        className="grid w-12 shrink-0 place-items-center rounded-surface text-muted-foreground hover:bg-card/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        className="grid w-10 shrink-0 md:w-12 place-items-center rounded-surface text-muted-foreground hover:bg-card/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
       >
         <Plus className="size-5" aria-hidden />
       </button>
@@ -116,7 +116,7 @@ export function SessionDock({
         onClick={onStartCard}
         aria-label={t('cockpit.dock.startCard')}
         title={t('cockpit.dock.startCard')}
-        className="grid w-12 shrink-0 place-items-center rounded-surface text-muted-foreground hover:bg-card/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        className="grid w-10 shrink-0 md:w-12 place-items-center rounded-surface text-muted-foreground hover:bg-card/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
       >
         <Rocket className="size-5" aria-hidden />
       </button>

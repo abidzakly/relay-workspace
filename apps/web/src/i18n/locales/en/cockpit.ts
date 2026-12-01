@@ -226,6 +226,10 @@ export const cockpit = {
     startAgent: 'Start an agent',
     openTerminal: 'Open a terminal',
   },
+  controls: {
+    label: 'Session controls',
+    stop: 'Stop',
+  },
   ask: {
     staleHint: 'Relay restarted since this was asked. Your answer goes to the agent as a message.',
   },
