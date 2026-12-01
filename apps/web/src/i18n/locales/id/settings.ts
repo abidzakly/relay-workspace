@@ -55,6 +55,7 @@ export const settings: Messages<typeof en> = {
     storage: 'Penyimpanan',
     backup: 'Cadangan & ekspor',
     appearance: 'Tampilan & inti 3D',
+    shortcuts: 'Pintasan keyboard',
     visuals: 'Visual halaman',
   },
   descriptions: {
@@ -78,6 +79,7 @@ export const settings: Messages<typeof en> = {
       'Membersihkan sisa dashboard dan Cockpit di disk, dengan aturan tetap (tanpa AI). File dan working copy milikmu tidak pernah disentuh.',
     backup: 'Hanya dilayani oleh dashboard privat ini, tidak pernah lewat alamat webhook publik.',
     appearance: 'Hanya disimpan di browser ini.',
+    shortcuts: 'Hanya tersimpan di browser ini. ⌘ di macOS, Ctrl di Windows dan Linux.',
     visuals:
       'Gambar dan gestur di tiap halaman. Semua tombol dan daftar tetap ada. Hanya disimpan di browser ini.',
   },
@@ -223,6 +225,20 @@ export const settings: Messages<typeof en> = {
     scrcpy: 'Server scrcpy lama',
     temp: 'Sisa file sementara',
     worktrees: 'Worktree agen yang selesai',
+  },
+  shortcuts: {
+    toggleSidebar: 'Tampilkan atau sembunyikan sidebar',
+    toggleSidebarHint: 'Berlaku di tata letak klasik, juga saat Anda mengetik di kolom isian.',
+    change: 'Ubah',
+    recording: 'Tekan tombol baru…',
+    recordingHint: 'Esc untuk batal.',
+    reset: 'Kembalikan ke bawaan',
+    current: 'Pintasan saat ini: {{combo}}',
+    conflictModifier:
+      'Tambahkan ⌘, Ctrl atau Alt: tombol tunggal dipakai untuk mengetik dan pintasan satu tombol.',
+    conflictPalette: '{{combo}} membuka palet perintah.',
+    conflictBrowser: '{{combo}} dipakai browser atau untuk mengedit teks.',
+    conflictShortcut: '{{combo}} sudah dipakai oleh “{{name}}”.',
   },
   appearance: {
     language: 'Bahasa',

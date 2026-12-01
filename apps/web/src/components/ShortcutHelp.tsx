@@ -1,17 +1,17 @@
+import { useTranslation } from 'react-i18next';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useEnabledNav } from '@/lib/features';
+import { formatCombo, useBinding } from '@/lib/keybindings';
 import { PALETTE_KEY_LABEL, IS_MAC } from '@/lib/shortcuts';
 import { usePaletteStore } from '@/store/palette';
 import { useUiStore } from '@/store/ui';
 
-const GENERAL: { keys: string[]; label: string }[] = [
-  {
-    keys: IS_MAC ? [PALETTE_KEY_LABEL, 'Ctrl+K'] : [PALETTE_KEY_LABEL],
-    label: 'Command palette',
-  },
-  { keys: ['?'], label: 'This help' },
-  { keys: ['r'], label: 'Refresh data from the server' },
-  { keys: ['t'], label: 'Change theme (system, light, dark)' },
+/** `label` is a `shell.shortcuts` key. */
+const GENERAL: { keys: string[]; label: 'palette' | 'help' | 'refresh' | 'theme' }[] = [
+  { keys: IS_MAC ? [PALETTE_KEY_LABEL, 'Ctrl+K'] : [PALETTE_KEY_LABEL], label: 'palette' },
+  { keys: ['?'], label: 'help' },
+  { keys: ['r'], label: 'refresh' },
+  { keys: ['t'], label: 'theme' },
 ];
 
 /** Keys of the Code Reviewer session (`review/ReviewWorkspace.tsx`). */
@@ -60,16 +60,19 @@ export function ShortcutHelp() {
   const setOpen = usePaletteStore((s) => s.setHelpOpen);
   const scene = useUiStore((s) => s.homeMode) === 'scene';
   const nav = useEnabledNav();
+  const sidebarCombo = formatCombo(useBinding('toggleSidebar'));
+  const { t } = useTranslation();
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent aria-describedby={undefined} className="max-h-[85dvh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Keyboard shortcuts</DialogTitle>
+          <DialogTitle>{t('shell.shortcuts.title')}</DialogTitle>
         </DialogHeader>
         <ul className="grid gap-2">
           {GENERAL.map((row) => (
-            <Row key={row.label} {...row} />
+            <Row key={row.label} keys={row.keys} label={t(`shell.shortcuts.${row.label}`)} />
           ))}
+          {scene ? null : <Row keys={[sidebarCombo]} label={t('shell.shortcuts.toggleSidebar')} />}
         </ul>
         <section className="grid gap-2">
           <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">

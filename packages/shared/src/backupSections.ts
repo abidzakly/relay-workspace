@@ -61,6 +61,9 @@ export const UiPrefsExportSchema = z.strictObject({
   settingsCollapsed: flags.optional(),
   setupIgnored: z.array(z.string().max(80)).max(200).optional(),
   logView: z.record(z.string().max(40), z.enum(['visual', 'raw'])).optional(),
+  sidebarCollapsed: z.boolean().optional(),
+  /** Rebound shortcuts by id, e.g. `{ toggleSidebar: 'Mod+B' }`. `Mod` = ⌘ on macOS, Ctrl elsewhere. */
+  keybindings: z.record(z.string().max(40), z.string().min(1).max(40)).optional(),
 });
 export type UiPrefsExport = z.infer<typeof UiPrefsExportSchema>;
 export const UI_PREF_KEYS = Object.keys(UiPrefsExportSchema.shape) as (keyof UiPrefsExport)[];

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router';
 import { pathEnabled } from '@relay/shared';
 import { NAV } from '@/components/nav';
 import { featuresNow } from './features';
+import { bindingNow, matchesCombo } from './keybindings';
 import { usePaletteStore } from '@/store/palette';
 import { nextTheme, useUiStore } from '@/store/ui';
 import { post } from './api';
@@ -54,6 +55,16 @@ export function useGlobalShortcuts(): void {
       if (e.defaultPrevented || e.isComposing || e.repeat) return;
       const chord = chordTimer !== null;
       endChord();
+      // Show/hide the sidebar (default ⌘S / Ctrl+S) works inside fields too, like Arc, and never reaches the
+      // browser's "Save page". The terminal keeps its own keys.
+      if (matchesCombo(e, bindingNow('toggleSidebar'))) {
+        if (e.target instanceof Element && e.target.closest('.xterm')) return;
+        e.preventDefault();
+        if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+        const { homeMode, toggleSidebar } = useUiStore.getState();
+        if (homeMode === 'classic') toggleSidebar();
+        return;
+      }
       if (isTyping(e.target) || isTyping(document.activeElement)) return;
       if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
 

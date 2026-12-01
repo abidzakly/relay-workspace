@@ -59,6 +59,10 @@ interface UiState {
   setupIgnored: string[];
   /** Release and Builds: the live picture of a job, or its plain log. */
   logView: Record<LogViewPage, LogView>;
+  /** The classic sidebar folded to its icon rail. */
+  sidebarCollapsed: boolean;
+  /** Rebound shortcuts, by id (`lib/keybindings.ts`). Missing = the default combo. */
+  keybindings: Record<string, string>;
   setTheme: (v: Theme) => void;
   setLang: (v: Lang) => void;
   setMode3d: (v: CoreMode) => void;
@@ -77,6 +81,10 @@ interface UiState {
   setSettingsCollapsed: (ids: string[], collapsed: boolean) => void;
   setSetupIgnored: (ids: string[], ignored: boolean) => void;
   setLogView: (page: LogViewPage, view: LogView) => void;
+  setSidebarCollapsed: (v: boolean) => void;
+  toggleSidebar: () => void;
+  /** null = back to the default combo. */
+  setKeybinding: (id: string, combo: string | null) => void;
 }
 
 const ALL_VISUALS: Record<VisualPage, boolean> = {
@@ -111,6 +119,8 @@ export const useUiStore = create<UiState>()(
       settingsCollapsed: {},
       setupIgnored: [],
       logView: { release: 'visual', builds: 'visual' },
+      sidebarCollapsed: false,
+      keybindings: {},
       setTheme: (theme) => set({ theme }),
       setLang: (lang) => set({ lang }),
       setMode3d: (mode3d) => set({ mode3d }),
@@ -142,6 +152,15 @@ export const useUiStore = create<UiState>()(
             : s.setupIgnored.filter((id) => !ids.includes(id)),
         })),
       setLogView: (page, view) => set((s) => ({ logView: { ...s.logView, [page]: view } })),
+      setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
+      toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
+      setKeybinding: (id, combo) =>
+        set((s) => {
+          const next = { ...s.keybindings };
+          if (combo) next[id] = combo;
+          else delete next[id];
+          return { keybindings: next };
+        }),
     }),
     {
       name: UI_STORAGE_KEY,
@@ -174,6 +193,8 @@ export const useUiStore = create<UiState>()(
         settingsCollapsed: s.settingsCollapsed,
         setupIgnored: s.setupIgnored,
         logView: s.logView,
+        sidebarCollapsed: s.sidebarCollapsed,
+        keybindings: s.keybindings,
       }),
     },
   ),

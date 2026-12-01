@@ -23,6 +23,18 @@ export const shell = {
     deleteDescription: 'The document is removed from the Reader.',
     delete: 'Delete',
   },
+  sidebar: {
+    collapse: 'Hide sidebar ({{combo}})',
+    expand: 'Show sidebar ({{combo}})',
+  },
+  shortcuts: {
+    title: 'Keyboard shortcuts',
+    palette: 'Command palette',
+    help: 'This help',
+    refresh: 'Refresh data from the server',
+    theme: 'Change theme (system, light, dark)',
+    toggleSidebar: 'Show or hide the sidebar',
+  },
   theme: {
     label: 'Theme',
     light: 'Wake',
