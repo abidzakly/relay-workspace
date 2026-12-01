@@ -29,6 +29,7 @@ export const cockpit = {
     removeHint: 'Remove this worktree folder (the branch and its commits stay)',
     removeConfirm:
       'Remove the worktree {{name}}? Its folder is deleted, uncommitted changes in it are lost. The branch and its commits stay.',
+    removeAction: 'Remove',
     removed: 'Removed workspace',
     add: 'Add workspace',
   },
@@ -147,6 +148,18 @@ export const cockpit = {
     note: '<0>{{from}}</0> is {{reason}}.',
     switched: 'Switched to {{to}} and sent your message again.',
     defaultModel: 'the default model',
+  },
+  dirtyTree: {
+    discardTitle_one: 'Discard all uncommitted changes in {{count}} file?',
+    discardTitle_other: 'Discard all uncommitted changes in {{count}} files?',
+    discardDescription:
+      'Edited files go back to HEAD and new files are deleted. This cannot be undone.',
+    discard: 'Discard',
+    amendTitle_one: 'Amend {{count}} file into “{{subject}}”?',
+    amendTitle_other: 'Amend {{count}} files into “{{subject}}”?',
+    amendDescription: 'Its message stays the same.',
+    lastCommit: 'the last commit',
+    amend: 'Amend',
   },
   load: {
     failed: 'Could not load the Cockpit',

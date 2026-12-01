@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { useConfirm } from '@/components/ui/confirm-dialog';
 import { HardDrive, ScanSearch, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type {
@@ -30,6 +31,7 @@ const sum = (list: readonly CleanupCandidate[]) => list.reduce((n, c) => n + (c.
  */
 export function StorageCard({ settings }: { settings: GlobalConfigPublic }) {
   const { t } = useTranslation();
+  const { confirm: ask, confirmDialog } = useConfirm();
   const categoryLabel = (c: CleanupCategory) => t(`settings.storageCategories.${c}` as const);
   const save = useSaveGlobal();
   const last = useCleanupLast();
@@ -63,15 +65,18 @@ export function StorageCard({ settings }: { settings: GlobalConfigPublic }) {
       return next;
     });
 
-  const clean = () => {
+  const clean = async () => {
     const confirm = chosen.filter((c) => c.tier === 'confirm');
     if (
       confirm.length > 0 &&
-      !window.confirm(
-        `Delete ${confirm.length} item${confirm.length === 1 ? '' : 's'} that need confirmation (${[
-          ...new Set(confirm.map((c) => categoryLabel(c.category))),
-        ].join(', ')})? This cannot be undone.`,
-      )
+      !(await ask({
+        title: t('settings.storageConfirm.title', { count: confirm.length }),
+        description: t('settings.storageConfirm.description', {
+          categories: [...new Set(confirm.map((c) => categoryLabel(c.category)))].join(', '),
+        }),
+        confirmLabel: t('settings.storageConfirm.delete'),
+        destructive: true,
+      }))
     )
       return;
     apply.mutate(
@@ -226,6 +231,7 @@ export function StorageCard({ settings }: { settings: GlobalConfigPublic }) {
         </>
       )}
       <ErrorAlert error={scan.error ?? apply.error ?? save.error} />
+      {confirmDialog}
     </SectionCard>
   );
 }

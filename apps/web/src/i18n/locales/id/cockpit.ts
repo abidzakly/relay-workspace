@@ -31,6 +31,7 @@ export const cockpit: Messages<typeof en> = {
     removeHint: 'Hapus folder worktree ini (branch dan commit-nya tetap ada)',
     removeConfirm:
       'Hapus worktree {{name}}? Foldernya dihapus, perubahan yang belum di-commit hilang. Branch dan commit-nya tetap ada.',
+    removeAction: 'Hapus',
     removed: 'Workspace dihapus',
     add: 'Tambah workspace',
   },
@@ -148,6 +149,18 @@ export const cockpit: Messages<typeof en> = {
     note: '<0>{{from}}</0> tidak bisa dipakai ({{reason}}).',
     switched: 'Beralih ke {{to}} dan mengirim ulang pesanmu.',
     defaultModel: 'model default',
+  },
+  dirtyTree: {
+    discardTitle_one: 'Buang semua perubahan yang belum di-commit di {{count}} file?',
+    discardTitle_other: 'Buang semua perubahan yang belum di-commit di {{count}} file?',
+    discardDescription:
+      'File yang diubah kembali ke HEAD dan file baru dihapus. Tidak bisa dibatalkan.',
+    discard: 'Buang',
+    amendTitle_one: 'Amend {{count}} file ke “{{subject}}”?',
+    amendTitle_other: 'Amend {{count}} file ke “{{subject}}”?',
+    amendDescription: 'Pesannya tetap sama.',
+    lastCommit: 'commit terakhir',
+    amend: 'Amend',
   },
   load: {
     failed: 'Cockpit tidak bisa dimuat',

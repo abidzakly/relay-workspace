@@ -11,6 +11,11 @@ export const deck: Messages<typeof en> = {
     rewritten: 'Riwayat branch ditulis ulang (force-push), jadi deck ini dibangun ulang dari awal.',
     truncated: 'GitLab memotong diff: sebagian file tidak ada di deck.',
   },
+  rebuild: {
+    title: 'Bangun ulang deck ini dari diff sekarang?',
+    description: 'Kartu, progres, dan catatan deck ini dibuang.',
+    action: 'Bangun ulang',
+  },
   skip: {
     button: 'Lewati review',
     title: 'Lewati sisa review ini dan lanjut ke Buat MR (alasannya dicatat di log audit)',

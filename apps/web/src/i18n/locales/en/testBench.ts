@@ -8,6 +8,10 @@ export const testBench = {
     device: 'Test on device',
     web: 'Test in browser',
   },
+  finding: {
+    deleteTitle: 'Delete the finding “{{title}}”?',
+    delete: 'Delete',
+  },
   panes: {
     checks: 'Checks',
     phone: 'Phone',

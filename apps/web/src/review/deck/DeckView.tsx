@@ -30,6 +30,7 @@ import {
   type DeckSummary,
 } from '@relay/shared';
 import { Badge } from '@/components/Badge';
+import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -376,6 +377,7 @@ function Deck({
   rebuildError: string | null;
 }) {
   const { t } = useTranslation();
+  const { confirm, confirmDialog } = useConfirm();
   const reduced = useReducedMotion();
   const [outdated, setOutdated] = useState(false);
   const [state, setState] = useState<DeckState>(d.state);
@@ -623,12 +625,12 @@ function Deck({
           title="Rebuild the deck from the current diff (resets cards, progress and notes)"
           disabled={rebuilding}
           onClick={() => {
-            if (
-              window.confirm(
-                'Rebuild this deck from the current diff? Cards, progress and notes of this deck are discarded.',
-              )
-            )
-              onRebuild();
+            void confirm({
+              title: t('deck.rebuild.title'),
+              description: t('deck.rebuild.description'),
+              confirmLabel: t('deck.rebuild.action'),
+              destructive: true,
+            }).then((ok) => ok && onRebuild());
           }}
         >
           {rebuilding ? <Spinner className="size-4" /> : <RefreshCw className="size-4" />}
@@ -858,6 +860,7 @@ function Deck({
       {requestChange.isError && (
         <p className="text-xs text-destructive">{describeError(requestChange.error)}</p>
       )}
+      {confirmDialog}
     </div>
   );
 }

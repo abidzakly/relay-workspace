@@ -1,4 +1,6 @@
 import { Ban, Bot, Check, CircleSlash, History, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useState } from 'react';
 import type { AcCheck, AcItem, AcState, Finding, TestBenchState } from '@relay/shared';
 import { Badge } from '@/components/Badge';
@@ -222,6 +224,8 @@ function FindingRow({
   const update = useUpdateFinding(repo, branch);
   const remove = useDeleteFinding(repo, branch);
   const done = f.status === 'verified' || f.status === 'wontfix';
+  const { t } = useTranslation();
+  const { confirm, confirmDialog } = useConfirm();
   return (
     <li
       className={cn(
@@ -280,7 +284,11 @@ function FindingRow({
           variant="ghost"
           aria-label={`Delete finding ${f.title}`}
           onClick={() => {
-            if (window.confirm(`Delete the finding “${f.title}”?`)) remove.mutate(f.id);
+            void confirm({
+              title: t('testBench.finding.deleteTitle', { title: f.title }),
+              confirmLabel: t('testBench.finding.delete'),
+              destructive: true,
+            }).then((ok) => ok && remove.mutate(f.id));
           }}
         >
           <Trash2 className="size-3.5" />
@@ -289,6 +297,7 @@ function FindingRow({
       {(update.error || remove.error) && (
         <p className="text-xs text-destructive">{describeError(update.error ?? remove.error)}</p>
       )}
+      {confirmDialog}
     </li>
   );
 }

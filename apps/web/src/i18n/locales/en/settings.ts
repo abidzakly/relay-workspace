@@ -201,6 +201,12 @@ export const settings = {
     modelCount_one: '{{count}} model: type to search',
     modelCount_other: '{{count}} models: type to search',
   },
+  storageConfirm: {
+    title_one: 'Delete {{count}} item that needs confirmation?',
+    title_other: 'Delete {{count}} items that need confirmation?',
+    description: '{{categories}}. This cannot be undone.',
+    delete: 'Delete',
+  },
   storageCategories: {
     attachments: 'Agent attachments',
     checkpoints: 'Checkpoint refs',
