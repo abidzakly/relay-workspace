@@ -2,6 +2,8 @@ import { useLayoutEffect, useState } from 'react';
 
 /** Room kept under the Cockpit when the window scrolls (Classic): the floating Wake / Dream pill rests there. */
 const PILL_ROOM = 72;
+/** On a phone the pill is hidden on the Cockpit (FloatingThemeSwitch), so only a little air is kept. */
+const PHONE_ROOM = 12;
 const MIN_HEIGHT = 420;
 
 function scrollParent(el: HTMLElement): HTMLElement | null {
@@ -32,7 +34,8 @@ export function useFitHeight<T extends HTMLElement>() {
         room = parent.clientHeight - top - parseFloat(getComputedStyle(parent).paddingBottom);
       } else {
         const top = el.getBoundingClientRect().top + window.scrollY;
-        room = window.innerHeight - top - PILL_ROOM;
+        const desk = window.matchMedia('(min-width: 48rem)').matches;
+        room = window.innerHeight - top - (desk ? PILL_ROOM : PHONE_ROOM);
       }
       setHeight(Math.max(MIN_HEIGHT, Math.floor(room)));
     };
