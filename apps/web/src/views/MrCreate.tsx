@@ -47,7 +47,13 @@ import { DirtyTreePanel } from '@/cockpit/DirtyTreePanel';
 import { ApiError, describeError } from '@/lib/api';
 import { useApplyWrite, usePreviewWrite } from '@/lib/cardApi';
 import { deckPath } from '@/lib/deckApi';
-import { useCreateMr, useMrChat, useMrCreatePreview, useMrSummary } from '@/lib/mrCreateApi';
+import {
+  mrCreatePath,
+  useCreateMr,
+  useMrChat,
+  useMrCreatePreview,
+  useMrSummary,
+} from '@/lib/mrCreateApi';
 import { useSettings } from '@/lib/settingsApi';
 import { useWorkspaces } from '@/lib/cockpitApi';
 import { useIntegrity } from '@/lib/workflowApi';
@@ -69,6 +75,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 
 /** Stack picture: this MR on top of its parents (parent at the bottom), merge one at a time. */
 function StackPicture({ p }: { p: MrCreatePreview }) {
+  const { t } = useTranslation();
   if (p.parents.length === 0) return null;
   const rows = [
     { label: p.branch, iid: null as number | null, self: true },
@@ -77,8 +84,7 @@ function StackPicture({ p }: { p: MrCreatePreview }) {
   return (
     <div className="grid gap-1.5 rounded-xl border border-dashed p-3">
       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        <Layers className="size-3.5" /> Position in the stack (parent at the bottom, merge one at a
-        time without squash)
+        <Layers className="size-3.5" aria-hidden /> {t('mrCreate.stack.title')}
       </p>
       <ol className="grid gap-1">
         {rows.map((r, i) => (
@@ -86,11 +92,24 @@ function StackPicture({ p }: { p: MrCreatePreview }) {
             <Badge variant={r.self ? 'warning' : 'outline'}>#{rows.length - i}</Badge>
             <span className="truncate font-mono text-xs">{r.label}</span>
             {r.self ? (
-              <span className="text-xs text-muted-foreground">This MR</span>
+              <span className="text-xs text-muted-foreground">{t('mrCreate.stack.thisMr')}</span>
             ) : r.iid !== null ? (
-              <span className="text-xs text-muted-foreground">!{r.iid} masih open</span>
+              <Link
+                to={`/mrs/${encodeURIComponent(p.repoId)}/${r.iid}`}
+                title={t('mrCreate.stack.openTitle', { iid: r.iid })}
+                className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+              >
+                {t('mrCreate.stack.open', { iid: r.iid })}
+              </Link>
             ) : (
-              <span className="text-xs text-destructive">no MR yet</span>
+              <Link
+                to={mrCreatePath(p.repoId, r.label)}
+                title={t('mrCreate.stack.createTitle', { branch: r.label })}
+                className="inline-flex items-center gap-1 text-xs text-destructive underline underline-offset-2"
+              >
+                {t('mrCreate.squash.noMr')}
+                <GitPullRequestCreate className="size-3" aria-hidden />
+              </Link>
             )}
           </li>
         ))}
@@ -100,6 +119,7 @@ function StackPicture({ p }: { p: MrCreatePreview }) {
 }
 
 function SetCardComplete({ cardId }: { cardId: string }) {
+  const { t } = useTranslation();
   const preview = usePreviewWrite();
   const apply = useApplyWrite();
   const done = apply.isSuccess;
@@ -123,7 +143,9 @@ function SetCardComplete({ cardId }: { cardId: string }) {
       >
         {(preview.isPending || apply.isPending) && <Spinner className="size-4" />}
         {done && <Check aria-hidden />}
-        {done ? `Card → ${apply.data?.after ?? 'Completed'}` : 'Set card to Completed'}
+        {done
+          ? t('mrCreate.created.cardDone', { status: apply.data?.after ?? 'Completed' })
+          : t('mrCreate.created.setCard', { status: 'Completed' })}
       </Button>
       {(preview.error || apply.error) && (
         <span className="text-xs text-destructive">
@@ -135,18 +157,19 @@ function SetCardComplete({ cardId }: { cardId: string }) {
 }
 
 function Created({ r, cardId }: { r: MrCreateResult; cardId: string | null }) {
+  const { t } = useTranslation();
   const href = safeHref(r.webUrl);
   return (
     <Alert variant={r.dryRun ? 'warning' : 'success'}>
       <AlertTitle>
         {r.dryRun
-          ? 'Dry-run: MR simulated'
+          ? t('mrCreate.created.dryRun')
           : r.existed
-            ? 'MR already exists'
-            : `MR !${r.iid ?? '?'} created`}
+            ? t('mrCreate.created.existed')
+            : t('mrCreate.created.created', { iid: r.iid ?? '?' })}
       </AlertTitle>
       <AlertDescription className="grid gap-2">
-        <span>Audit #{r.auditId}.</span>
+        <span>{t('mrCreate.created.audit', { id: r.auditId })}</span>
         {href && (
           <a
             href={href}
@@ -154,23 +177,23 @@ function Created({ r, cardId }: { r: MrCreateResult; cardId: string | null }) {
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1 underline"
           >
-            Open in GitLab <ExternalLink className="size-3" />
+            {t('mrCreate.created.openGitlab')} <ExternalLink className="size-3" aria-hidden />
           </a>
         )}
         {r.notion?.outcome === 'updated' && (
           <span className="inline-flex items-center gap-1 text-sm text-success">
             <Check className="size-3.5" aria-hidden />
-            Notion card set to {r.notion.status ?? 'Completed'}
+            {t('mrCreate.created.notionSet', { status: r.notion.status ?? 'Completed' })}
           </span>
         )}
         {r.notion?.outcome === 'already_completed' && (
           <span className="text-sm text-muted-foreground">
-            Notion card already {r.notion.status ?? 'Completed'}
+            {t('mrCreate.created.notionAlready', { status: r.notion.status ?? 'Completed' })}
           </span>
         )}
         {r.notion?.outcome === 'failed' && (
           <span className="text-xs text-destructive">
-            Notion card was not updated. {r.notion.error}
+            {t('mrCreate.created.notionFailed')} {r.notion.error}
           </span>
         )}
         {!r.dryRun &&
@@ -184,12 +207,15 @@ function Created({ r, cardId }: { r: MrCreateResult; cardId: string | null }) {
 
 /** One-tap integrity gate: `flutter pub get && dart analyze lib/` in the repo's workspace. */
 function IntegrityGate({ wsId, wsName }: { wsId: string; wsName: string }) {
+  const { t } = useTranslation();
   const check = useIntegrity(wsId);
   return (
     <section className="grid gap-2 rounded-surface border p-4">
       <div className="flex items-center gap-2">
-        <p className="text-sm font-medium">Integrity gate</p>
-        <span className="text-xs text-muted-foreground">workspace {wsName}</span>
+        <p className="text-sm font-medium">{t('mrCreate.integrity.title')}</p>
+        <span className="text-xs text-muted-foreground">
+          {t('mrCreate.integrity.workspace', { name: wsName })}
+        </span>
         <Button
           size="sm"
           variant="outline"
@@ -198,7 +224,7 @@ function IntegrityGate({ wsId, wsName }: { wsId: string; wsName: string }) {
           onClick={() => check.mutate()}
         >
           {check.isPending && <Spinner className="size-4" />}
-          {check.data ? 'Cek ulang' : 'Cek'}
+          {check.data ? t('mrCreate.integrity.recheck') : t('mrCreate.integrity.check')}
         </Button>
       </div>
       {check.error && <p className="text-xs text-destructive">{describeError(check.error)}</p>}
@@ -244,6 +270,7 @@ function SummaryChat({
   branch: string;
   summary: MrSummaryOutput;
 }) {
+  const { t } = useTranslation();
   const chat = useMrChat();
   const touch = useCoarsePointer();
   const [messages, setMessages] = useState<ShownChatMessage[]>([]);
@@ -286,7 +313,7 @@ function SummaryChat({
 
   return (
     <div className="grid gap-2 border-t pt-3">
-      <p className="text-xs font-medium text-muted-foreground">Ask about this summary</p>
+      <p className="text-xs font-medium text-muted-foreground">{t('mrCreate.chat.title')}</p>
       {(shown.length > 0 || chat.isPending) && (
         <ul className="grid gap-2" aria-live="polite">
           {shown.map((m, i) => (
@@ -304,7 +331,7 @@ function SummaryChat({
           ))}
           {chat.isPending && (
             <li className="flex items-center gap-2 text-muted-foreground">
-              <Spinner className="size-4" /> Thinking…
+              <Spinner className="size-4" /> {t('mrCreate.chat.thinking')}
             </li>
           )}
         </ul>
@@ -315,16 +342,16 @@ function SummaryChat({
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={onKeyDown}
-          placeholder="e.g. Which change is the riskiest to merge?"
-          aria-label="Question about the summary"
+          placeholder={t('mrCreate.chat.placeholder')}
+          aria-label={t('mrCreate.chat.aria')}
           maxLength={2000}
           rows={1}
           className="max-h-32 min-h-9 bg-background"
         />
-        <MicButton onText={(t) => setDraft((prev) => (prev ? `${prev} ${t}` : t))} />
+        <MicButton onText={(text) => setDraft((prev) => (prev ? `${prev} ${text}` : text))} />
         <Button
           size="icon"
-          aria-label="Send question"
+          aria-label={t('mrCreate.chat.send')}
           disabled={!draft.trim() || chat.isPending}
           onClick={send}
         >
@@ -377,14 +404,14 @@ function MrCreatePage() {
   const { t: tr } = useTranslation();
 
   if (!repo || !branch) {
-    return <Alert variant="destructive">Invalid address.</Alert>;
+    return <Alert variant="destructive">{tr('mrCreate.page.invalid')}</Alert>;
   }
   // Opened directly (a notification, a new tab) there is no app page to return to.
   const back = (
     <button
       type="button"
       className="rv-icon-btn"
-      aria-label="Back"
+      aria-label={tr('mrCreate.page.back')}
       onClick={() => void (locationKey === 'default' ? navigate('/overview') : navigate(-1))}
     >
       <ArrowLeft className="size-4" />
@@ -394,7 +421,7 @@ function MrCreatePage() {
     return (
       <div className="mx-auto flex max-w-2xl items-center gap-2 p-4 text-sm text-muted-foreground">
         {back}
-        <Spinner className="size-4" /> Checking the branch in GitLab…
+        <Spinner className="size-4" /> {tr('mrCreate.page.checking')}
       </div>
     );
   if (q.error)
@@ -402,7 +429,7 @@ function MrCreatePage() {
       <div className="mx-auto grid max-w-2xl gap-3 p-4">
         {back}
         <Alert variant="destructive">
-          <AlertTitle>Could not prepare the MR</AlertTitle>
+          <AlertTitle>{tr('mrCreate.page.failed')}</AlertTitle>
           <AlertDescription>{describeError(q.error)}</AlertDescription>
         </Alert>
       </div>
@@ -445,6 +472,8 @@ function MrCreatePage() {
       },
     });
   };
+  // `parents` is parent first (closest to the base first): open the deepest branch that still needs an MR.
+  const deepestWithoutMr = p.parents.find((x) => x.iid === null)?.branch ?? null;
   const choosing = create.isPending ? (create.variables?.squash ?? null) : null;
 
   return (
@@ -452,7 +481,7 @@ function MrCreatePage() {
       <header className="flex min-w-0 items-end gap-2">
         {back}
         <div className="min-w-0 flex-1">
-          <PageTitle>Create MR</PageTitle>
+          <PageTitle>{tr('mrCreate.page.title')}</PageTitle>
           <p className="truncate font-mono text-xs text-muted-foreground">{branch}</p>
         </div>
         <RunBranchButton repo={repo} branch={branch} />
@@ -460,12 +489,12 @@ function MrCreatePage() {
           <button
             type="button"
             onClick={() => setProposing(true)}
-            aria-label="Propose changes with an agent"
-            title="Propose changes: a new agent session on this branch, before the MR is created"
+            aria-label={tr('mrCreate.page.proposeAria')}
+            title={tr('mrCreate.page.proposeTitle')}
             className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg border border-hairline px-3 text-sm font-medium transition-[background-color,transform] duration-150 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none active:scale-[0.97]"
           >
             <Wand2 className="size-4" aria-hidden />
-            <span className="hidden sm:inline">Propose changes</span>
+            <span className="hidden sm:inline">{tr('mrCreate.page.propose')}</span>
           </button>
         )}
       </header>
@@ -483,14 +512,14 @@ function MrCreatePage() {
             ...(p.testRequired
               ? [
                   {
-                    label: 'Test on device',
+                    label: tr('mrCreate.steps.test'),
                     state: p.testOk ? ('done' as const) : ('current' as const),
                     to: bench,
                   },
                 ]
               : []),
             {
-              label: 'Review deck',
+              label: tr('mrCreate.steps.deck'),
               state: p.deckCompleted
                 ? ('done' as const)
                 : !p.testRequired || p.testOk
@@ -499,7 +528,7 @@ function MrCreatePage() {
               to: deck,
             },
             {
-              label: 'Create MR',
+              label: tr('mrCreate.steps.create'),
               state:
                 p.deckCompleted && (!p.testRequired || p.testOk)
                   ? ('current' as const)
@@ -511,25 +540,25 @@ function MrCreatePage() {
 
       {p.existingMrIid !== null && (
         <Alert>
-          <AlertTitle>MR already exists: !{p.existingMrIid}</AlertTitle>
+          <AlertTitle>{tr('mrCreate.page.existing', { iid: p.existingMrIid })}</AlertTitle>
           <AlertDescription>
             <Link to={`/mrs/${repo}/${p.existingMrIid}`} className="underline">
-              Open MR
+              {tr('mrCreate.page.openMr')}
             </Link>
           </AlertDescription>
         </Alert>
       )}
 
       <section className="grid gap-2 rounded-surface border bg-card p-4">
-        <Field label="From → into">
+        <Field label={tr('mrCreate.fields.fromInto')}>
           <span className="font-mono text-xs [overflow-wrap:anywhere]">
             {t.sourceBranch} → {t.targetBranch}
           </span>
         </Field>
-        <Field label="Title">
+        <Field label={tr('mrCreate.fields.title')}>
           <span className="font-mono text-xs [overflow-wrap:anywhere]">{t.title}</span>
         </Field>
-        <Field label="Description">
+        <Field label={tr('mrCreate.fields.description')}>
           {t.description ? (
             <a
               href={safeHref(t.description) ?? undefined}
@@ -540,24 +569,30 @@ function MrCreatePage() {
               {t.description}
             </a>
           ) : (
-            <span className="text-destructive">— (no Notion URL)</span>
+            <span className="text-destructive">{tr('mrCreate.fields.noNotion')}</span>
           )}
         </Field>
-        <Field label="Assignee">
-          {t.assignee ? `@${t.assignee}` : <span className="text-destructive">not set</span>}
+        <Field label={tr('mrCreate.fields.assignee')}>
+          {t.assignee ? (
+            `@${t.assignee}`
+          ) : (
+            <span className="text-destructive">{tr('mrCreate.fields.notSet')}</span>
+          )}
         </Field>
-        <Field label="Reviewer">{t.reviewers.map((r) => `@${r}`).join(', ') || '—'}</Field>
-        <Field label="Merge options">
+        <Field label={tr('mrCreate.fields.reviewer')}>
+          {t.reviewers.map((r) => `@${r}`).join(', ') || '—'}
+        </Field>
+        <Field label={tr('mrCreate.fields.mergeOptions')}>
           <span className="flex flex-wrap gap-1.5">
             <Badge variant="success">
               <Check aria-hidden />
-              Delete source branch
+              {tr('mrCreate.fields.deleteSource')}
             </Badge>
             <Badge variant="outline">
               <X aria-hidden />
-              Squash
+              {tr('mrCreate.fields.squash')}
             </Badge>
-            <Badge variant="outline">Not a draft</Badge>
+            <Badge variant="outline">{tr('mrCreate.fields.notDraft')}</Badge>
           </span>
         </Field>
         <Field label={tr('mrCreate.commits.field')}>
@@ -592,7 +627,7 @@ function MrCreatePage() {
             </div>
           )}
         </Field>
-        {p.card && <Field label="Card">{p.card.title}</Field>}
+        {p.card && <Field label={tr('mrCreate.fields.card')}>{p.card.title}</Field>}
       </section>
 
       {p.warnings.length > 0 && (
@@ -622,6 +657,14 @@ function MrCreatePage() {
                       .join(', '),
                   })}
                 </AlertDescription>
+                {w.code === 'parent_without_mr' && deepestWithoutMr && (
+                  <Button asChild size="sm" variant="outline" className="-my-1 shrink-0">
+                    <Link to={mrCreatePath(repo, deepestWithoutMr)}>
+                      <GitPullRequestCreate className="size-3.5" aria-hidden />{' '}
+                      {tr('mrCreate.warnings.createParent')}
+                    </Link>
+                  </Button>
+                )}
                 {w.code === 'no_notion_url' && (
                   <Button
                     type="button"
@@ -645,21 +688,18 @@ function MrCreatePage() {
 
       {p.testRequired && (
         <section className="grid gap-2 rounded-surface border p-4">
-          <p className="text-sm font-medium">Device test</p>
+          <p className="text-sm font-medium">{tr('mrCreate.test.title')}</p>
           {p.testOk ? (
             <p className="flex items-center gap-2 text-sm text-success">
-              <CheckCircle2 className="size-4" /> Tested on a device against every AC, on this
-              commit.
+              <CheckCircle2 className="size-4" /> {tr('mrCreate.test.ok')}
             </p>
           ) : (
             <>
-              {p.testStale && (
-                <p className="text-sm text-warning">The branch moved after it was tested.</p>
-              )}
+              {p.testStale && <p className="text-sm text-warning">{tr('mrCreate.test.stale')}</p>}
               <Button asChild>
                 <Link to={bench}>
                   <Smartphone className="size-4" />{' '}
-                  {p.testStale ? 'Test the new commit' : 'Test on device first'}
+                  {p.testStale ? tr('mrCreate.test.testNew') : tr('mrCreate.test.testFirst')}
                 </Link>
               </Button>
               <label className="flex items-center gap-2 text-sm">
@@ -668,13 +708,13 @@ function MrCreatePage() {
                   checked={skipTest}
                   onChange={(e) => setSkipTest(e.target.checked)}
                 />
-                Skip the device test with a reason (written to the audit log)
+                {tr('mrCreate.test.skip')}
               </label>
               {skipTest && (
                 <Textarea
                   value={testReason}
                   onChange={(e) => setTestReason(e.target.value)}
-                  placeholder="Why is the device test skipped?"
+                  placeholder={tr('mrCreate.test.skipPlaceholder')}
                   className="min-h-16"
                   maxLength={500}
                 />
@@ -685,33 +725,29 @@ function MrCreatePage() {
       )}
 
       <section className="grid gap-2 rounded-surface border p-4">
-        <p className="text-sm font-medium">Review</p>
+        <p className="text-sm font-medium">{tr('mrCreate.review.title')}</p>
         {p.deckCompleted ? (
           <p className="flex items-center gap-2 text-sm text-success">
-            <CheckCircle2 className="size-4" /> Review Deck finished for this diff.
+            <CheckCircle2 className="size-4" /> {tr('mrCreate.review.done')}
           </p>
         ) : (
           <>
-            {p.deckStale && (
-              <p className="text-sm text-warning">
-                New commits arrived after the deck was finished.
-              </p>
-            )}
+            {p.deckStale && <p className="text-sm text-warning">{tr('mrCreate.review.stale')}</p>}
             <Button asChild>
               <Link to={deck} state={deckState}>
                 <Layers className="size-4" />{' '}
-                {p.deckStale ? 'Review new changes' : 'Review first (deck)'}
+                {p.deckStale ? tr('mrCreate.review.reviewNew') : tr('mrCreate.review.reviewFirst')}
               </Link>
             </Button>
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={skip} onChange={(e) => setSkip(e.target.checked)} />
-              Skip review with a reason (written to the audit log)
+              {tr('mrCreate.review.skip')}
             </label>
             {skip && (
               <Textarea
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
-                placeholder="Why is the review skipped?"
+                placeholder={tr('mrCreate.review.skipPlaceholder')}
                 className="min-h-16"
                 maxLength={500}
               />
@@ -728,7 +764,7 @@ function MrCreatePage() {
           onClick={() => summary.mutate({ repo, branch })}
         >
           {summary.isPending ? <Spinner className="size-4" /> : <Sparkles className="size-4" />}
-          AI summary
+          {tr('mrCreate.page.aiSummary')}
         </Button>
         {summary.error && (
           <p className="text-xs text-destructive">{describeError(summary.error)}</p>
@@ -773,18 +809,13 @@ function MrCreatePage() {
         />
       )}
       {dirty.length > 0 && !trackedDirty && (
-        <p className="text-xs text-muted-foreground">
-          Only new (untracked) files are uncommitted: they stay out of the MR unless you commit
-          them.
-        </p>
+        <p className="text-xs text-muted-foreground">{tr('mrCreate.page.untrackedOnly')}</p>
       )}
 
       {dryRun && (
         <Alert variant="warning">
-          <AlertTitle>Dry-run ON</AlertTitle>
-          <AlertDescription>
-            The MR is not really created, only written to the audit log.
-          </AlertDescription>
+          <AlertTitle>{tr('mrCreate.page.dryRunTitle')}</AlertTitle>
+          <AlertDescription>{tr('mrCreate.page.dryRunBody')}</AlertDescription>
         </Alert>
       )}
       <Button
@@ -798,7 +829,7 @@ function MrCreatePage() {
         ) : (
           <GitPullRequestCreate className="size-4" />
         )}
-        {dryRun ? 'Simulate MR' : 'Create MR'}
+        {dryRun ? tr('mrCreate.page.simulate') : tr('mrCreate.page.create')}
       </Button>
       {create.error &&
         !conflict &&
