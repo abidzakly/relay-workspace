@@ -375,6 +375,7 @@ function Deck({
   rebuilding: boolean;
   rebuildError: string | null;
 }) {
+  const { t } = useTranslation();
   const reduced = useReducedMotion();
   const [outdated, setOutdated] = useState(false);
   const [state, setState] = useState<DeckState>(d.state);
@@ -635,9 +636,9 @@ function Deck({
       </header>
 
       {d.rebuilt === 'rewritten' && (
-        <p className="rounded-control bg-warning/10 px-3 py-1.5 text-xs text-warning">
-          The branch history was rewritten (force-push), so this deck was rebuilt from scratch.
-        </p>
+        <Alert variant="warning" size="sm">
+          <AlertDescription>{t('deck.banner.rewritten')}</AlertDescription>
+        </Alert>
       )}
       {rebuildError && <p className="text-xs text-destructive">{rebuildError}</p>}
 
@@ -655,9 +656,9 @@ function Deck({
         </p>
       )}
       {d.truncated && (
-        <p className="rounded-control bg-warning/10 px-3 py-1.5 text-xs text-warning">
-          GitLab truncated the diff: some files are not in the deck.
-        </p>
+        <Alert variant="warning" size="sm">
+          <AlertDescription>{t('deck.banner.truncated')}</AlertDescription>
+        </Alert>
       )}
 
       {cards.length === 0 && (

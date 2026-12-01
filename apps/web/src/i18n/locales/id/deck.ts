@@ -7,6 +7,10 @@ export const deck: Messages<typeof en> = {
     full: 'Diff penuh vs {{ref}}',
     unchecked: 'Diff penuh vs {{ref}} (parent stack tidak bisa dicek)',
   },
+  banner: {
+    rewritten: 'Riwayat branch ditulis ulang (force-push), jadi deck ini dibangun ulang dari awal.',
+    truncated: 'GitLab memotong diff: sebagian file tidak ada di deck.',
+  },
   skip: {
     button: 'Lewati review',
     title: 'Lewati sisa review ini dan lanjut ke Buat MR (alasannya dicatat di log audit)',
