@@ -5,6 +5,7 @@ import type {
   MrCreatePreview,
   MrCreateRequest,
   MrCreateResult,
+  MrNextResult,
   MrSummaryResult,
   ReadyForMrList,
 } from '@relay/shared';
@@ -41,6 +42,18 @@ export function useMrCreatePreview(repo: string, branch: string) {
       get<MrCreatePreview>(`/api/mr-create/preview?${q.toString()}`, { signal }),
     enabled: Boolean(repo && branch),
     staleTime: 10_000,
+    retry: false,
+  });
+}
+
+/** Create MR → "Up next": the branches to send after `after`. Only asked once the MR exists. */
+export function useMrNext(repo: string, after: string, enabled: boolean) {
+  const q = new URLSearchParams({ repo, after });
+  return useQuery({
+    queryKey: ['cockpit', 'ready', 'next', repo, after] as const,
+    queryFn: ({ signal }) => get<MrNextResult>(`/api/mr-create/next?${q.toString()}`, { signal }),
+    enabled: enabled && Boolean(repo && after),
+    staleTime: 30_000,
     retry: false,
   });
 }

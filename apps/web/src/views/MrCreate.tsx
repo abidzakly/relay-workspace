@@ -35,6 +35,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { CommitList } from '@/components/mr/CommitList';
 import { SquashChoiceDialog } from '@/components/mr/SquashChoiceDialog';
+import { NextBranches } from '@/components/mr/NextBranches';
 import { Badge } from '@/components/Badge';
 import { GeneratedBy } from '@/components/GeneratedBy';
 import { MicButton } from '@/components/MicButton';
@@ -344,6 +345,13 @@ function squashConflictOf(e: unknown): MrSquashConflict | null {
 
 /** `/mr-create/:repo?branch=`: confirmation screen of "Create MR". */
 export function MrCreate() {
+  const { repo = '' } = useParams();
+  const [search] = useSearchParams();
+  // A fresh page per branch: "Up next" links here with another branch, and the sent MR must not carry over.
+  return <MrCreatePage key={`${repo}:${search.get('branch') ?? ''}`} />;
+}
+
+function MrCreatePage() {
   const { repo = '' } = useParams();
   const [search] = useSearchParams();
   const { pathname, key: locationKey, state: locationState } = useLocation();
@@ -792,6 +800,7 @@ export function MrCreate() {
         onClose={() => setConflict(null)}
       />
       {create.data && <Created r={create.data} cardId={p.card?.id ?? null} />}
+      {create.data && <NextBranches repo={repo} after={branch} />}
     </div>
   );
 }

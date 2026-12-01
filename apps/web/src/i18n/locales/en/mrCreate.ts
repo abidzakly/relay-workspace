@@ -10,6 +10,36 @@ export const mrCreate = {
     more_other: '… and {{count}} more',
     message: 'Full message',
   },
+  next: {
+    eyebrow: 'Up next',
+    title: 'What to send next',
+    summary_one: '{{count}} more branch of yours has no MR yet.',
+    summary_other: '{{count}} more branches of yours have no MR yet.',
+    loading: 'Looking for the next branch…',
+    empty: 'Every branch of yours already has an MR. Nothing else is waiting.',
+    error: 'Could not look for the next branch: {{error}}',
+    truncated: 'Only the newest branches were checked. The Branches page lists the rest.',
+    first: 'Start here',
+    create: 'Create MR',
+    open: 'Create MR for {{branch}}',
+    reason: {
+      stacked_on_created: 'Built on this branch',
+      no_mr: 'No MR yet',
+      parent_without_mr: 'Waiting on a parent',
+    },
+    why: {
+      stacked_on_created:
+        'Its commits sit on top of {{parent}}, which just got its MR. Send it now so the stack stays in order.',
+      no_mr: 'Not part of a stack. It can get its MR any time.',
+      parent_without_mr:
+        'It is built on {{parent}}, which has no MR yet. Create MR will ask for that one first, so it comes last.',
+    },
+    commits_one: '{{count}} commit',
+    commits_other: '{{count}} commits',
+    started: 'Started {{when}}',
+    startedTitle: 'First commit: {{date}}',
+    noDate: 'start date unknown',
+  },
   squash: {
     title_one: 'This branch has {{count}} commit, and other branches are built on it',
     title_other: 'This branch has {{count}} commits, and other branches are built on it',

@@ -154,6 +154,8 @@ export const CommitSummarySchema = z.object({
   message: z.string().optional(),
   author: z.string().nullable(),
   createdAt: EpochMsSchema.nullable(),
+  /** Authored date, where the source gives one (kept by a rebase or restack, unlike `createdAt`). */
+  authoredAt: EpochMsSchema.nullable().optional(),
 });
 export type CommitSummary = z.infer<typeof CommitSummarySchema>;
 

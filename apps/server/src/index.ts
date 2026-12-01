@@ -42,6 +42,7 @@ import { LocalScriptEnvWriter, ScriptConfigService } from './services/scriptConf
 import { LocalScriptsHost } from './services/scriptsHost';
 import { AiService } from './services/ai/aiService';
 import { MrCreateService } from './services/mrCreate';
+import { MrNextService } from './services/mrNext';
 import { TestBenchService } from './services/testBench/testBench';
 import { TestBenchFlow } from './services/testBench/flow';
 import { AiRunService } from './services/testBench/aiRun';
@@ -553,6 +554,17 @@ async function main(): Promise<void> {
     evidenceDir,
     log,
   });
+  const branches = new BranchesService({
+    config: store,
+    store: app,
+    http,
+    log,
+    audit,
+    host: cockpitHost,
+    workspaces,
+    sessions,
+    workflow,
+  });
   const dashboard = await buildDashboardApp({
     anthropicKeyFromEnv: !!env.ANTHROPIC_API_KEY,
     reviewDesk,
@@ -562,16 +574,13 @@ async function main(): Promise<void> {
     figmaTools,
     cockpit: {
       testBench,
-      branches: new BranchesService({
+      branches,
+      mrNext: new MrNextService({
         config: store,
         store: app,
         http,
         log,
-        audit,
-        host: cockpitHost,
-        workspaces,
-        sessions,
-        workflow,
+        branchList: (repoId) => branches.list(repoId),
       }),
       testBenchFlow: benchFlow,
       devices,
