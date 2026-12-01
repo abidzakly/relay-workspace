@@ -4,6 +4,7 @@ import type { shell as en } from '../en/shell';
 export const shell: Messages<typeof en> = {
   localOnly: 'Hanya 127.0.0.1',
   loading: 'Memuat…',
+  version: 'Versi {{version}}',
   steps: {
     label: 'Langkah',
     back: 'Kembali',

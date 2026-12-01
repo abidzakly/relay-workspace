@@ -16,6 +16,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { navLabel } from '@/i18n/labels';
 import { CommandButton } from '@/components/CommandPalette';
 import { AiStatusButton } from '@/components/AiCheck';
+import { AppVersion } from '@/components/AppVersion';
 import { ConnectionIndicator } from '@/components/ConnectionIndicator';
 import { NotificationBell } from '@/components/NotificationBell';
 import { PageSwap } from '@/components/PageSwap';
@@ -323,7 +324,10 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         inert={shown}
       >
         <div className="pointer-events-auto flex flex-col gap-1.5">
-          <h1 className="type-micro">Relay</h1>
+          <div className="flex items-baseline gap-2">
+            <h1 className="type-micro">Relay</h1>
+            <AppVersion />
+          </div>
           <p className="type-micro text-muted-foreground">
             <Trans
               i18nKey="shell.workspace.living"
