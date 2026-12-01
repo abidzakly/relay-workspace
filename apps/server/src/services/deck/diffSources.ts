@@ -1,11 +1,15 @@
-import { ancestorsOf, type DeckSource } from '@relay/shared';
+import type { DeckSource } from '@relay/shared';
 import type { ConfigStore } from '../../config/store';
 import type { AppDb } from '../../db';
 import type { Logger } from '../../util/logger';
 import { GitlabApiError, GitlabService } from '../gitlabService';
 import type { HttpClient } from '../httpClient';
+import type { StackParentLookup } from '../cockpit/workspaces';
+import { findStackParent, ownCommitsCompare } from '../stackParent';
 import { filesReason } from '../mrDetail';
 import { inboxItem } from '../mrInbox';
+/** Kept here for existing importers. */
+export { ownCommitsCompare } from '../stackParent';
 import { DeckError, type DeckCommitReader, type DeckDiff, type DeckDiffReader } from './reviewDeck';
 
 /**
@@ -18,56 +22,16 @@ export interface DiffSourceDeps {
   cache: AppDb;
   http: HttpClient;
   log: Logger;
-  /** workspace diffs. */
-  localDiff?: (source: Extract<DeckSource, { kind: 'local' }>) => Promise<DeckDiff>;
+  /** workspace diffs; `stackParent` finds a stacked branch's parent on GitLab. */
+  localDiff?: (
+    source: Extract<DeckSource, { kind: 'local' }>,
+    stackParent: StackParentLookup,
+  ) => Promise<DeckDiff>;
   /** the workspace that holds a repo (for "send to agent" from an MR deck). */
   workspaceForRepo?: (repoId: string) => string | null;
-  /** Pushed branches without MR, so they count as stack parents. */
+  /** Pushed branches without an open MR (merged ones too), so they count as stack parents. */
   branchHeads?: (repoId: string) => readonly { branch: string; sha: string }[];
   now?: () => number;
-}
-
-type Compared = Awaited<ReturnType<GitlabService['compare']>>;
-
-/**
- * `base...branch` limited to the branch's own commits: on a stacked branch the diff starts at the nearest open parent's
- * head instead of the base. `parent` = that branch. Falls back to the full compare when no parent is found or any
- * lookup fails.
- */
-export async function ownCommitsCompare(
-  gitlab: GitlabService,
-  base: string,
-  branch: string,
-  branchHeads?: () =>
-    | readonly { branch: string; sha: string }[]
-    | Promise<readonly { branch: string; sha: string }[]>,
-  full?: Compared,
-): Promise<{ compare: Compared; parent: string | null }> {
-  try {
-    const all = full ?? (await gitlab.compare(base, branch));
-    const [open, heads] = await Promise.all([
-      gitlab.listOpenMrsInto(base),
-      Promise.resolve(branchHeads?.() ?? []),
-    ]);
-    const candidates = [
-      ...open.mrs
-        .filter((m) => m.sourceBranch !== branch)
-        .map((m) => ({ key: `!${m.iid}`, branch: m.sourceBranch, headSha: m.headSha ?? null })),
-      ...heads
-        .filter((h) => h.branch !== branch && !open.mrs.some((m) => m.sourceBranch === h.branch))
-        .map((h) => ({ key: `branch:${h.branch}`, branch: h.branch, headSha: h.sha })),
-    ];
-    const commits = all.commits.map((c) => c.id.toLowerCase());
-    const anc = ancestorsOf({ key: 'self', headSha: commits[0] ?? null, commits }, candidates);
-    // Nearest parent = its head is the newest among the ancestors' heads.
-    const idx = (h: string | null) => commits.indexOf((h ?? '').toLowerCase());
-    anc.sort((a, b) => idx(a.headSha) - idx(b.headSha));
-    const parent = anc[0];
-    if (!parent?.headSha) return { compare: all, parent: null };
-    return { compare: await gitlab.compare(parent.headSha, branch), parent: parent.branch };
-  } catch {
-    return { compare: full ?? (await gitlab.compare(base, branch)), parent: null };
-  }
 }
 
 export function createDiffReader(d: DiffSourceDeps): DeckDiffReader {
@@ -83,6 +47,7 @@ export function createDiffReader(d: DiffSourceDeps): DeckDiffReader {
     if (e instanceof GitlabApiError) throw new DeckError(502, `gitlab_${e.kind}`, filesReason(e));
     throw e;
   };
+  const heads = (repoId: string) => (d.branchHeads ? () => d.branchHeads!(repoId) : undefined);
   const target = (repoId: string) => {
     const ws = d.workspaceForRepo?.(repoId) ?? null;
     return ws ? { workspaceId: ws } : null;
@@ -92,7 +57,18 @@ export function createDiffReader(d: DiffSourceDeps): DeckDiffReader {
     if (source.kind === 'local') {
       if (!d.localDiff)
         throw new DeckError(409, 'local_unavailable', 'Local workspaces are not set up.');
-      return d.localDiff(source);
+      return d.localDiff(source, async (repoId, base, branch) => {
+        if (!d.config.getRepo(repoId)) return { parent: null, failed: false };
+        try {
+          const found = await findStackParent(svc(repoId), base, branch, heads(repoId));
+          return { parent: found.parent?.branch ?? null, failed: found.failed };
+        } catch (e) {
+          // Not pushed yet: nothing on GitLab to stack on, the full local diff is the whole story.
+          if (e instanceof GitlabApiError && e.kind === 'not_found')
+            return { parent: null, failed: false };
+          return { parent: null, failed: true };
+        }
+      });
     }
     const repo = d.config.getRepo(source.repoId);
     if (source.kind === 'mr') {
@@ -114,7 +90,7 @@ export function createDiffReader(d: DiffSourceDeps): DeckDiffReader {
             gitlab,
             item.targetBranch,
             item.sourceBranch,
-            d.branchHeads ? () => d.branchHeads!(source.repoId) : undefined,
+            heads(source.repoId),
             full,
           )
         : null;
@@ -127,6 +103,11 @@ export function createDiffReader(d: DiffSourceDeps): DeckDiffReader {
         subtitle: `${item.repoName} · !${item.iid} · ${item.sourceBranch} → ${own?.parent ?? item.targetBranch}`,
         files: r.files,
         truncated: r.truncated,
+        base: {
+          ref: own?.parent ?? item.targetBranch,
+          parent: !!own?.parent,
+          failed: !own || own.failed,
+        },
         card: item.card
           ? { title: item.card.title, status: item.card.status, url: item.card.url }
           : null,
@@ -135,13 +116,7 @@ export function createDiffReader(d: DiffSourceDeps): DeckDiffReader {
     }
     const gitlab = svc(source.repoId);
     const full = await gitlab.compare(source.from, source.to).catch(upstream);
-    const own = await ownCommitsCompare(
-      gitlab,
-      source.from,
-      source.to,
-      d.branchHeads ? () => d.branchHeads!(source.repoId) : undefined,
-      full,
-    );
+    const own = await ownCommitsCompare(gitlab, source.from, source.to, heads(source.repoId), full);
     const r = own.compare;
     return {
       headSha: full.commits[0]?.id ?? null,
@@ -149,6 +124,7 @@ export function createDiffReader(d: DiffSourceDeps): DeckDiffReader {
       subtitle: `${repo?.name ?? source.repoId} · ${own.parent ?? source.from}...${source.to} · ${r.commitCount} commit`,
       files: r.files,
       truncated: r.truncated,
+      base: { ref: own.parent ?? source.from, parent: !!own.parent, failed: own.failed },
       card: null,
       agentTarget: target(source.repoId),
     };

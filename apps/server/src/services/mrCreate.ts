@@ -23,7 +23,7 @@ import { reviewDecks } from '../db/schema';
 import type { EventBus } from '../sync/eventBus';
 import type { Logger } from '../util/logger';
 import { ActionError } from './actionError';
-import { ownCommitsCompare } from './deck/diffSources';
+import { ownCommitsCompare } from './stackParent';
 import { deckIdOf } from './deck/reviewDeck';
 import { guardedWrite } from './dryRun';
 import { GitlabReleaseApi } from './gitlabRelease';

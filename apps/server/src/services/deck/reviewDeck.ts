@@ -18,6 +18,7 @@ import {
   type DeckPayload,
   type DeckRequestChangeResult,
   type DeckReview,
+  type DeckBase,
   type DeckSource,
   type DeckState,
   type DeckStatePatch,
@@ -51,6 +52,8 @@ export interface DeckDiff {
   subtitle: string;
   files: DiffFile[];
   truncated: boolean;
+  /** Where the diff starts (stacked branch: its parent). Absent = no base (uncommitted, agent turn). */
+  base?: DeckBase | null;
   /** Newest commit of the diff, where it comes from a branch. */
   headSha?: string | null;
   /** Notion card context for quiz questions. */
@@ -496,6 +499,7 @@ export class ReviewDeckService {
       source,
       title: diff.title,
       subtitle: diff.subtitle,
+      base: diff.base ?? null,
       diffSha,
       files: diff.files,
       cards,

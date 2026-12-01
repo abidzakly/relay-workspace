@@ -376,7 +376,14 @@ export interface ReviewWorkspaceProps {
   truncated: boolean;
   discussions: ReviewDiscussion[];
   /** MR sessions only; branch compares are read-only. `headSha` = the version on screen. */
-  mr: { repo: string; iid: number; canComment: boolean; headSha: string | null } | null;
+  /** `ownDiff`: the diff is a stacked branch's own changes, not the MR's: only added lines anchor safely. */
+  mr: {
+    repo: string;
+    iid: number;
+    canComment: boolean;
+    headSha: string | null;
+    ownDiff?: boolean;
+  } | null;
   storageKey: string;
   /** Where Explain / Propose changes read the diff from; null hides them (external repos). */
   assistSource?: ReviewAssistSource | null;
@@ -464,8 +471,8 @@ export function ReviewWorkspace(props: ReviewWorkspaceProps) {
   );
   const headSha = p.mr?.headSha ?? null;
   const grouped = useMemo(
-    () => groupThreads(p.discussions, parsed, headSha),
-    [p.discussions, parsed, headSha],
+    () => groupThreads(p.discussions, parsed, headSha, Boolean(p.mr?.ownDiff)),
+    [p.discussions, parsed, headSha, p.mr?.ownDiff],
   );
 
   const totals = useMemo(
@@ -693,6 +700,7 @@ export function ReviewWorkspace(props: ReviewWorkspaceProps) {
   const slots: CommentSlots = useMemo(
     () => ({
       canComment: Boolean(mr?.canComment),
+      addedLinesOnly: Boolean(mr?.ownDiff),
       renderThreads: (_file, _key, threads) => (
         <div className="grid gap-2">
           {threads.map((d) =>

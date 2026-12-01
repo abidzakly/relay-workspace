@@ -255,6 +255,7 @@ export async function buildDashboardApp(opts: DashboardAppOptions): Promise<Fast
       cache: opts.cache,
       http: opts.http ?? new HttpClient({ log: opts.log }),
       log: opts.log,
+      ...(opts.cockpit ? { branchHeads: (r: string) => opts.cockpit!.ready.stackHeads(r) } : {}),
       ...(opts.now ? { now: opts.now } : {}),
     });
     const http = opts.http ?? new HttpClient({ log: opts.log });

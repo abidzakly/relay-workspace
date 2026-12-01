@@ -2,6 +2,11 @@ import type { Messages } from '../../types';
 import type { deck as en } from '../en/deck';
 
 export const deck: Messages<typeof en> = {
+  base: {
+    parent: 'Hanya branch ini: di atas {{ref}}',
+    full: 'Diff penuh vs {{ref}}',
+    unchecked: 'Diff penuh vs {{ref}} (parent stack tidak bisa dicek)',
+  },
   skip: {
     button: 'Lewati review',
     title: 'Lewati sisa review ini dan lanjut ke Buat MR (alasannya dicatat di log audit)',

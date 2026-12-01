@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import {
   deckCoverage,
@@ -336,6 +337,22 @@ function DeskPile({ done }: { done: number }) {
   );
 }
 
+/** Where the deck's diff starts: a stacked branch's parent (own changes only), or the full diff's base. */
+function DeckBaseNote({ base }: { base: DeckPayload['base'] }) {
+  const { t } = useTranslation();
+  if (!base) return null;
+  const text = base.parent
+    ? t('deck.base.parent', { ref: base.ref })
+    : base.failed
+      ? t('deck.base.unchecked', { ref: base.ref })
+      : t('deck.base.full', { ref: base.ref });
+  return (
+    <p className="truncate text-2xs text-muted-foreground" title={text}>
+      {text}
+    </p>
+  );
+}
+
 function Deck({
   d,
   source,
@@ -583,6 +600,7 @@ function Deck({
             {d.title}
           </p>
           <p className="truncate text-xs text-muted-foreground">{d.subtitle}</p>
+          <DeckBaseNote base={d.base} />
         </div>
         {isSwitchable(source) && (
           <ReviewModeSwitch source={source} current="deck" origin={origin} />

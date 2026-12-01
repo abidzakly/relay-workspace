@@ -43,11 +43,14 @@ const empty = (): FileThreads => ({ byLine: new Map(), outdated: [], count: 0, u
  * Groups positioned discussions by file and line. `general` = threads with no position, or on a file that is not in
  * the diff. A thread is outdated when GitLab left it on an older version (`position.headSha` differs from the head
  * shown), or when its line is not in this diff: a line number alone would land it on unrelated code.
+ * `newSideOnly`: the diff on screen has another base than the MR (a stacked branch's own changes), so old-side line
+ * numbers mean other lines; threads placed only by `old_line` are never drawn in the diff.
  */
 export function groupThreads(
   discussions: readonly ReviewDiscussion[],
   files: readonly { file: DiffFile; hunks: readonly Hunk[] }[],
   headSha: string | null = null,
+  newSideOnly = false,
 ): { byFile: Map<string, FileThreads>; general: ReviewDiscussion[] } {
   const byFile = new Map<string, FileThreads>();
   const keysOf = new Map<string, Set<LineKey>>();
@@ -71,7 +74,7 @@ export function groupThreads(
     const ft = byFile.get(path)!;
     ft.count++;
     if (d.resolvable && !d.resolved) ft.unresolved++;
-    const key = positionKey(p);
+    const key = newSideOnly && p.newLine === null ? null : positionKey(p);
     const stale =
       headSha !== null && p.headSha != null && p.headSha.toLowerCase() !== headSha.toLowerCase();
     if (key && !stale && keysOf.get(path)!.has(key)) {

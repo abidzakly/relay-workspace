@@ -1,5 +1,10 @@
 /** Review deck (`/review/:source/:id/deck`). */
 export const deck = {
+  base: {
+    parent: 'Only this branch: on top of {{ref}}',
+    full: 'Full diff vs {{ref}}',
+    unchecked: 'Full diff vs {{ref}} (the stack parent could not be checked)',
+  },
   skip: {
     button: 'Skip review',
     title:
