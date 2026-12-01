@@ -12,6 +12,36 @@ export const mrCreate: Messages<typeof en> = {
     more_other: '… dan {{count}} lagi',
     message: 'Pesan lengkap',
   },
+  next: {
+    eyebrow: 'Selanjutnya',
+    title: 'Yang perlu dikirim berikutnya',
+    summary_one: '{{count}} branch kamu lainnya belum punya MR.',
+    summary_other: '{{count}} branch kamu lainnya belum punya MR.',
+    loading: 'Mencari branch berikutnya…',
+    empty: 'Semua branch kamu sudah punya MR. Tidak ada yang menunggu.',
+    error: 'Gagal mencari branch berikutnya: {{error}}',
+    truncated: 'Hanya branch terbaru yang dicek. Sisanya ada di halaman Branches.',
+    first: 'Mulai dari sini',
+    create: 'Buat MR',
+    open: 'Buat MR untuk {{branch}}',
+    reason: {
+      stacked_on_created: 'Dibangun di atas branch ini',
+      no_mr: 'Belum ada MR',
+      parent_without_mr: 'Menunggu parent',
+    },
+    why: {
+      stacked_on_created:
+        'Commit-nya ada di atas {{parent}}, yang baru saja dibuatkan MR. Kirim sekarang supaya urutan stack tetap rapi.',
+      no_mr: 'Tidak termasuk stack. Bisa dibuatkan MR kapan saja.',
+      parent_without_mr:
+        'Dibangun di atas {{parent}}, yang belum punya MR. Create MR akan meminta MR parent itu dulu, jadi ditaruh paling akhir.',
+    },
+    commits_one: '{{count}} commit',
+    commits_other: '{{count}} commit',
+    started: 'Dimulai {{when}}',
+    startedTitle: 'Commit pertama: {{date}}',
+    noDate: 'tanggal mulai tidak diketahui',
+  },
   squash: {
     title_one: 'Branch ini punya {{count}} commit, dan ada branch lain yang dibangun di atasnya',
     title_other: 'Branch ini punya {{count}} commit, dan ada branch lain yang dibangun di atasnya',

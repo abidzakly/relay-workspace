@@ -20,6 +20,7 @@ import {
   ReviewExplainRequestSchema,
   ReviewProposeRequestSchema,
   MrCreateRequestSchema,
+  MrNextQuerySchema,
   WorkspaceCreateSchema,
   WorkspaceIdSchema,
   WsFileWriteSchema,
@@ -32,6 +33,7 @@ import { z } from 'zod';
 import type { ReviewDeckService } from '../../services/deck/reviewDeck';
 import type { ReviewAssistService } from '../../services/review/reviewAssist';
 import type { MrCreateService } from '../../services/mrCreate';
+import type { MrNextService } from '../../services/mrNext';
 import type { ReadyForMrService } from '../../services/readyForMr';
 import type { WorkspaceService } from '../../services/cockpit/workspaces';
 import type { CockpitSessionService } from '../../services/cockpit/sessionService';
@@ -67,6 +69,8 @@ export interface CockpitDeps {
   reviewAssist?: ReviewAssistService;
   ready: ReadyForMrService;
   mrCreate: MrCreateService;
+  /** Create MR → "Up next" after an MR is made. */
+  mrNext?: MrNextService;
   workspaces: WorkspaceService;
   sessions: CockpitSessionService;
   workflow: CockpitWorkflowService;
@@ -573,6 +577,13 @@ export function registerCockpitRoutes(app: FastifyInstance, deps: CockpitDeps): 
     const q = parseWith(PreviewQuery, req.query);
     return run(() => deps.mrCreate.preview(q.repo, q.branch));
   });
+  const mrNext = deps.mrNext;
+  if (mrNext) {
+    app.get('/api/mr-create/next', async (req) => {
+      const q = parseWith(MrNextQuerySchema, req.query);
+      return run(() => mrNext.next(q.repo, q.after));
+    });
+  }
   app.post('/api/mr-create/summary', async (req) => {
     const q = parseWith(SummaryBody, req.body);
     return run(() => deps.mrCreate.summary(q.repo, q.branch, q.base));

@@ -254,6 +254,7 @@ const RawCommitSchema = z.looseObject({
   message: z.string().nullish(),
   author_name: z.string().nullish(),
   created_at: z.string().nullish(),
+  authored_date: z.string().nullish(),
 });
 
 export const COMMITS_SHOWN = 50;
@@ -286,6 +287,7 @@ export function mapCompare(raw: unknown):
       ...(r.data.message ? { message: r.data.message.slice(0, 8_000) } : {}),
       author: r.data.author_name ? r.data.author_name.slice(0, 100) : null,
       createdAt: toMs(r.data.created_at),
+      ...(r.data.authored_date ? { authoredAt: toMs(r.data.authored_date) } : {}),
     });
   }
   const files = mapDiffFilesFull(p.data.diffs ?? [])?.files ?? [];
