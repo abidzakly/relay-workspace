@@ -5,6 +5,7 @@ import {
   CompareQuerySchema,
   RepoIdSchema,
   ReviewRepoIdSchema,
+  ReviewScopeQuerySchema,
   extProjectId,
   type BranchList,
 } from '@relay/shared';
@@ -17,9 +18,11 @@ import {
   buildCompareReview,
   buildExtMrReview,
   buildMrReview,
+  type OwnDiff,
   type ReviewReader,
 } from '../../services/review';
 import { extRepoConfig, reviewerIdentity } from '../../services/reviewTarget';
+import { ownCommitsCompare } from '../../services/stackParent';
 import type { Logger } from '../../util/logger';
 import { HttpError, parseWith } from '../errors';
 
@@ -28,6 +31,8 @@ export interface ReviewRouteDeps {
   cache: AppDb;
   http: HttpClient;
   log: Logger;
+  /** Pushed branches without an open MR: stack parents for "only this branch's changes". */
+  branchHeads?: (repoId: string) => readonly { branch: string; sha: string }[];
   now?: () => number;
 }
 
@@ -81,6 +86,18 @@ export function registerReviewRoutes(app: FastifyInstance, deps: ReviewRouteDeps
     }
   };
 
+  /** Own-commits diff for a configured repo (a stacked branch starts at its parent). */
+  const ownDiff =
+    (live: ReturnType<typeof GitlabService.forRepo>, repoId: string): OwnDiff =>
+    (base, branch, full) =>
+      ownCommitsCompare(
+        live,
+        base,
+        branch,
+        deps.branchHeads ? () => deps.branchHeads!(repoId) : undefined,
+        full,
+      );
+
   app.get('/api/repos/:repo/branches', async (req): Promise<BranchList> => {
     const { repo } = parseWith(RepoParams, req.params);
     const { search } = parseWith(BranchQuerySchema, req.query);
@@ -94,6 +111,7 @@ export function registerReviewRoutes(app: FastifyInstance, deps: ReviewRouteDeps
 
   app.get('/api/review/:repo/mr/:iid', async (req) => {
     const { repo: repoId, iid } = parseWith(MrParams, req.params);
+    const { scope } = parseWith(ReviewScopeQuerySchema, req.query);
     if (extProjectId(repoId) !== null) {
       const live = reader(repoId);
       try {
@@ -113,9 +131,12 @@ export function registerReviewRoutes(app: FastifyInstance, deps: ReviewRouteDeps
     if (!deps.store.getRepo(repoId))
       throw new HttpError(404, 'repo_not_found', 'Unknown repository');
     let live: ReviewReader | null = null;
+    let own: OwnDiff | undefined;
     let liveError: string | null = null;
     try {
-      live = reader(repoId);
+      const svc = reader(repoId);
+      live = svc;
+      own = ownDiff(svc, repoId);
     } catch {
       liveError = 'GitLab host is not configured: the diff cannot be read.';
     }
@@ -128,6 +149,7 @@ export function registerReviewRoutes(app: FastifyInstance, deps: ReviewRouteDeps
       live,
       liveError,
       now: now(),
+      ...(own ? { own, scope: scope ?? 'own' } : {}),
     });
     if (!review)
       throw new HttpError(
@@ -140,7 +162,7 @@ export function registerReviewRoutes(app: FastifyInstance, deps: ReviewRouteDeps
 
   app.get('/api/review/:repo/compare', async (req) => {
     const { repo: repoId } = parseWith(CompareParams, req.params);
-    const { from, to } = parseWith(CompareQuerySchema, req.query);
+    const { from, to, scope } = parseWith(CompareQuerySchema, req.query);
     // Comparing a branch with itself is always empty: a malformed request, not a GitLab call.
     if (from === to)
       throw new HttpError(400, 'same_branch', 'Pick two different branches to compare');
@@ -154,6 +176,10 @@ export function registerReviewRoutes(app: FastifyInstance, deps: ReviewRouteDeps
         from,
         to,
         now: now(),
+        // Reviews (`~<projectId>`) compares SHAs: no branch, no stack.
+        ...(deps.store.getRepo(repoId)
+          ? { own: ownDiff(live, repoId), scope: scope ?? ('own' as const) }
+          : {}),
       });
     } catch (e) {
       return upstream(e);

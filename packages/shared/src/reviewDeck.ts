@@ -113,11 +113,24 @@ export const DeckStateSchema = z.object({
 });
 export type DeckState = z.infer<typeof DeckStateSchema>;
 
+/**
+ * The base a deck's diff starts from. `parent` = a stacked branch's nearest parent (only the branch's own changes);
+ * otherwise the full diff against `ref`. `failed` = the parent lookup failed, so the full diff may include a parent.
+ */
+export const DeckBaseSchema = z.object({
+  ref: z.string(),
+  parent: z.boolean(),
+  failed: z.boolean(),
+});
+export type DeckBase = z.infer<typeof DeckBaseSchema>;
+
 export const DeckPayloadSchema = z.object({
   deckId: z.string(),
   source: DeckSourceSchema,
   title: z.string(),
   subtitle: z.string(),
+  /** Absent on a source that has no base (uncommitted changes, an agent turn). */
+  base: DeckBaseSchema.nullable().optional(),
   diffSha: z.string(),
   files: z.array(DiffFileSchema),
   cards: z.array(DeckCardSchema),

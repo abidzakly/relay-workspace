@@ -111,6 +111,24 @@ export const MrApproveResultSchema = z.object({
 });
 export type MrApproveResult = z.infer<typeof MrApproveResultSchema>;
 
+/**
+ * Which diff a review shows. `own` = a stacked branch's own changes, from its nearest parent's head; `full` = against
+ * the MR target / compare base. `parent` = the stack parent found (null: not stacked, or the lookup failed), so the
+ * toggle only shows when there is something to switch to.
+ */
+export const ReviewScopeModeSchema = z.enum(['own', 'full']);
+export type ReviewScopeMode = z.infer<typeof ReviewScopeModeSchema>;
+
+export const ReviewScopeSchema = z.object({
+  mode: ReviewScopeModeSchema,
+  /** The full diff's base: the MR target branch, or the compare's `from`. */
+  base: z.string(),
+  parent: z.string().nullable(),
+});
+export type ReviewScope = z.infer<typeof ReviewScopeSchema>;
+
+export const ReviewScopeQuerySchema = z.object({ scope: ReviewScopeModeSchema.optional() });
+
 export const MrReviewSchema = z.object({
   generatedAt: EpochMsSchema,
   /** From the local cache (same shape as the inbox row). */
@@ -123,6 +141,8 @@ export const MrReviewSchema = z.object({
   approval: ReviewApprovalSchema,
   /** Plain-language reason a part could not be read live (never secret). */
   errors: z.array(z.string()),
+  /** Absent = full diff (external projects). */
+  scope: ReviewScopeSchema.optional(),
 });
 export type MrReview = z.infer<typeof MrReviewSchema>;
 
@@ -137,7 +157,11 @@ export const CommitSummarySchema = z.object({
 });
 export type CommitSummary = z.infer<typeof CommitSummarySchema>;
 
-export const CompareQuerySchema = z.object({ from: BranchNameSchema, to: BranchNameSchema });
+export const CompareQuerySchema = z.object({
+  from: BranchNameSchema,
+  to: BranchNameSchema,
+  scope: ReviewScopeModeSchema.optional(),
+});
 export type CompareQuery = z.infer<typeof CompareQuerySchema>;
 
 export const CompareReviewSchema = z.object({
@@ -154,6 +178,8 @@ export const CompareReviewSchema = z.object({
   truncated: z.boolean(),
   /** GitLab web URL of the compare page, when the host is known. */
   webUrl: z.string().nullable(),
+  /** Absent = full diff (Reviews' SHA compares). */
+  scope: ReviewScopeSchema.optional(),
 });
 export type CompareReview = z.infer<typeof CompareReviewSchema>;
 

@@ -2,6 +2,7 @@ import { MrSessionLink } from '@/components/mr/MrSessionLink';
 import { RunBranchButton } from '@/components/runBranch/RunBranchButton';
 import { ArrowLeft, ExternalLink, GitBranch, GitCommitHorizontal, MoveRight } from 'lucide-react';
 import { useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useLocation, useParams, useSearchParams } from 'react-router';
 import type { DeckSource } from '@relay/shared';
 import { deckPath } from '@/lib/deckApi';
@@ -17,6 +18,7 @@ import { ApproveControl } from '@/review/ApproveControl';
 import { rememberReview } from '@/review/recent';
 import { ReviewModeSwitch, type SwitchableSource } from '@/review/ReviewModeSwitch';
 import { ReviewWorkspace } from '@/review/ReviewWorkspace';
+import { ScopeBar, useReviewScope } from '@/review/ScopeBar';
 import { DeskBar } from '@/reviews/DeskBar';
 import '@/review/review.css';
 import { PageTitle } from '@/components/PageTitle';
@@ -159,7 +161,8 @@ export function MrReviewSession() {
   const { repo = '', iid = '' } = useParams();
   const n = /^\d+$/.test(iid) ? Number(iid) : 0;
   const valid = Number.isSafeInteger(n) && n > 0;
-  const q = useMrReview(repo, valid ? n : 0);
+  const scope = useReviewScope();
+  const q = useMrReview(repo, valid ? n : 0, scope);
   const loaded = q.data?.mr;
   const deckSource: DeckSource | null = valid ? { kind: 'mr', repoId: repo, iid: n } : null;
   const toDeck = useDeckByDefault(deckSource);
@@ -280,6 +283,7 @@ export function MrReviewSession() {
               </AlertDescription>
             </Alert>
           )}
+          <ScopeBar scope={d.scope} comments={d.diffRefs !== null} />
           {d.files.length === 0 && d.errors.length === 0 && (
             <p className="rv-card text-center text-sm text-muted-foreground wrap-anywhere">
               This MR has no changes.
@@ -295,6 +299,7 @@ export function MrReviewSession() {
         iid: mr.iid,
         canComment: d.diffRefs !== null,
         headSha: d.diffRefs?.headSha ?? null,
+        ownDiff: d.scope?.mode === 'own',
       }}
     />
   );
@@ -302,11 +307,13 @@ export function MrReviewSession() {
 
 /** `/review/:repo/compare?from=&to=`: two branches, read-only. */
 export function CompareReviewSession() {
+  const { t } = useTranslation();
   const { repo = '' } = useParams();
   const [params] = useSearchParams();
   const from = params.get('from') ?? '';
   const to = params.get('to') ?? '';
-  const q = useCompareReview(repo, from, to);
+  const scope = useReviewScope();
+  const q = useCompareReview(repo, from, to, scope);
   const toDeck = useDeckByDefault(
     from && to && from !== to ? { kind: 'compare', repoId: repo, from, to } : null,
   );
@@ -364,44 +371,50 @@ export function CompareReviewSession() {
         </>
       }
       intro={
-        d.commitCount === 0 && d.files.length === 0 ? (
-          <p className="rv-card text-center text-sm text-muted-foreground">
-            <strong className="font-mono">{d.to}</strong> has nothing that{' '}
-            <strong className="font-mono">{d.from}</strong> does not already have.
-          </p>
-        ) : (
-          <details className="rv-card">
-            <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium">
-              <GitCommitHorizontal className="size-4 text-muted-foreground" aria-hidden />
-              {d.commitCount} commit{d.commitCount === 1 ? '' : 's'}
-              <span className="min-w-0 text-xs font-normal text-muted-foreground wrap-anywhere">
-                in {d.to} that are not in {d.from}
-              </span>
-            </summary>
-            <ol className="mt-3 grid gap-1.5">
-              {d.commits.map((c) => (
-                <li key={c.id} className="flex min-w-0 items-baseline gap-3 text-sm">
-                  <code className="shrink-0 font-mono text-xs text-muted-foreground">
-                    {c.shortId}
-                  </code>
-                  <span className="min-w-0 flex-1 truncate" title={c.title}>
-                    {c.title}
-                  </span>
-                  <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">
-                    {c.author}
-                    {c.createdAt ? ' · ' : ''}
-                    {c.createdAt && <TimeAgo at={c.createdAt} />}
-                  </span>
-                </li>
-              ))}
-              {d.commitCount > d.commits.length && (
-                <li className="text-xs text-muted-foreground">
-                  … and {d.commitCount - d.commits.length} older
-                </li>
-              )}
-            </ol>
-          </details>
-        )
+        <>
+          <ScopeBar scope={d.scope} />
+          {d.commitCount === 0 && d.files.length === 0 ? (
+            <p className="rv-card text-center text-sm text-muted-foreground">
+              <strong className="font-mono">{d.to}</strong> has nothing that{' '}
+              <strong className="font-mono">{d.from}</strong> does not already have.
+            </p>
+          ) : (
+            <details className="rv-card">
+              <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium">
+                <GitCommitHorizontal className="size-4 text-muted-foreground" aria-hidden />
+                {t('review.compare.commits', { count: d.commitCount })}
+                <span className="min-w-0 text-xs font-normal text-muted-foreground wrap-anywhere">
+                  {t('review.compare.notIn', {
+                    to: d.to,
+                    from: d.scope?.mode === 'own' && d.scope.parent ? d.scope.parent : d.from,
+                  })}
+                </span>
+              </summary>
+              <ol className="mt-3 grid gap-1.5">
+                {d.commits.map((c) => (
+                  <li key={c.id} className="flex min-w-0 items-baseline gap-3 text-sm">
+                    <code className="shrink-0 font-mono text-xs text-muted-foreground">
+                      {c.shortId}
+                    </code>
+                    <span className="min-w-0 flex-1 truncate" title={c.title}>
+                      {c.title}
+                    </span>
+                    <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">
+                      {c.author}
+                      {c.createdAt ? ' · ' : ''}
+                      {c.createdAt && <TimeAgo at={c.createdAt} />}
+                    </span>
+                  </li>
+                ))}
+                {d.commitCount > d.commits.length && (
+                  <li className="text-xs text-muted-foreground">
+                    … and {d.commitCount - d.commits.length} older
+                  </li>
+                )}
+              </ol>
+            </details>
+          )}
+        </>
       }
       files={d.files}
       truncated={d.truncated}

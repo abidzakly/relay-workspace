@@ -4,6 +4,7 @@ import { mrCreate } from './mrCreate';
 import { nav } from './nav';
 import { overview } from './overview';
 import { palette } from './palette';
+import { review } from './review';
 import { settings } from './settings';
 import { showcase } from './showcase';
 import { testBench } from './testBench';
@@ -16,6 +17,7 @@ export const en = {
   palette,
   cockpit,
   deck,
+  review,
   testBench,
   mrCreate,
   settings,

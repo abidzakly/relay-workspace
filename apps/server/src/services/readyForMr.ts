@@ -237,6 +237,18 @@ export class ReadyForMrService {
       .map((r) => ({ branch: r.branch, sha: r.sha }));
   }
 
+  /**
+   * Pushed heads of a repo without an open MR, merged ones included: candidates for "this branch's own changes". A
+   * squash-merged parent's commits are not in the base, so its head still marks where the child's own work starts.
+   * The merge gate keeps `branchHeads` (a merged parent must not block it).
+   */
+  stackHeads(repoId: string): { branch: string; sha: string }[] {
+    const open = this.openMrBranches();
+    return this.rows(repoId)
+      .filter((r) => !open.has(`${repoId}:${r.branch}`))
+      .map((r) => ({ branch: r.branch, sha: r.sha }));
+  }
+
   /** The "Ready for MR" list, with stack placement (parent at the bottom). */
   list(): ReadyForMr[] {
     const rows = this.rows();

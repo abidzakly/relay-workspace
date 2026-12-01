@@ -9,6 +9,7 @@ import type {
   ReviewCommentResult,
   ReviewDiscussion,
   ReviewPosition,
+  ReviewScopeMode,
 } from '@relay/shared';
 import { get, post } from './api';
 import { mrKeys } from './mrApi';
@@ -18,29 +19,39 @@ import { mrKeys } from './mrApi';
  * SSE invalidation (`mrs.changed`) refreshes it when someone pushes or comments.
  */
 export const reviewKeys = {
+  /** Prefix of both scopes (own / full): writes patch and refresh every scope of the MR. */
   mr: (repo: string, iid: number) => [...mrKeys.detail(repo, iid), 'review'] as const,
-  compare: (repo: string, from: string, to: string) =>
-    ['review', 'compare', repo, from, to] as const,
+  mrScope: (repo: string, iid: number, scope: ReviewScopeMode) =>
+    [...reviewKeys.mr(repo, iid), scope] as const,
+  compare: (repo: string, from: string, to: string, scope: ReviewScopeMode = 'own') =>
+    ['review', 'compare', repo, from, to, scope] as const,
   branches: (repo: string, search: string) => ['review', 'branches', repo, search] as const,
 };
 
 const enc = encodeURIComponent;
 
-export function useMrReview(repo: string, iid: number) {
+/** `scope`: a stacked branch's own changes (default) or the full MR diff. */
+export function useMrReview(repo: string, iid: number, scope: ReviewScopeMode = 'own') {
   return useQuery({
-    queryKey: reviewKeys.mr(repo, iid),
-    queryFn: ({ signal }) => get<MrReview>(`/api/review/${enc(repo)}/mr/${iid}`, { signal }),
+    queryKey: reviewKeys.mrScope(repo, iid, scope),
+    queryFn: ({ signal }) =>
+      get<MrReview>(`/api/review/${enc(repo)}/mr/${iid}?scope=${scope}`, { signal }),
     enabled: Boolean(repo) && iid > 0,
     staleTime: 30_000,
   });
 }
 
-export function useCompareReview(repo: string, from: string, to: string) {
+export function useCompareReview(
+  repo: string,
+  from: string,
+  to: string,
+  scope: ReviewScopeMode = 'own',
+) {
   return useQuery({
-    queryKey: reviewKeys.compare(repo, from, to),
+    queryKey: reviewKeys.compare(repo, from, to, scope),
     queryFn: ({ signal }) =>
       get<CompareReview>(
-        `/api/review/${enc(repo)}/compare?${new URLSearchParams({ from, to }).toString()}`,
+        `/api/review/${enc(repo)}/compare?${new URLSearchParams({ from, to, scope }).toString()}`,
         { signal },
       ),
     enabled: Boolean(repo && from && to && from !== to),
@@ -64,7 +75,8 @@ export function useBranches(repo: string, search: string) {
 }
 
 interface Snapshot {
-  previous: MrReview | undefined;
+  /** Every cached scope of the review, as it was before the optimistic patch. */
+  previous: [readonly unknown[], MrReview | undefined][];
 }
 
 const mrPath = (repo: string, iid: number) => `/api/mrs/${enc(repo)}/${iid}`;
@@ -90,15 +102,15 @@ function useReviewMutation<V, R>(
     mutationFn: send,
     onMutate: async (v) => {
       await qc.cancelQueries({ queryKey: key });
-      const previous = qc.getQueryData<MrReview>(key);
-      qc.setQueryData<MrReview | undefined>(key, optimistic(previous, v));
+      const previous = qc.getQueriesData<MrReview>({ queryKey: key });
+      qc.setQueriesData<MrReview | undefined>({ queryKey: key }, (d) => optimistic(d, v));
       return { previous };
     },
     onError: (_e, _v, ctx) => {
-      if (ctx?.previous) qc.setQueryData(key, ctx.previous);
+      for (const [k, d] of ctx?.previous ?? []) qc.setQueryData(k, d);
     },
     onSettled: () => {
-      void qc.invalidateQueries({ queryKey: key, exact: true });
+      void qc.invalidateQueries({ queryKey: key });
       void qc.invalidateQueries({ queryKey: mrKeys.detail(repo, iid), exact: true });
     },
   });
@@ -184,13 +196,13 @@ export function useReviewApprove(repo: string, iid: number) {
   return useMutation<MrApproveResult, Error, { approved: boolean }>({
     mutationFn: (v) => post<MrApproveResult>(`${mrPath(repo, iid)}/approve`, v),
     onSuccess: (r) => {
-      qc.setQueryData<MrReview | undefined>(reviewKeys.mr(repo, iid), (d) =>
+      qc.setQueriesData<MrReview | undefined>({ queryKey: reviewKeys.mr(repo, iid) }, (d) =>
         confirmedApproval(d, r),
       );
     },
     onError: () => {
       // A refusal may mean the cached state was stale: read it again.
-      void qc.invalidateQueries({ queryKey: reviewKeys.mr(repo, iid), exact: true });
+      void qc.invalidateQueries({ queryKey: reviewKeys.mr(repo, iid) });
     },
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: mrKeys.detail(repo, iid), exact: true });

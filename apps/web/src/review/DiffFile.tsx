@@ -22,6 +22,8 @@ export type DiffMode = 'inline' | 'split';
 export interface CommentSlots {
   /** null = comments cannot be added here (branch compare, no diff refs). */
   canComment: boolean;
+  /** Only added lines take new comments (a stacked branch's own diff: other lines have another base than the MR). */
+  addedLinesOnly?: boolean;
   /** Renders the threads (and an open composer) under a line. */
   renderThreads: (file: DiffFileData, key: LineKey, threads: ReviewDiscussion[]) => ReactNode;
   /** Renders the composer for a new comment under `line`. */
@@ -390,7 +392,11 @@ function DiffFileImpl(p: FileProps) {
   const { dir, name } = splitPath(file.path);
   const kind = FILE_KIND[file.kind];
   const threadsAt = (l: DiffLine) => p.threads?.byLine.get(lineKey(l));
-  const commentFor = (l: DiffLine) => (p.slots.canComment ? () => setComposer(l) : null);
+  const commentFor = (l: DiffLine) =>
+    // A rename in the own diff may not be the MR's rename: its old path would not match, so no comment there.
+    p.slots.canComment && (!p.slots.addedLinesOnly || (l.kind === 'add' && file.kind !== 'renamed'))
+      ? () => setComposer(l)
+      : null;
 
   const extras = (l: DiffLine): ReactNode => {
     const t = threadsAt(l);

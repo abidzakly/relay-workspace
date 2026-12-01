@@ -418,9 +418,9 @@ async function main(): Promise<void> {
     cache: app,
     http,
     log,
-    localDiff: (source) => workspaces.localDiff(source),
+    localDiff: (source, stackParent) => workspaces.localDiff(source, stackParent),
     workspaceForRepo: (repoId) => workspaces.forRepo(repoId),
-    branchHeads: (repoId) => ready.branchHeads(repoId),
+    branchHeads: (repoId) => ready.stackHeads(repoId),
   });
   const reviewCommits = createCommitReader({ config: store, cache: app, http, log });
   const decks = new ReviewDeckService({

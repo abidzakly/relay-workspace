@@ -2,7 +2,9 @@ import { cardForBranch } from '../cardLinks';
 import { eq } from 'drizzle-orm';
 import {
   WORKSPACE_COLORS,
+  type DeckBase,
   type DeckSource,
+  type DiffFile,
   type Workspace,
   type WorkspaceColor,
   type WorkspaceCreate,
@@ -15,6 +17,13 @@ import { ActionError } from '../actionError';
 import type { DeckDiff } from '../deck/reviewDeck';
 import type { CockpitHost, WsRef } from './host';
 import type { ExistingBranch } from './workflowOps';
+
+/** Nearest stack parent of a pushed branch (see `stackParent.ts`); `failed` = the lookup itself failed. */
+export type StackParentLookup = (
+  repoId: string,
+  base: string,
+  branch: string,
+) => Promise<{ parent: string | null; failed: boolean }>;
 
 /**
  * Cockpit workspaces: the registry lives here, the directories on the Mac. Adding one is
@@ -205,15 +214,23 @@ export class WorkspaceService {
     return this.list().find((w) => w.repoId === repoId && w.kind === 'repo')?.id ?? null;
   }
 
-  /** `LocalReviewReader`: the Review Deck's `local` source (working / branch / per agent turn). */
-  async localDiff(source: Extract<DeckSource, { kind: 'local' }>): Promise<DeckDiff> {
+  /**
+   * `LocalReviewReader`: the Review Deck's `local` source (working / branch / per agent turn). In `branch` mode a
+   * stacked branch starts at its parent (`stackParent`, found on GitLab), so the deck holds only this branch's changes.
+   */
+  async localDiff(
+    source: Extract<DeckSource, { kind: 'local' }>,
+    stackParent?: StackParentLookup,
+  ): Promise<DeckDiff> {
     const w = this.get(source.workspaceId);
     const ref = { path: w.absPath, wsId: w.id };
     const base = source.mode === 'branch' ? (source.base ?? w.defaultBase) : source.base;
-    const [diff, status] = await Promise.all([
-      this.d.host.wsDiff(ref, source.mode, base),
-      this.d.host.wsStatus(ref).catch(() => null),
-    ]);
+    const status = await this.d.host.wsStatus(ref).catch(() => null);
+    const branchDiff =
+      source.mode === 'branch' && base
+        ? await this.stackedBranchDiff(ref, w.repoId, base, status?.branch ?? null, stackParent)
+        : null;
+    const diff = branchDiff?.diff ?? (await this.d.host.wsDiff(ref, source.mode, base));
     const card = status?.branch
       ? (cardForBranch(this.d.store, status.branch, w.repoId ?? undefined)?.card ?? null)
       : null;
@@ -222,8 +239,36 @@ export class WorkspaceService {
       subtitle: `${w.name} · ${diff.label}`,
       files: diff.files,
       truncated: false,
+      base: source.mode === 'branch' && base ? (branchDiff?.base ?? null) : null,
       card: card ? { title: card.title, status: card.status ?? null, url: card.url ?? null } : null,
       agentTarget: { workspaceId: w.id },
+    };
+  }
+
+  /**
+   * `branch` mode against the stack parent when there is one: `origin/<parent>` first, then the local parent branch.
+   * null = not stacked (or the parent ref is missing here), so the caller diffs against the base as before.
+   */
+  private async stackedBranchDiff(
+    ref: WsRef,
+    repoId: string | null,
+    base: string,
+    branch: string | null,
+    stackParent: StackParentLookup | undefined,
+  ): Promise<{ diff: { files: DiffFile[]; label: string }; base: DeckBase }> {
+    const looked =
+      stackParent && repoId && branch
+        ? await stackParent(repoId, base, branch).catch(() => ({ parent: null, failed: true }))
+        : { parent: null, failed: false };
+    if (looked.parent) {
+      for (const p of [`origin/${looked.parent}`, looked.parent]) {
+        const diff = await this.d.host.wsDiff(ref, 'branch', p).catch(() => null);
+        if (diff) return { diff, base: { ref: looked.parent, parent: true, failed: false } };
+      }
+    }
+    return {
+      diff: await this.d.host.wsDiff(ref, 'branch', base),
+      base: { ref: base, parent: false, failed: looked.failed || !!looked.parent },
     };
   }
 }

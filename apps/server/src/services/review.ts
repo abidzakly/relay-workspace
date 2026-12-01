@@ -10,6 +10,7 @@ import type {
   MrReview,
   ReviewApproval,
   ReviewDiscussion,
+  ReviewScopeMode,
 } from '@relay/shared';
 import type { AppDb } from '../db';
 import type { ApprovalsOutcome } from './gitlabService';
@@ -43,6 +44,18 @@ export interface ReviewReader {
   }>;
 }
 
+type Compared = Awaited<ReturnType<ReviewReader['compare']>>;
+
+/**
+ * A stacked branch's own changes (`ownCommitsCompare` in `stackParent.ts`): `parent` null = not stacked, or the lookup
+ * failed. `full` = the `base...branch` compare when the caller already has it.
+ */
+export type OwnDiff = (
+  base: string,
+  branch: string,
+  full?: Compared,
+) => Promise<{ compare: Compared; parent: string | null }>;
+
 export interface MrReviewInput {
   app: AppDb;
   repos: readonly (InboxRepo & { approvalMode: ApprovalMode })[];
@@ -53,6 +66,9 @@ export interface MrReviewInput {
   live: ReviewReader | null;
   liveError: string | null;
   now: number;
+  /** Configured repos only; absent = always the full MR diff. */
+  own?: OwnDiff;
+  scope?: ReviewScopeMode;
 }
 
 const discussionsReason = (e: unknown): string =>
@@ -106,7 +122,23 @@ export async function buildMrReview(i: MrReviewInput): Promise<MrReview | null> 
       errors,
     };
   }
-  return { generatedAt: i.now, mr, approval, ...(await liveParts(i.live, i.iid, errors)) };
+  const [parts, own] = await Promise.all([
+    liveParts(i.live, i.iid, errors),
+    i.own?.(mr.targetBranch, mr.sourceBranch).catch(() => null) ?? null,
+  ]);
+  const parent = own?.parent ?? null;
+  const useOwn = parent !== null && i.scope !== 'full';
+  return {
+    generatedAt: i.now,
+    mr,
+    approval,
+    ...parts,
+    // Diff refs and threads stay the MR's: comments still post on (and anchor to) the real MR.
+    ...(useOwn ? { files: own!.compare.files, truncated: own!.compare.truncated } : {}),
+    ...(i.own
+      ? { scope: { mode: useOwn ? 'own' : 'full', base: mr.targetBranch, parent } as const }
+      : {}),
+  };
 }
 
 /** Diff refs, diff and positioned threads: three independent live reads; a failure becomes a plain reason. */
@@ -229,8 +261,15 @@ export async function buildCompareReview(i: {
   from: string;
   to: string;
   now: number;
+  /** Configured repos only; absent = always the full compare. */
+  own?: OwnDiff;
+  scope?: ReviewScopeMode;
 }): Promise<CompareReview> {
-  const c = await i.live.compare(i.from, i.to);
+  const full = await i.live.compare(i.from, i.to);
+  const own = i.own ? await i.own(i.from, i.to, full).catch(() => null) : null;
+  const parent = own?.parent ?? null;
+  const useOwn = parent !== null && i.scope !== 'full';
+  const c = useOwn ? own!.compare : full;
   return {
     generatedAt: i.now,
     repoId: i.repoId,
@@ -242,5 +281,6 @@ export async function buildCompareReview(i: {
     files: c.files,
     truncated: c.truncated,
     webUrl: c.webUrl,
+    ...(i.own ? { scope: { mode: useOwn ? 'own' : 'full', base: i.from, parent } as const } : {}),
   };
 }
