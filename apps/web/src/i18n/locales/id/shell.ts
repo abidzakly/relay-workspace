@@ -25,6 +25,18 @@ export const shell: Messages<typeof en> = {
     deleteDescription: 'Dokumen dihapus dari Reader.',
     delete: 'Hapus',
   },
+  sidebar: {
+    collapse: 'Sembunyikan sidebar ({{combo}})',
+    expand: 'Tampilkan sidebar ({{combo}})',
+  },
+  shortcuts: {
+    title: 'Pintasan keyboard',
+    palette: 'Palet perintah',
+    help: 'Bantuan ini',
+    refresh: 'Muat ulang data dari server',
+    theme: 'Ganti tema (sistem, terang, gelap)',
+    toggleSidebar: 'Tampilkan atau sembunyikan sidebar',
+  },
   theme: {
     label: 'Tema',
     light: 'Terang',

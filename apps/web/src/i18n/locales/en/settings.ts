@@ -56,6 +56,7 @@ export const settings = {
     storage: 'Storage',
     backup: 'Backup & export',
     appearance: 'Appearance & 3D core',
+    shortcuts: 'Keyboard shortcuts',
     visuals: 'Page visuals',
   },
   descriptions: {
@@ -78,6 +79,7 @@ export const settings = {
       'Cleans what the dashboard and the Cockpit leave on disk, by fixed rules (no AI). Your own files and working copies are never touched.',
     backup: 'Served by this private dashboard only, never through the public webhook address.',
     appearance: 'Stored in this browser only.',
+    shortcuts: 'Stored in this browser only. ⌘ on macOS, Ctrl on Windows and Linux.',
     visuals:
       'The pictures and gestures on each page. Every button and list stays either way. Stored in this browser only.',
   },
@@ -221,6 +223,19 @@ export const settings = {
     scrcpy: 'Old scrcpy servers',
     temp: 'Temp leftovers',
     worktrees: 'Finished agent worktrees',
+  },
+  shortcuts: {
+    toggleSidebar: 'Show or hide the sidebar',
+    toggleSidebarHint: 'Works in the classic layout, also while you type in a field.',
+    change: 'Change',
+    recording: 'Press the new keys…',
+    recordingHint: 'Esc cancels.',
+    reset: 'Reset to default',
+    current: 'Current shortcut: {{combo}}',
+    conflictModifier: 'Add ⌘, Ctrl or Alt: single keys are for typing and the one-key shortcuts.',
+    conflictPalette: '{{combo}} opens the command palette.',
+    conflictBrowser: '{{combo}} belongs to the browser or to text editing.',
+    conflictShortcut: '{{combo}} is already used by “{{name}}”.',
   },
   appearance: {
     language: 'Language',

@@ -234,6 +234,21 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     ],
   },
   {
+    id: 'shortcuts',
+    group: 'browser',
+    title: 'Keyboard shortcuts',
+    keywords: [
+      'shortcut',
+      'keyboard',
+      'hotkey',
+      'key binding',
+      'sidebar',
+      'cmd+s',
+      'ctrl+s',
+      'pintasan',
+    ],
+  },
+  {
     id: 'visuals',
     group: 'browser',
     title: 'Page visuals',

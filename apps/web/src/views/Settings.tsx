@@ -21,6 +21,7 @@ import { describeError } from '@/lib/api';
 import type { GlobalConfigPublic } from '@relay/shared';
 import { useSettings } from '@/lib/settingsApi';
 import { AppearanceCard } from '@/settings/AppearanceCard';
+import { ShortcutsCard } from '@/settings/ShortcutsCard';
 import { VisualsCard } from '@/settings/VisualsCard';
 import { BackupCard } from '@/settings/BackupCard';
 import { AiCard } from '@/settings/AiCard';
@@ -77,6 +78,7 @@ function cards(s: GlobalConfigPublic): Record<string, ReactNode> {
     storage: <StorageCard settings={s} />,
     backup: <BackupCard />,
     appearance: <AppearanceCard />,
+    shortcuts: <ShortcutsCard />,
     visuals: <VisualsCard />,
   };
 }
