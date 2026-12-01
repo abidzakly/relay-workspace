@@ -9,6 +9,7 @@ import {
 import type { NodePtyProcess } from '../ptyBackend';
 import { launchSpec, signalTree } from '../../util/platform';
 import { isModelUnavailable, modelUnavailableReason } from '../ai/modelFallback';
+import { isBenignExit } from './benignExit';
 import { toolSummary, type ConversationStatus } from './claudeConversation';
 import { CockpitHostError } from './host';
 
@@ -104,7 +105,8 @@ function toolResult(call: Json, key: string): { ok: boolean; output: string } {
     str(ok.diffString) ||
     '';
   const exit = typeof ok.exitCode === 'number' ? ok.exitCode : 0;
-  return { ok: exit === 0, output };
+  const command = str(rec(rec(call[key]).args).command);
+  return { ok: exit === 0 || isBenignExit(command, exit), output };
 }
 
 export interface CursorConversationOptions {
