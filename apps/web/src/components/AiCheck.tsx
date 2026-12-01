@@ -17,9 +17,11 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { describeError } from '@/lib/api';
-import { useAiEngines, useAiStatus, useTestAi } from '@/lib/cockpitApi';
+import { useAiEngines, useAiStatus, useAiUsage, useTestAi } from '@/lib/cockpitApi';
 import { cn } from '@/lib/utils';
 import { Spinner } from '@/components/loading';
+import { tightest, UsageDialog, useUsageStore } from '@/components/usage/UsageDialog';
+import { leftPct, toneVar, useWindowLabel } from '@/components/usage/usageView';
 
 /** One dialog for the whole app (mounted in `Layout`); the sidebar, the HUD, Settings and the palette open it. */
 const LAST_KEY = 'ai-check:last';
@@ -90,7 +92,11 @@ const ENGINE: Record<AiEngineStatus['engine'], { label: string; tone: string; hi
   none: { label: 'AI off', tone: 'text-destructive', hint: 'No AI engine is available.' },
 };
 
-/** Opens the AI connection check. Icon always; the engine name too unless `compact`. Never colour only. */
+/**
+ * Opens the usage limits (the connection check is one click further, inside). Icon always; the engine name and a
+ * meter of its tightest window too unless `compact`; compact shows a dot once the plan runs low. Never colour only:
+ * the label says how much is left.
+ */
 export function AiStatusButton({
   compact = false,
   className,
@@ -99,9 +105,16 @@ export function AiStatusButton({
   className?: string;
 }) {
   const status = useAiStatus();
-  const setOpen = useAiCheckStore((s) => s.setOpen);
+  const setOpen = useUsageStore((s) => s.setOpen);
   const { t } = useTranslation();
   const engine = status.data?.engine;
+  const usage = useAiUsage();
+  const windowLabel = useWindowLabel();
+  const row = usage.data?.engines.find((u) => u.engine === engine && u.state === 'ok');
+  const lead = row ? tightest(row) : null;
+  const glance = lead
+    ? t('usage.meterLabel', { engine: '', window: windowLabel(lead.id), pct: leftPct(lead) }).trim()
+    : null;
   const view = engine
     ? {
         tone: ENGINE[engine].tone,
@@ -122,12 +135,32 @@ export function AiStatusButton({
         view.tone,
         className,
       )}
-      title={t('shell.ai.title', { hint: view.hint })}
-      aria-label={t('shell.ai.label', { label: view.label })}
+      title={[t('shell.ai.title', { hint: view.hint }), glance].filter(Boolean).join(' ')}
+      aria-label={[t('shell.ai.label', { label: view.label }), glance].filter(Boolean).join('. ')}
       onClick={() => setOpen(true)}
     >
-      <Bot aria-hidden="true" className={compact ? undefined : 'size-3.5'} />
+      <span className="relative">
+        <Bot aria-hidden="true" className={compact ? undefined : 'size-3.5'} />
+        {compact && lead && lead.usedPct >= 70 ? (
+          <span
+            aria-hidden
+            className="absolute -top-0.5 -right-0.5 size-1.5 rounded-full ring-2 ring-background"
+            style={{ backgroundColor: toneVar(lead.usedPct) }}
+          />
+        ) : null}
+      </span>
       {compact ? null : <span>{view.label}</span>}
+      {!compact && lead ? (
+        <span aria-hidden className="flex items-center gap-1.5 pl-0.5">
+          <span className="h-px w-8 bg-foreground/20">
+            <span
+              className="block h-full motion-safe:transition-[width] motion-safe:duration-700"
+              style={{ width: `${leftPct(lead)}%`, backgroundColor: toneVar(lead.usedPct) }}
+            />
+          </span>
+          <span className="type-micro text-muted-foreground tabular-nums">{leftPct(lead)}%</span>
+        </span>
+      ) : null}
     </Button>
   );
 }
@@ -144,42 +177,46 @@ export function AiCheckDialog() {
   const { t } = useTranslation();
   const engines = useAiEngines();
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>AI connection</DialogTitle>
-          <DialogDescription>
-            {t('shell.ai.checkDescription', {
-              order: (
-                engines.data?.filter((e) => e.available && e.on).map((e) => e.engine) ??
-                ENGINE_ORDER
-              )
-                .map((e) => ENGINE_LABELS[e])
-                .join(' → '),
-            })}
-          </DialogDescription>
-        </DialogHeader>
-        {test.isPending ? (
-          <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-            <Spinner className="size-4" aria-hidden="true" />
-            {t('shell.ai.checkTesting')}
-          </p>
-        ) : null}
-        {test.isError ? (
-          <p className="text-sm text-destructive" role="alert">
-            {describeError(test.error)}
-          </p>
-        ) : null}
-        {result ? (
-          <ConnectionChecklist result={result} />
-        ) : test.isPending ? null : (
-          <p className="text-sm text-muted-foreground">Not checked yet.</p>
-        )}
-        <Button variant="outline" onClick={run} disabled={test.isPending}>
-          <RefreshCw aria-hidden="true" />
-          {result ? 'Check again' : 'Check now'}
-        </Button>
-      </DialogContent>
-    </Dialog>
+    <>
+      {/* Mounted here so every page that mounts the connection check also has the usage dialog it is opened from. */}
+      <UsageDialog />
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>AI connection</DialogTitle>
+            <DialogDescription>
+              {t('shell.ai.checkDescription', {
+                order: (
+                  engines.data?.filter((e) => e.available && e.on).map((e) => e.engine) ??
+                  ENGINE_ORDER
+                )
+                  .map((e) => ENGINE_LABELS[e])
+                  .join(' → '),
+              })}
+            </DialogDescription>
+          </DialogHeader>
+          {test.isPending ? (
+            <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+              <Spinner className="size-4" aria-hidden="true" />
+              {t('shell.ai.checkTesting')}
+            </p>
+          ) : null}
+          {test.isError ? (
+            <p className="text-sm text-destructive" role="alert">
+              {describeError(test.error)}
+            </p>
+          ) : null}
+          {result ? (
+            <ConnectionChecklist result={result} />
+          ) : test.isPending ? null : (
+            <p className="text-sm text-muted-foreground">Not checked yet.</p>
+          )}
+          <Button variant="outline" onClick={run} disabled={test.isPending}>
+            <RefreshCw aria-hidden="true" />
+            {result ? 'Check again' : 'Check now'}
+          </Button>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

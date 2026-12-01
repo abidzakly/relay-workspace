@@ -5,6 +5,7 @@ import {
   type AgentModelCatalog,
   type AiEngineInfo,
   type AiEngineStatus,
+  type AiUsageResponse,
   type CommitMessageResult,
   type ConnectionTestResult,
   type DiffFile,
@@ -60,6 +61,28 @@ export function useAiEngines() {
     queryKey: [...cockpitKeys.ai, 'engines'] as const,
     queryFn: () => get<AiEngineInfo[]>('/api/ai/engines'),
     staleTime: 60_000,
+  });
+}
+
+/**
+ * Plan-limit usage per engine. The server caches its sources for 5 minutes (the Claude source is rate-limited), so
+ * polling faster only re-reads that cache. `live` (the usage dialog is open) polls every minute; otherwise every 5.
+ */
+export function useAiUsage(live = false) {
+  return useQuery({
+    queryKey: [...cockpitKeys.ai, 'usage'] as const,
+    queryFn: () => get<AiUsageResponse>('/api/ai/usage'),
+    staleTime: 60_000,
+    refetchInterval: live ? 60_000 : 5 * 60_000,
+  });
+}
+
+/** Re-reads the usage sources now (the server still waits 30 s between reads). */
+export function useRefreshAiUsage() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => get<AiUsageResponse>('/api/ai/usage?refresh=1'),
+    onSuccess: (data) => qc.setQueryData([...cockpitKeys.ai, 'usage'], data),
   });
 }
 

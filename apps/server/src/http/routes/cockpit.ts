@@ -316,6 +316,9 @@ export function registerCockpitRoutes(app: FastifyInstance, deps: CockpitDeps): 
   app.get('/api/ai/engines', async (req) =>
     deps.ai.engines((req.query as { refresh?: string } | undefined)?.refresh === '1'),
   );
+  app.get('/api/ai/usage', async (req) =>
+    deps.ai.usage((req.query as { refresh?: string } | undefined)?.refresh === '1'),
+  );
   // Real round trips: not read-only in cost (a few tokens), changes no configuration, so no audit row.
   app.post('/api/ai/test', async () => deps.ai.test());
   registerAiModelRoutes(app, deps.host);

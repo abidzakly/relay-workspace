@@ -11,6 +11,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { cockpitKeys, useAgentModels, useAiEngines, useAiStatus } from '@/lib/cockpitApi';
+import { UsageTileMeter } from '@/components/usage/UsageTileMeter';
 import { useSaveGlobal } from '@/lib/settingsApi';
 import { cn } from '@/lib/utils';
 
@@ -104,6 +105,7 @@ export function AiEngineChain() {
                           : t('settings.aiEngines.switchedOff')}
                     </span>
                   </span>
+                  <UsageTileMeter engine={e.engine} name={tileName(e.engine)} />
                   <span className="flex items-center gap-1">
                     <Button
                       variant="ghost"

@@ -19,6 +19,7 @@ import type {
   SessionKind,
 } from '@relay/shared';
 import type { HostAgentModels } from './agentAccount';
+import type { HostAgentUsage } from '@relay/shared';
 import type { RebaseResult } from './rebaseOps';
 import type { SessionEvent } from './sessions';
 import type { ExistingBranch, IntegrityStep } from './workflowOps';
@@ -145,6 +146,8 @@ export interface CockpitHost {
   ai(req: AiRunRequest): Promise<{ text: string }>;
   /** The models the local logins may use and their subscriptions. Optional: an older host agent lacks it. */
   agentModels?(refresh?: boolean): Promise<HostAgentModels>;
+  /** How much of each agent login's plan limit is left. Optional: an older host agent lacks it. */
+  agentUsage?(refresh?: boolean): Promise<HostAgentUsage>;
   /** Hermes logins and keys on the Mac (`hermes auth`). Optional: an older host agent lacks it. */
   hermes?(op: HermesOp): Promise<unknown>;
 

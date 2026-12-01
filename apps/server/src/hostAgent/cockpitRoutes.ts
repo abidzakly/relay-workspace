@@ -201,6 +201,10 @@ export function registerCockpitAgentRoutes(app: FastifyInstance, host: LocalCock
     host.agentModels((req.query as { refresh?: string } | undefined)?.refresh === '1'),
   );
 
+  app.get('/v1/cockpit/agent-usage', async (req) =>
+    host.agentUsage((req.query as { refresh?: string } | undefined)?.refresh === '1'),
+  );
+
   app.post('/v1/cockpit/pick-folder', async (_req, reply) => {
     try {
       return await host.pickFolder();
