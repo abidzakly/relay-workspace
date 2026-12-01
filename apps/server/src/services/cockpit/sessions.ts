@@ -788,13 +788,24 @@ const isConversation = (p: NodePtyProcess | null): p is Conversation =>
   p instanceof AntigravityConversation ||
   p instanceof CodexConversation;
 
-function stopProcess(proc: NodePtyProcess): void {
+/** How long a stopped process gets to exit before it is killed outright. */
+const STOP_GRACE_MS = 3_000;
+
+/**
+ * Stop a session's process. An interactive shell ignores SIGTERM, so it gets SIGHUP first, as when a terminal window
+ * closes. Whatever is still `alive` after the grace period is killed with SIGKILL.
+ */
+function stopProcess(proc: NodePtyProcess, alive: () => boolean): void {
   if (isConversation(proc)) {
     proc.kill();
     return;
   }
   if (proc instanceof ChainedPty) proc.stop();
+  signalTree(proc.pid, 'SIGHUP', () => ptyKill(proc, 'SIGHUP'));
   signalTree(proc.pid, 'SIGTERM', () => ptyKill(proc, 'SIGTERM'));
+  setTimeout(() => {
+    if (alive()) signalTree(proc.pid, 'SIGKILL', () => ptyKill(proc, 'SIGKILL'));
+  }, STOP_GRACE_MS).unref();
 }
 
 export class SessionManager {
@@ -1327,7 +1338,8 @@ export class SessionManager {
       this.sessions.delete(id);
       return;
     }
-    stopProcess(s.proc);
+    const proc = s.proc;
+    stopProcess(proc, () => s.proc === proc);
   }
 
   /** Replay from `since`, then live events until `detach`. */
@@ -1354,7 +1366,8 @@ export class SessionManager {
   close(): void {
     clearInterval(this.timer);
     for (const s of this.sessions.values()) {
-      if (s.proc) stopProcess(s.proc);
+      const proc = s.proc;
+      if (proc) stopProcess(proc, () => s.proc === proc);
     }
   }
 }
