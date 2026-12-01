@@ -23,6 +23,7 @@ import { AttentionPanel } from '@/cockpit/AttentionPanel';
 import { Helper, useFinishedSessionReward } from '@/cockpit/Helper';
 import { SessionDock } from '@/cockpit/SessionDock';
 import { StartCardDialog } from '@/cockpit/StartCardDialog';
+import { orderWorkspaces } from '@/cockpit/orderWorkspaces';
 import { WorkspaceMenu } from '@/cockpit/WorkspaceMenu';
 import { useFitHeight } from '@/cockpit/useFitHeight';
 import { WS_RING } from '@/cockpit/wsColors';
@@ -409,14 +410,4 @@ function useSessionReturnTo(
       : id === sessionId && isBenchPath(fromUrl)
         ? fromUrl
         : null;
-}
-
-/** Repo workspaces in name order, each followed by its worktrees. A worktree whose parent is gone comes last. */
-function orderWorkspaces(list: readonly Workspace[]): Workspace[] {
-  const repos = list.filter((w) => w.kind !== 'worktree');
-  const out: Workspace[] = [];
-  for (const r of repos) {
-    out.push(r, ...list.filter((w) => w.kind === 'worktree' && w.parentId === r.id));
-  }
-  return [...out, ...list.filter((w) => !out.includes(w))];
 }

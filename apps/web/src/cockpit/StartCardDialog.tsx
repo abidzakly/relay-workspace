@@ -2,7 +2,7 @@ import { ListPlus, Rocket, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type Workspace, type AgentKind } from '@relay/shared';
-import { AgentOptions, useInstalledAgents } from '@/lib/agentPicker';
+import { agentOptions, useInstalledAgents } from '@/lib/agentPicker';
 import { PickRow, PickTag } from '@/components/PickRow';
 import { Button } from '@/components/ui/button';
 import {
@@ -311,7 +311,7 @@ export function StartCardDialog({
           <label className="grid gap-1 text-xs text-muted-foreground">
             {t('cockpit.startCard.agent')}
             <Select value={agent} onChange={(e) => setAgent(e.target.value as typeof agent)}>
-              <AgentOptions agents={agents} />
+              {agentOptions(agents)}
               <option value="">{t('cockpit.startCard.noAgent')}</option>
             </Select>
           </label>
