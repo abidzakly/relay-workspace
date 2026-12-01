@@ -5,6 +5,16 @@ export const deck = {
     full: 'Full diff vs {{ref}}',
     unchecked: 'Full diff vs {{ref}} (the stack parent could not be checked)',
   },
+  banner: {
+    rewritten:
+      'The branch history was rewritten (force-push), so this deck was rebuilt from scratch.',
+    truncated: 'GitLab truncated the diff: some files are not in the deck.',
+  },
+  rebuild: {
+    title: 'Rebuild this deck from the current diff?',
+    description: 'Cards, progress and notes of this deck are discarded.',
+    action: 'Rebuild',
+  },
   skip: {
     button: 'Skip review',
     title:

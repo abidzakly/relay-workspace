@@ -530,16 +530,6 @@
 .db-cmd button:hover {
   background: color-mix(in oklch, currentColor 15%, transparent);
 }
-.db-unmerged {
-  display: flex;
-  gap: 0.5rem;
-  padding: 0.65rem 0.8rem;
-  border-radius: 0.6rem;
-  font-size: 0.85rem;
-  color: var(--destructive);
-  background: color-mix(in oklch, var(--destructive) 8%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--destructive) 30%, transparent);
-}
 .br-trash:hover {
   color: var(--destructive);
 }

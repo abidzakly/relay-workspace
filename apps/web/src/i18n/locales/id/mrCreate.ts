@@ -42,6 +42,12 @@ export const mrCreate: Messages<typeof en> = {
     startedTitle: 'Commit pertama: {{date}}',
     noDate: 'tanggal mulai tidak diketahui',
   },
+  warnings: {
+    parent_without_mr: 'Parent {{branches}} belum punya MR: buat MR parent dulu.',
+    stack_parent_open: 'Ditumpuk di atas {{mrs}}: merge satu per satu, parent dulu.',
+    no_notion_url: 'Tidak ada kartu Notion dengan formula Branch ini.',
+    linkCard: 'Tautkan kartu',
+  },
   squash: {
     title_one: 'Branch ini punya {{count}} commit, dan ada branch lain yang dibangun di atasnya',
     title_other: 'Branch ini punya {{count}} commit, dan ada branch lain yang dibangun di atasnya',

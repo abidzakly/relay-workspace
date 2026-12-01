@@ -1,4 +1,6 @@
 import { useMemo, useState, type CSSProperties } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useConfirm } from '@/components/ui/confirm-dialog';
 import type { DiffFile } from '@relay/shared';
 import { Archive, GitCommitHorizontal, RefreshCw, Sparkles, SquarePen, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -77,17 +79,22 @@ export function DirtyTreePanel({
   const additions = files.reduce((n, f) => n + f.additions, 0);
   const deletions = files.reduce((n, f) => n + f.deletions, 0);
   const pending = disabled || clean.isPending || commit.isPending;
+  const { t } = useTranslation();
+  const { confirm, confirmDialog } = useConfirm();
   const forMr = purpose === 'mr';
   const forCheckout = purpose === 'checkout';
   const canKeep = forMr || forCheckout;
   const verb = forMr ? '' : forCheckout ? ' & check out' : ' & start';
 
-  const run = (mode: CleanTreeMode) => {
+  const run = async (mode: CleanTreeMode) => {
     if (
       mode === 'discard' &&
-      !window.confirm(
-        `Discard all uncommitted changes in ${files.length} ${files.length === 1 ? 'file' : 'files'}? Edited files go back to HEAD and new files are deleted. This cannot be undone.`,
-      )
+      !(await confirm({
+        title: t('cockpit.dirtyTree.discardTitle', { count: files.length }),
+        description: t('cockpit.dirtyTree.discardDescription'),
+        confirmLabel: t('cockpit.dirtyTree.discard'),
+        destructive: true,
+      }))
     )
       return;
     clean.mutate({ workspaceId, mode }, { onSuccess: () => onCleared(mode) });
@@ -96,12 +103,17 @@ export function DirtyTreePanel({
   const writeWithAi = () =>
     aiMessage.mutate({ workspaceId }, { onSuccess: (r) => setMessage(r.message) });
 
-  const doCommit = (amend: boolean) => {
+  const doCommit = async (amend: boolean) => {
     if (
       amend &&
-      !window.confirm(
-        `Amend ${files.length} ${files.length === 1 ? 'file' : 'files'} into "${lastCommit?.subject ?? 'the last commit'}"? Its message stays the same.`,
-      )
+      !(await confirm({
+        title: t('cockpit.dirtyTree.amendTitle', {
+          count: files.length,
+          subject: lastCommit?.subject ?? t('cockpit.dirtyTree.lastCommit'),
+        }),
+        description: t('cockpit.dirtyTree.amendDescription'),
+        confirmLabel: t('cockpit.dirtyTree.amend'),
+      }))
     )
       return;
     commit.mutate(
@@ -359,6 +371,7 @@ export function DirtyTreePanel({
       </div>
       {clean.error && <p className="text-xs text-destructive">{describeError(clean.error)}</p>}
       {commit.error && <p className="text-xs text-destructive">{describeError(commit.error)}</p>}
+      {confirmDialog}
     </section>
   );
 }

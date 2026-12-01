@@ -1,3 +1,4 @@
+import { branches } from './branches';
 import { cockpit } from './cockpit';
 import { deck } from './deck';
 import { mrCreate } from './mrCreate';
@@ -15,6 +16,7 @@ export const en = {
   nav,
   shell,
   palette,
+  branches,
   cockpit,
   deck,
   review,

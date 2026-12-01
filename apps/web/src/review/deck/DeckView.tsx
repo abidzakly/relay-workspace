@@ -30,6 +30,7 @@ import {
   type DeckSummary,
 } from '@relay/shared';
 import { Badge } from '@/components/Badge';
+import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -375,6 +376,8 @@ function Deck({
   rebuilding: boolean;
   rebuildError: string | null;
 }) {
+  const { t } = useTranslation();
+  const { confirm, confirmDialog } = useConfirm();
   const reduced = useReducedMotion();
   const [outdated, setOutdated] = useState(false);
   const [state, setState] = useState<DeckState>(d.state);
@@ -622,12 +625,12 @@ function Deck({
           title="Rebuild the deck from the current diff (resets cards, progress and notes)"
           disabled={rebuilding}
           onClick={() => {
-            if (
-              window.confirm(
-                'Rebuild this deck from the current diff? Cards, progress and notes of this deck are discarded.',
-              )
-            )
-              onRebuild();
+            void confirm({
+              title: t('deck.rebuild.title'),
+              description: t('deck.rebuild.description'),
+              confirmLabel: t('deck.rebuild.action'),
+              destructive: true,
+            }).then((ok) => ok && onRebuild());
           }}
         >
           {rebuilding ? <Spinner className="size-4" /> : <RefreshCw className="size-4" />}
@@ -635,9 +638,9 @@ function Deck({
       </header>
 
       {d.rebuilt === 'rewritten' && (
-        <p className="rounded-control bg-warning/10 px-3 py-1.5 text-xs text-warning">
-          The branch history was rewritten (force-push), so this deck was rebuilt from scratch.
-        </p>
+        <Alert variant="warning" size="sm">
+          <AlertDescription>{t('deck.banner.rewritten')}</AlertDescription>
+        </Alert>
       )}
       {rebuildError && <p className="text-xs text-destructive">{rebuildError}</p>}
 
@@ -655,9 +658,9 @@ function Deck({
         </p>
       )}
       {d.truncated && (
-        <p className="rounded-control bg-warning/10 px-3 py-1.5 text-xs text-warning">
-          GitLab truncated the diff: some files are not in the deck.
-        </p>
+        <Alert variant="warning" size="sm">
+          <AlertDescription>{t('deck.banner.truncated')}</AlertDescription>
+        </Alert>
       )}
 
       {cards.length === 0 && (
@@ -822,7 +825,7 @@ function Deck({
       )}
 
       <Dialog open={fullFile !== null} onOpenChange={(o) => !o && setFullFile(null)}>
-        <DialogContent className="top-auto bottom-0 w-full sm:w-[calc(100%-1.5rem)] max-h-[90dvh] max-w-none translate-y-0 rounded-t-sheet rounded-b-none p-3 sm:bottom-auto sm:top-1/2 sm:max-w-4xl sm:-translate-y-1/2 sm:rounded-sheet">
+        <DialogContent variant="sheet" className="max-h-[90dvh] p-3 sm:max-w-4xl">
           <DialogHeader>
             <DialogTitle className="truncate font-mono text-sm">{fullFile}</DialogTitle>
           </DialogHeader>
@@ -857,6 +860,7 @@ function Deck({
       {requestChange.isError && (
         <p className="text-xs text-destructive">{describeError(requestChange.error)}</p>
       )}
+      {confirmDialog}
     </div>
   );
 }

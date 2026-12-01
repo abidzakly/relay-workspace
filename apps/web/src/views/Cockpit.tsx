@@ -2,6 +2,7 @@ import { Bot, FolderTree, Layers, Play, Plus, SquareTerminal } from 'lucide-reac
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Link, useSearchParams } from 'react-router';
 import { AGENT_LABELS, isConversationKind, type SessionKind, type Workspace } from '@relay/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -75,7 +76,7 @@ function NewSession({
   ];
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="top-auto bottom-0 w-full sm:w-[calc(100%-1.5rem)] max-w-none translate-y-0 rounded-t-sheet rounded-b-none sm:bottom-auto sm:top-1/2 sm:max-w-md sm:-translate-y-1/2 sm:rounded-sheet">
+      <DialogContent variant="sheet" className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>New session</DialogTitle>
         </DialogHeader>
@@ -133,6 +134,7 @@ const NO_SESSIONS: SessionView[] = [];
 
 export function Cockpit() {
   const { t } = useTranslation();
+  const { confirm, confirmDialog } = useConfirm();
   const reduced = useReducedMotion();
   const fit = useFitHeight<HTMLDivElement>();
   const [params, setParams] = useSearchParams();
@@ -216,8 +218,14 @@ export function Cockpit() {
   const liveIn = (id: string) => sessions.some((x) => x.workspaceId === id && x.state !== 'exited');
   const waitingCount = (id: string) =>
     sessions.filter((s) => s.workspaceId === id && s.waiting).length;
-  const removeWorktree = (w: Workspace) => {
-    if (!window.confirm(t('cockpit.workspace.removeConfirm', { name: w.name }))) return;
+  const removeWorktree = async (w: Workspace) => {
+    const ok = await confirm({
+      title: t('cockpit.workspace.removeWorktree', { name: w.name }),
+      description: t('cockpit.workspace.removeConfirm', { name: w.name }),
+      confirmLabel: t('cockpit.workspace.removeAction'),
+      destructive: true,
+    });
+    if (!ok) return;
     if (w.id === wsId) set({ ws: w.parentId, session: null });
     removeWs.mutate(w.id);
   };
@@ -377,6 +385,7 @@ export function Cockpit() {
           set({ ws: w, session: id, tab: kind === 'shell' ? 'terminal' : 'agent' })
         }
       />
+      {confirmDialog}
     </div>
   );
 }

@@ -203,6 +203,12 @@ export const settings: Messages<typeof en> = {
     modelCount_one: '{{count}} model: ketik untuk mencari',
     modelCount_other: '{{count}} model: ketik untuk mencari',
   },
+  storageConfirm: {
+    title_one: 'Hapus {{count}} item yang perlu konfirmasi?',
+    title_other: 'Hapus {{count}} item yang perlu konfirmasi?',
+    description: '{{categories}}. Tidak bisa dibatalkan.',
+    delete: 'Hapus',
+  },
   storageCategories: {
     attachments: 'Lampiran agen',
     checkpoints: 'Ref checkpoint',

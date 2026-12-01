@@ -10,6 +10,10 @@ export const testBench: Messages<typeof en> = {
     device: 'Tes di perangkat',
     web: 'Tes di browser',
   },
+  finding: {
+    deleteTitle: 'Hapus temuan “{{title}}”?',
+    delete: 'Hapus',
+  },
   panes: {
     checks: 'Pemeriksaan',
     phone: 'Ponsel',

@@ -8,6 +8,7 @@ import {
   type CSSProperties,
 } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useSearchParams } from 'react-router';
 import { readerTitleOf, READER_BODY_MAX, type ReaderDoc, type ReaderFormat } from '@relay/shared';
 import { DropOverlay } from '@/components/dropzone/DropOverlay';
@@ -62,6 +63,8 @@ function Library({ onOpen }: { onOpen: (id: string) => void }) {
   const list = useReaderList();
   const remove = useDeleteReaderDoc();
   const [composing, setComposing] = useState(false);
+  const { t } = useTranslation();
+  const { confirm, confirmDialog } = useConfirm();
   return (
     <div className="mx-auto grid w-full max-w-3xl gap-6">
       <PageTitle
@@ -130,7 +133,12 @@ function Library({ onOpen }: { onOpen: (id: string) => void }) {
               aria-label={`Delete ${d.title}`}
               disabled={remove.isPending}
               onClick={() => {
-                if (window.confirm(`Delete “${d.title}”?`)) remove.mutate(d.id);
+                void confirm({
+                  title: t('shell.reader.deleteTitle', { title: d.title }),
+                  description: t('shell.reader.deleteDescription'),
+                  confirmLabel: t('shell.reader.delete'),
+                  destructive: true,
+                }).then((ok) => ok && remove.mutate(d.id));
               }}
             >
               <Trash2 className="size-4" />
@@ -138,6 +146,7 @@ function Library({ onOpen }: { onOpen: (id: string) => void }) {
           </li>
         ))}
       </ul>
+      {confirmDialog}
     </div>
   );
 }

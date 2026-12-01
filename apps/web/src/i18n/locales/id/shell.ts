@@ -13,6 +13,18 @@ export const shell: Messages<typeof en> = {
     none: 'Tidak ada yang cocok. Enter memakai yang kamu ketik.',
     more: 'Menampilkan {{shown}} dari {{count}}: ketik untuk mempersempit.',
   },
+  dialog: {
+    close: 'Tutup',
+  },
+  confirm: {
+    cancel: 'Batal',
+    confirm: 'Konfirmasi',
+  },
+  reader: {
+    deleteTitle: 'Hapus “{{title}}”?',
+    deleteDescription: 'Dokumen dihapus dari Reader.',
+    delete: 'Hapus',
+  },
   theme: {
     label: 'Tema',
     light: 'Terang',
