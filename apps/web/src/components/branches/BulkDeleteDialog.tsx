@@ -10,6 +10,7 @@ import {
   UserRound,
 } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
+import { Trans, useTranslation } from 'react-i18next';
 import type {
   BranchBulkDeleteResult,
   BranchBulkItem,
@@ -17,6 +18,7 @@ import type {
   BranchRow,
 } from '@relay/shared';
 import { othersPhraseFor } from '@relay/shared';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -210,6 +212,7 @@ export function BulkDeleteDialog({
   /** `done`: something was deleted, the selection can go. */
   onClose: (done: boolean) => void;
 }) {
+  const { t } = useTranslation();
   const del = useDeleteManyBranches();
   const [o, setO] = useState<Opts>({
     local: true,
@@ -463,35 +466,38 @@ export function BulkDeleteDialog({
           )}
 
           {!result && othersGoing > 0 && (
-            <label className="db-unmerged flex-col gap-2" role="alert">
-              <span className="flex gap-2">
-                <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-                <span>
-                  You are deleting <b>{othersGoing}</b> branch{othersGoing > 1 ? 'es' : ''} that
-                  someone else pushed
-                  {o.remote ? ', on origin too: they lose it for good' : ''}. Type{' '}
-                  <span className="font-mono">{want}</span> to go on.
+            <Alert variant="destructive" size="sm" className="text-sm">
+              <label className="flex flex-col gap-2">
+                <span className="flex gap-2">
+                  <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+                  <span>
+                    <Trans
+                      i18nKey={o.remote ? 'branches.bulk.othersRemote' : 'branches.bulk.others'}
+                      count={othersGoing}
+                      values={{ count: othersGoing, phrase: want }}
+                      components={[<b key="b" />, <span key="p" className="font-mono" />]}
+                    />
+                  </span>
                 </span>
-              </span>
-              <Input
-                value={phrase}
-                onChange={(e) => setPhrase(e.target.value)}
-                placeholder={want}
-                aria-label="Type the confirmation phrase"
-                autoComplete="off"
-                spellCheck={false}
-                className={cn('font-mono', phrase && !phraseOk && 'border-destructive')}
-              />
-            </label>
+                <Input
+                  value={phrase}
+                  onChange={(e) => setPhrase(e.target.value)}
+                  placeholder={want}
+                  aria-label={t('branches.bulk.phraseAria')}
+                  autoComplete="off"
+                  spellCheck={false}
+                  className={cn('font-mono', phrase && !phraseOk && 'border-destructive')}
+                />
+              </label>
+            </Alert>
           )}
           {result && forceable.length > 0 && (
-            <p className="db-unmerged" role="alert">
+            <Alert variant="destructive" size="sm" className="flex gap-2 text-sm">
               <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-              <span>
-                {forceable.length} need force: unmerged commits or uncommitted worktree changes are
-                lost if you go on.
-              </span>
-            </p>
+              <AlertDescription>
+                {t('branches.bulk.needForce', { count: forceable.length })}
+              </AlertDescription>
+            </Alert>
           )}
           {del.error && <p className="text-sm text-destructive">{describeError(del.error)}</p>}
         </div>

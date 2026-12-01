@@ -11,11 +11,13 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
+import { Trans, useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import type { BranchDeleteResult, BranchRow } from '@relay/shared';
 import { isReservedBranch } from '@relay/shared';
 import { DirtyTreePanel } from '@/cockpit/DirtyTreePanel';
 import { TimeAgo } from '@/components/TimeAgo';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -159,6 +161,7 @@ export function DeleteBranchDialog({
   gitlabOk: boolean;
   onClose: () => void;
 }) {
+  const { t } = useTranslation();
   const del = useDeleteBranch();
   const lBlock = localBlock(row, hasWorkspace);
   const rBlock = remoteBlock(row, gitlabOk, repo);
@@ -349,53 +352,69 @@ export function DeleteBranchDialog({
             </div>
 
             {needName && (
-              <label className="db-unmerged flex-col gap-2" role="alert">
-                <span className="flex gap-2">
-                  <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-                  <span>
-                    {row.mine === false ? (
-                      <>
-                        <b>This isn&rsquo;t your branch.</b> Its last commit is by{' '}
-                        {row.author ?? 'someone else'}
-                        {row.authorEmail ? ` (${row.authorEmail})` : ''}.
-                      </>
-                    ) : (
-                      <b>Relay cannot tell whose branch this is.</b>
-                    )}{' '}
-                    Type <span className="font-mono">{row.name}</span> to delete it
-                    {doRemote ? ' on origin too, for everyone' : ' on this Mac'}.
+              <Alert variant="destructive" size="sm" className="text-sm">
+                <label className="flex flex-col gap-2">
+                  <span className="flex gap-2">
+                    <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+                    <span>
+                      {row.mine === false ? (
+                        <Trans
+                          i18nKey="branches.delete.notYours"
+                          values={{
+                            author: `${row.author ?? t('branches.delete.someoneElse')}${row.authorEmail ? ` (${row.authorEmail})` : ''}`,
+                          }}
+                          components={[<b key="b" />]}
+                        />
+                      ) : (
+                        <Trans
+                          i18nKey="branches.delete.unknownOwner"
+                          components={[<b key="b" />]}
+                        />
+                      )}{' '}
+                      <Trans
+                        i18nKey={
+                          doRemote ? 'branches.delete.typeRemote' : 'branches.delete.typeLocal'
+                        }
+                        values={{ name: row.name }}
+                        components={[<span key="n" className="font-mono" />]}
+                      />
+                    </span>
                   </span>
-                </span>
-                <Input
-                  value={typed}
-                  onChange={(e) => setTyped(e.target.value)}
-                  placeholder={row.name}
-                  aria-label="Type the branch name to confirm"
-                  autoComplete="off"
-                  spellCheck={false}
-                  className={cn('font-mono', typed && !nameOk && 'border-destructive')}
-                />
-              </label>
+                  <Input
+                    value={typed}
+                    onChange={(e) => setTyped(e.target.value)}
+                    placeholder={row.name}
+                    aria-label={t('branches.delete.typeAria')}
+                    autoComplete="off"
+                    spellCheck={false}
+                    className={cn('font-mono', typed && !nameOk && 'border-destructive')}
+                  />
+                </label>
+              </Alert>
             )}
 
             {unmerged > 0 && (
-              <p className="db-unmerged" role="alert">
+              <Alert variant="destructive" size="sm" className="flex gap-2 text-sm">
                 <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-                <span>
-                  {unmerged} commit{unmerged > 1 ? 's are' : ' is'} on no other branch, local or
-                  remote. Deleting loses {unmerged > 1 ? 'them' : 'it'} for good.
-                </span>
-              </p>
+                <AlertDescription>
+                  {t('branches.delete.unmerged', { count: unmerged })}
+                </AlertDescription>
+              </Alert>
             )}
             {dirtyWorktree !== null && (
-              <p className="db-unmerged" role="alert">
+              <Alert variant="destructive" size="sm" className="flex gap-2 text-sm">
                 <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-                <span>
+                <AlertDescription>
                   {dirtyWorktree > 0
-                    ? `${dirtyWorktree} uncommitted change${dirtyWorktree > 1 ? 's' : ''} in ${row.holder?.name ?? 'the worktree'} will be lost with it.`
-                    : `Relay could not read ${row.holder?.name ?? 'the worktree'}: whatever is uncommitted there is lost with it.`}
-                </span>
-              </p>
+                    ? t('branches.delete.dirty', {
+                        count: dirtyWorktree,
+                        name: row.holder?.name ?? t('branches.delete.theWorktree'),
+                      })
+                    : t('branches.delete.dirtyUnknown', {
+                        name: row.holder?.name ?? t('branches.delete.theWorktree'),
+                      })}
+                </AlertDescription>
+              </Alert>
             )}
             {wsDirty && workspaceId && (
               <DirtyTreePanel
