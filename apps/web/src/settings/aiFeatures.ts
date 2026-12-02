@@ -1,26 +1,37 @@
-import { AI_TEMPLATE_INFO, AI_TEMPLATES, type AiTemplate } from '@relay/shared';
+import { AI_TEMPLATES, type AiTemplate } from '@relay/shared';
 
-export interface AiFeature {
-  key: AiTemplate;
-  label: string;
-  /** What the feature does, without the place it runs. */
-  hint: string;
-}
+/** The place each AI feature runs, as a key of `aiTiers.groups`. */
+export type AiFeatureGroup =
+  'reviewDeck' | 'createMr' | 'cockpit' | 'bulkStart' | 'mrThreads' | 'codeReview';
+
+const GROUP_OF: Record<AiTemplate, AiFeatureGroup> = {
+  triage: 'reviewDeck',
+  'quiz-cards': 'reviewDeck',
+  'explain-hunk': 'reviewDeck',
+  'grade-teachback': 'reviewDeck',
+  'request-change': 'reviewDeck',
+  'request-change-batch': 'reviewDeck',
+  'mr-summary': 'createMr',
+  'mr-chat': 'createMr',
+  'turn-summary': 'cockpit',
+  'base-suggest': 'cockpit',
+  'stack-suggest': 'bulkStart',
+  'explain-thread': 'mrThreads',
+  'explain-thread-chat': 'mrThreads',
+  'commit-message': 'createMr',
+  'explain-change-chat': 'codeReview',
+  'propose-change': 'codeReview',
+};
 
 /**
- * The AI features grouped by the place they run, in template order. The place is the part of
- * `AI_TEMPLATE_INFO.where` before the colon ("Review Deck and diff" files under "Review Deck"), so a new template
- * lands in its group with no change here.
+ * The AI features grouped by the place they run, groups in order of their first feature, features in template order.
+ * Names come from `aiTiers.groups` and `aiTiers.feature` in the locale files.
  */
-export function aiFeatureGroups(): { name: string; features: AiFeature[] }[] {
-  const groups = new Map<string, AiFeature[]>();
+export function aiFeatureGroups(): { group: AiFeatureGroup; features: AiTemplate[] }[] {
+  const groups = new Map<AiFeatureGroup, AiTemplate[]>();
   for (const key of AI_TEMPLATES) {
-    const { label, where } = AI_TEMPLATE_INFO[key];
-    const cut = where.indexOf(':');
-    const place = cut > 0 ? where.slice(0, cut).replace(/ and .*$/, '') : 'Other';
-    const rest = cut > 0 ? where.slice(cut + 1).trim() : where;
-    const hint = rest.charAt(0).toUpperCase() + rest.slice(1);
-    groups.set(place, [...(groups.get(place) ?? []), { key, label, hint }]);
+    const g = GROUP_OF[key];
+    groups.set(g, [...(groups.get(g) ?? []), key]);
   }
-  return [...groups].map(([name, features]) => ({ name, features }));
+  return [...groups].map(([group, features]) => ({ group, features }));
 }

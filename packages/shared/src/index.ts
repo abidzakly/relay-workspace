@@ -33,6 +33,7 @@ export * from './sprint';
 export * from './review';
 export * from './mrStack';
 export * from './ai';
+export * from './aiTiers';
 export * from './apiProviders';
 export * from './agentModels';
 export * from './aiUsage';

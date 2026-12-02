@@ -16,7 +16,12 @@ import {
   engineOf,
   kindOf,
   resolveEngineOrder,
+  featureTierOf,
+  tierPref,
+  type AgentEffort,
   type AgentKind,
+  type AiFeatureTier,
+  type AiTiers,
   type CliKind,
   type AiChain,
   type AiEngineInfo,
@@ -71,6 +76,8 @@ export interface AiServiceDeps {
   providersConfig?: () => AiProvidersConfig;
   /** Per-feature agent/model choice from Settings; read on every run so edits apply at once. */
   models?: () => AiModels;
+  /** Feature tiers and the model + effort per tier and engine (Settings > AI); read on every run. */
+  tiers?: () => AiTiers;
   /** The user's fallback chain (order, engines switched off); read on every run. Unset = `ENGINE_ORDER`, all on. */
   chain?: () => AiChain;
   /** Prompt overrides from Settings > AI prompts; read on every run. */
@@ -80,7 +87,10 @@ export interface AiServiceDeps {
   providers?: AiProvider[];
 }
 
-/** An agent the user picked for one call (e.g. the thread "Ask AI" picker); `claude` = the CLI, else the API key. */
+/**
+ * An agent the user picked for one call (e.g. the thread "Ask AI" picker); `claude` = the CLI, else the API key.
+ * Without a model it answers on the user's choice for the feature's tier.
+ */
 export interface PinnedAgent {
   kind: AgentKind;
   model?: string | undefined;
@@ -131,24 +141,8 @@ const TEST_TEXT: Record<CliKind, { label: string; failHint: string; skipHint: st
 /** How long an engine that failed is asked last. */
 const ENGINE_COOLDOWN_MS = 5 * 60_000;
 
-const DEFAULT_TIER: Record<AiTemplate, AiTier> = {
-  triage: 'fast',
-  'turn-summary': 'fast',
-  'quiz-cards': 'fast',
-  'explain-hunk': 'fast',
-  'grade-teachback': 'fast',
-  'request-change': 'default',
-  'request-change-batch': 'default',
-  'mr-summary': 'fast',
-  'mr-chat': 'fast',
-  'base-suggest': 'fast',
-  'stack-suggest': 'default',
-  'explain-thread': 'default',
-  'explain-thread-chat': 'fast',
-  'commit-message': 'fast',
-  'explain-change-chat': 'fast',
-  'propose-change': 'default',
-};
+/** The provider tier of a feature tier: Light answers on the fast model, Medium and Heavy on the default one. */
+const providerTier = (tier: AiFeatureTier): AiTier => (tier === 'light' ? 'fast' : 'default');
 
 export class AiService {
   private readonly clis: Partial<Record<CliKind, AiProvider>>;
@@ -508,9 +502,11 @@ export class AiService {
   async run<T extends AiTemplate>(
     template: T,
     vars: Readonly<Record<string, string>>,
-    opts: { tier?: AiTier; fresh?: boolean; agent?: PinnedAgent } = {},
+    opts: { tier?: AiFeatureTier; fresh?: boolean; agent?: PinnedAgent } = {},
   ): Promise<{ output: AiOutput<T>; cached: boolean; engine: string; generatedBy: AiGeneratedBy }> {
-    const tier = opts.tier ?? DEFAULT_TIER[template];
+    const tiers = this.d.tiers?.();
+    const featureTier = opts.tier ?? featureTierOf(tiers, template);
+    const tier = providerTier(featureTier);
     const models = this.d.models?.() ?? {};
     const providersCfg = this.d.providersConfig?.();
     // An agent picked for this one call replaces Settings' choice for it.
@@ -522,26 +518,40 @@ export class AiService {
           ...(pinned.model ? { model: pinned.model } : {}),
         }
       : (models[template] ?? models.default ?? {});
-    // The chosen model applies to the chosen agent; with no agent chosen, to the Claude engines.
+    // The feature's own choice (or the pinned agent) wins; the old "Default" row only fills in under the tier's choice.
+    const own: AiModelChoice = pinned ? choice : (models[template] ?? {});
+    const legacy: AiModelChoice = pinned || models[template] ? {} : (models.default ?? {});
+    // A choice applies to its agent; with no agent chosen, to the Claude engines.
+    const appliesTo = (c: AiModelChoice, engine: AiEngine): boolean =>
+      c.engine ? c.engine === engine : claudeModels(engine);
+    const effortApplies = (c: AiModelChoice, engine: AiEngine): boolean =>
+      !c.engine || c.engine === engine;
+    /** The user's model for an engine: the feature's own, the tier's, the old default; undefined = built-in. */
+    const chosenModel = (engine: AiEngine): string | undefined =>
+      (own.model && appliesTo(own, engine) ? own.model : undefined) ??
+      tierPref(tiers, featureTier, engine).model ??
+      (legacy.model && appliesTo(legacy, engine) ? legacy.model : undefined);
     const modelFor = (engine: AiEngine): string =>
-      (choice.model && (choice.engine ? choice.engine === engine : claudeModels(engine))
-        ? choice.model
-        : undefined) ?? builtInModel(engine, tier, providersCfg);
+      chosenModel(engine) ?? builtInModel(engine, tier, providersCfg);
     const builtIn = (engine: AiEngine): string => builtInModel(engine, tier, providersCfg);
     const by = (engine: AiEngine): AiGeneratedBy => ({ engine, model: modelFor(engine) });
-    // Effort is a flag only some agents take (Cursor's effort is part of its model id).
-    const effortFor = (engine: AiEngine) =>
-      takesEffort(engine) && (!choice.engine || choice.engine === engine)
-        ? choice.effort
+    // Effort is a flag only some agents take (Cursor's effort is part of its model id). Unset = the tier's built-in.
+    const effortFor = (engine: AiEngine): AgentEffort | undefined =>
+      takesEffort(engine)
+        ? ((own.effort && effortApplies(own, engine) ? own.effort : undefined) ??
+          tierPref(tiers, featureTier, engine).effort ??
+          (legacy.effort && effortApplies(legacy, engine) ? legacy.effort : undefined))
         : undefined;
     const prompt = renderTemplate(template, vars, this.d.prompts?.()[template]);
     // Automatic choice keeps the original key (Claude's model). A pinned engine keys on that engine and its model, so
     // a pinned Cursor answer is cached too and never mixed up with a Claude one.
+    const keyEngine = choice.engine ?? 'claude_cli';
     const keyModel = choice.engine
-      ? `${choice.engine}:${modelFor(choice.engine)}`
-      : modelFor('claude_cli');
+      ? `${choice.engine}:${modelFor(keyEngine)}`
+      : modelFor(keyEngine);
     // An effort chosen in Settings is part of the key; without one the key stays as it was (existing cache hits).
-    const keyEffort = choice.effort ? `@${choice.effort}` : '';
+    const chosenEffort = effortFor(keyEngine);
+    const keyEffort = chosenEffort ? `@${chosenEffort}` : '';
     const key = createHash('sha256')
       .update(`${template}\n${keyModel}${keyEffort}\n${prompt}`)
       .digest('hex');

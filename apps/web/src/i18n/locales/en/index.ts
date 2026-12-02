@@ -2,6 +2,7 @@ import { branches } from './branches';
 import { changelog } from './changelog';
 import { cockpit } from './cockpit';
 import { deck } from './deck';
+import { aiTiers } from './aiTiers';
 import { mrCreate } from './mrCreate';
 import { nav } from './nav';
 import { overview } from './overview';
@@ -22,6 +23,7 @@ export const en = {
   changelog,
   cockpit,
   deck,
+  aiTiers,
   review,
   testBench,
   usage,

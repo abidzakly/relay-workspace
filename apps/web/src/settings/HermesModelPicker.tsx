@@ -17,11 +17,14 @@ export function HermesModelPicker({
   onChange,
   label,
   disabled,
+  className = 'w-80',
 }: {
   value: string | undefined;
   onChange: (id: string | undefined) => void;
   label: string;
   disabled?: boolean;
+  /** The field's width; a matrix cell passes `w-full`. */
+  className?: string;
 }) {
   const { t } = useTranslation();
   const hermes = useAgentModels().data?.hermes;
@@ -35,10 +38,10 @@ export function HermesModelPicker({
     setText(value ?? '');
   }
   return (
-    <div className="grid gap-1">
+    <div className="grid min-w-0 gap-1">
       <Combobox
         label={label}
-        className="w-80"
+        className={className}
         inputClassName="font-mono text-xs"
         placeholder={t('settings.hermes.modelPlaceholder', {
           model: hermes?.defaultId ?? t('settings.aiEngines.agentDefault'),

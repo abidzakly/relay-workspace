@@ -8,6 +8,7 @@ import {
   AiTemplateSchema,
 } from './ai';
 import { promptOverrideProblem } from './aiPrompts';
+import { AiTiersSchema } from './aiTiers';
 import { AiProvidersConfigSchema } from './apiProviders';
 import { FeaturesSchema } from './features';
 import {
@@ -259,6 +260,8 @@ const globalCommon = {
     .prefault({}),
   /** Agent + model per AI feature (`default` applies to every feature without its own entry). */
   aiModels: AiModelsSchema.default({}),
+  /** Feature tiers (Light, Medium, Heavy) and the model + effort per tier and engine (Settings > AI). */
+  aiTiers: AiTiersSchema.prefault({}),
   /** Fallback chain: the engines' order and the ones switched off (Settings > AI > Your engines). */
   aiChain: AiChainSchema.prefault({}),
   /** GLM, DeepSeek and custom API settings (keys are encrypted secrets, never here). */
