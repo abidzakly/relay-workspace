@@ -111,6 +111,17 @@ export const cockpit: Messages<typeof en> = {
       runningOption: '{{title}} · {{phase}}',
     },
   },
+  runningSession: {
+    title: 'Sudah ada agent yang mengerjakan kartu ini',
+    body: 'Hentikan lalu mulai yang baru, atau biarkan dan buka sesi itu.',
+    bodySince:
+      'Dimulai pukul {{time}}. Hentikan lalu mulai yang baru, atau biarkan dan buka sesi itu.',
+    goTo: 'Buka sesi itu',
+    replace: 'Hentikan dan mulai yang baru',
+    cancel: 'Batal',
+    skipped: 'Tidak dimulai: sudah ada agent yang mengerjakan kartu ini.',
+    open: 'Buka sesi itu →',
+  },
   startProgress: {
     label: 'Progres start',
     checking: 'Memeriksa kartu dan workspace',
