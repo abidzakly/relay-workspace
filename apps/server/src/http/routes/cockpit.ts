@@ -134,6 +134,8 @@ const CardStartBody = z
     branchName: z.string().min(1).max(255).optional(),
     /** The dialog's id for this start: its steps come back as `card.start.progress` events. */
     progressId: z.string().uuid().optional(),
+    /** The card's running agent session to stop for this start (the user chose "stop it and start this one"). */
+    replaceSession: z.string().min(1).max(64).optional(),
     /** The user's own instructions for the agent, on top of the card. */
     extraPrompt: z.string().max(8_000).optional(),
     /** Figma node links for the agent (space or newline separated), on top of the card's own. */

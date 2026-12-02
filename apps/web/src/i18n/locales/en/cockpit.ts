@@ -110,6 +110,17 @@ export const cockpit = {
       runningOption: '{{title}} · {{phase}}',
     },
   },
+  runningSession: {
+    title: 'An agent is already working on this card',
+    body: 'Stop it and start this one, or keep it and go to that session.',
+    bodySince:
+      'Started at {{time}}. Stop it and start this one, or keep it and go to that session.',
+    goTo: 'Go to that session',
+    replace: 'Stop it and start this one',
+    cancel: 'Cancel',
+    skipped: 'Not started: an agent already works on this card.',
+    open: 'Open that session →',
+  },
   startProgress: {
     label: 'Start progress',
     checking: 'Checking the card and the workspace',

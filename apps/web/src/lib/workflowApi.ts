@@ -202,6 +202,8 @@ export function useCardStart() {
       branchName?: string;
       /** Its steps come back as `card.start.progress` events: see `useStartProgress`. */
       progressId?: string;
+      /** The card's running agent session to stop for this start. */
+      replaceSession?: string;
       extraPrompt?: string;
       figmaUrl?: string;
       figmaWrite?: boolean;

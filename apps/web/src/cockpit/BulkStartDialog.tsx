@@ -49,6 +49,12 @@ import {
 import { BranchFix } from './BranchFix';
 import { StartProgress } from './StartProgress';
 import { branchOverrideFor, readDraft, writeDraft } from './startDraft';
+import {
+  RunningSessionPrompt,
+  runningCardSession,
+  sessionHref,
+  type RunningCardSession,
+} from './RunningSessionPrompt';
 import { ExistingBranchPrompt, type ExistingBranchChoice } from './ExistingBranchPrompt';
 import { Spinner } from '@/components/loading';
 import { useReducedMotion } from '@/workspace/useMedia';
@@ -75,7 +81,8 @@ const PHASE_KEY = {
   queued: 'cockpit.startCard.order.queued',
 } as const;
 
-type Answer = ExistingBranchChoice | 'skip';
+/** `stop`: stop the card's running agent and start this one. */
+type Answer = ExistingBranchChoice | 'stop' | 'skip';
 
 interface Row {
   card: StateCard;
@@ -105,7 +112,10 @@ type Outcome =
   | { state: 'running'; progressId?: string | undefined }
   /** The card's branch already exists: the run waits for the user's choice on this row. */
   | { state: 'asking' }
-  | { state: 'skipped'; reason?: string }
+  /** The card already has an agent at work: the run waits for stop-and-start or skip. */
+  | { state: 'busyCard'; session: RunningCardSession }
+  /** `session`: the card's running agent, when that was why. */
+  | { state: 'skipped'; reason?: string; session?: RunningCardSession }
   /** Stacked: waits in the start queue for the parent card's branch. */
   | { state: 'queued'; parentTitle: string }
   | {
@@ -177,10 +187,10 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
   /** Resolves the pending "branch already exists" question, per card. */
   const answers = useRef<Record<string, (a: Answer) => void>>({});
 
-  const ask = (cardId: string) =>
+  const ask = (cardId: string, outcome: Outcome = { state: 'asking' }) =>
     new Promise<Answer>((resolve) => {
       answers.current[cardId] = resolve;
-      setOutcomes((o) => ({ ...o, [cardId]: { state: 'asking' } }));
+      setOutcomes((o) => ({ ...o, [cardId]: outcome }));
     });
 
   const answer = (cardId: string, a: Answer) => {
@@ -464,7 +474,7 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
           });
           continue;
         }
-        const startRow = (existing?: ExistingBranchChoice) =>
+        const startRow = (existing?: ExistingBranchChoice, replaceSession?: string) =>
           start.mutateAsync({
             cardId: r.card.id,
             workspaceId: r.workspaceId,
@@ -474,24 +484,41 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
             progressId,
             ...(branchName ? { branchName } : {}),
             ...(existing ? { existing } : {}),
+            ...(replaceSession ? { replaceSession } : {}),
             ...(extraPrompt ? { extraPrompt } : {}),
             ...(figmaUrl ? { figmaUrl } : {}),
             ...(attachments.length > 0 ? { attachments } : {}),
             ...figmaWriteRequest(brief, r.agent),
           });
-        let res: Awaited<ReturnType<typeof startRow>>;
-        try {
-          res = await startRow();
-        } catch (e) {
-          if (!(e instanceof ApiError && e.code === 'branch_exists')) throw e;
-          // Nothing was started: the start is retried with the user's choice.
-          const a = await ask(r.card.id);
-          if (a === 'skip') {
-            mark(r.card.id, { state: 'skipped' });
-            continue;
+        // Nothing was started when the server asks back: the start is retried with the user's choice.
+        let res: Awaited<ReturnType<typeof startRow>> | null = null;
+        let existing: ExistingBranchChoice | undefined;
+        let replaceSession: string | undefined;
+        let skipped: Outcome | null = null;
+        while (!res && !skipped) {
+          try {
+            res = await startRow(existing, replaceSession);
+          } catch (e) {
+            const busyCard = runningCardSession(e);
+            if (busyCard && !replaceSession) {
+              const a = await ask(r.card.id, { state: 'busyCard', session: busyCard });
+              if (a === 'skip') skipped = { state: 'skipped', session: busyCard };
+              else replaceSession = busyCard.sessionId;
+            } else if (e instanceof ApiError && e.code === 'branch_exists' && !existing) {
+              const a = await ask(r.card.id);
+              if (a === 'skip' || a === 'stop') skipped = { state: 'skipped' };
+              else existing = a;
+            } else {
+              throw e;
+            }
+            if (!skipped) {
+              setOutcomes((o) => ({ ...o, [r.card.id]: { state: 'running', progressId } }));
+            }
           }
-          setOutcomes((o) => ({ ...o, [r.card.id]: { state: 'running', progressId } }));
-          res = await startRow(a);
+        }
+        if (!res) {
+          mark(r.card.id, skipped!);
+          continue;
         }
         mark(r.card.id, {
           state: 'started',
@@ -803,6 +830,22 @@ function BulkRow({
           onCancel={() => onAnswer('skip')}
           cancelLabel="Skip card"
         />
+      ) : outcome?.state === 'busyCard' ? (
+        <RunningSessionPrompt
+          session={outcome.session}
+          disabled={false}
+          onReplace={() => onAnswer('stop')}
+          onGoTo={() => onAnswer('skip')}
+          onCancel={() => onAnswer('skip')}
+          cancelLabel="Skip card"
+        />
+      ) : outcome?.state === 'skipped' && outcome.session ? (
+        <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          {t('cockpit.runningSession.skipped')}
+          <Link to={sessionHref(outcome.session)} className="underline underline-offset-4">
+            {t('cockpit.runningSession.open')}
+          </Link>
+        </p>
       ) : outcome?.state === 'skipped' ? (
         <p className="text-sm text-muted-foreground">
           {outcome.reason ?? 'Skipped: the branch was left as it is.'}

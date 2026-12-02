@@ -39,6 +39,8 @@ import { DirtyTreePanel } from './DirtyTreePanel';
 import { StartProgress } from './StartProgress';
 import { branchOverrideFor, readDraft, writeDraft } from './startDraft';
 import { ExistingBranchPrompt } from './ExistingBranchPrompt';
+import { RunningSessionPrompt, runningCardSession, sessionHref } from './RunningSessionPrompt';
+import { useNavigate } from 'react-router';
 import { Spinner } from '@/components/loading';
 import { OrderModePicker, OrderTargetList, useOrderTargets, type OrderMode } from './RunningOrder';
 
@@ -186,10 +188,17 @@ export function StartCardDialog({
   };
 
   const branchExists = start.error instanceof ApiError && start.error.code === 'branch_exists';
+  /** The card already has an agent at work: the user picks stop-and-start or go-to. */
+  const busyCard = runningCardSession(start.error);
+  const navigate = useNavigate();
   const treeDirty = start.error instanceof ApiError && start.error.code === 'ws_dirty';
 
   /** The start for the chosen order. `existing` answers a branch clash; a dirty tree was cleaned before a retry. */
-  const launch = (extra: Awaited<ReturnType<typeof withBrief>>, existing?: 'replace' | 'reuse') => {
+  const launch = (
+    extra: Awaited<ReturnType<typeof withBrief>>,
+    existing?: 'replace' | 'reuse',
+    replaceSession?: string,
+  ) => {
     if (!card || !extra) return;
     const id = crypto.randomUUID();
     setProgressId(id);
@@ -231,6 +240,7 @@ export function StartCardDialog({
       progressId: id,
       ...(branchOverride ? { branchName: branchOverride } : {}),
       ...(existing ? { existing } : {}),
+      ...(replaceSession ? { replaceSession } : {}),
       ...extra,
     };
     if (mode === 'before') {
@@ -250,6 +260,10 @@ export function StartCardDialog({
   /** The branch already exists and the user chose what to do with it: only the start is retried. */
   const startWithExisting = async (existing: 'replace' | 'reuse') =>
     launch(await withBrief(), existing);
+
+  /** The user chose to stop the card's running agent: the server stops it, then starts this one. */
+  const startReplacing = async (sessionId: string) =>
+    launch(await withBrief(), undefined, sessionId);
 
   /** The card moves to In Progress on the server, once its agent has started. */
   const go = async () => {
@@ -471,7 +485,19 @@ export function StartCardDialog({
             </Button>
           </div>
         )}
-        {start.error && !treeDirty && !branchExists && (
+        {busyCard && (
+          <RunningSessionPrompt
+            session={busyCard}
+            disabled={busy}
+            onReplace={() => void startReplacing(busyCard.sessionId)}
+            onGoTo={() => {
+              onClose();
+              void navigate(sessionHref(busyCard));
+            }}
+            onCancel={() => start.reset()}
+          />
+        )}
+        {start.error && !treeDirty && !branchExists && !busyCard && (
           <p className="text-sm text-destructive">{describeError(start.error)}</p>
         )}
         {encodeError && <p className="text-sm text-destructive">{encodeError}</p>}

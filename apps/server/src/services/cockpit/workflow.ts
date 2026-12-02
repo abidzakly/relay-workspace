@@ -6,6 +6,7 @@ import {
   type AgentKind,
   type BaseSuggestResult,
   type StackSuggestLink,
+  type Workspace,
   type StackSuggestResult,
   type CardContentPreview,
   AGENT_LABELS,
@@ -267,9 +268,13 @@ export class CockpitWorkflowService {
   }
 
   /** A running agent would have its files swapped underneath it. */
-  private async refuseWhileAgentRuns(workspaceId: string): Promise<void> {
+  private async refuseWhileAgentRuns(workspaceId: string, stopped?: string): Promise<void> {
     const live = (await this.d.sessions.list()).some(
-      (s) => s.workspaceId === workspaceId && AGENT_KIND_SET.has(s.kind) && s.state !== 'exited',
+      (s) =>
+        s.id !== stopped &&
+        s.workspaceId === workspaceId &&
+        AGENT_KIND_SET.has(s.kind) &&
+        s.state !== 'exited',
     );
     if (live) {
       throw new ActionError(
@@ -280,10 +285,52 @@ export class CockpitWorkflowService {
     }
   }
 
+  /**
+   * The Relay worktree (of the repo workspace `parentId`) that has `branch` checked out, when no agent runs in it. A
+   * card started before keeps its worktree after its session ended; starting it again goes back there, since git
+   * refuses the branch anywhere else.
+   */
+  private async worktreeOnBranch(
+    parentId: string,
+    branch: string,
+    /** A session just stopped for this start, which the list may still show as running. */
+    stopped?: string,
+  ): Promise<Workspace | null> {
+    const sessions = await this.d.sessions.list();
+    for (const wt of this.d.workspaces.worktreesOf(parentId)) {
+      try {
+        const status = await this.d.host.wsStatus(this.d.workspaces.ref(wt.id));
+        if (status.branch !== branch) continue;
+      } catch {
+        continue; // folder gone or unreadable
+      }
+      const live = sessions.some(
+        (s) =>
+          s.id !== stopped &&
+          s.workspaceId === wt.id &&
+          AGENT_KIND_SET.has(s.kind) &&
+          s.state !== 'exited',
+      );
+      if (live) {
+        throw new ActionError(
+          409,
+          'agent_running',
+          `An agent session is still running in ${wt.name}, which has this branch. Stop it first.`,
+        );
+      }
+      return wt;
+    }
+    return null;
+  }
+
   /** A workspace another card cannot start in right now: an agent runs there, or its tree has changes. */
-  private async busy(workspaceId: string): Promise<boolean> {
+  private async busy(workspaceId: string, stopped?: string): Promise<boolean> {
     const live = (await this.d.sessions.list()).some(
-      (s) => s.workspaceId === workspaceId && AGENT_KIND_SET.has(s.kind) && s.state !== 'exited',
+      (s) =>
+        s.id !== stopped &&
+        s.workspaceId === workspaceId &&
+        AGENT_KIND_SET.has(s.kind) &&
+        s.state !== 'exited',
     );
     if (live) return true;
     const status = await this.d.host.wsStatus(this.d.workspaces.ref(workspaceId));
@@ -1136,6 +1183,11 @@ export class CockpitWorkflowService {
     branchName?: string;
     /** The dialog's id for this start: each step is sent as a `card.start.progress` event with it. */
     progressId?: string;
+    /**
+     * The card's running agent session the user chose to stop for this start. Without it, a running session of the card
+     * refuses the start (`card_session_running`), so the dialog can ask: stop it, or go to it.
+     */
+    replaceSession?: string;
   }): Promise<{
     branch: string;
     sessionId: string | null;
@@ -1173,12 +1225,40 @@ export class CockpitWorkflowService {
     }
     // Checked before anything changes on disk: a bad file must not leave a half-started card.
     const mine = (input.attachments ?? []).map((a, n) => ({ ...decodeAttachment(a), n: n + 1 }));
+    // One agent per card: a running one is stopped only when the user said so.
+    const running = (await this.d.sessions.list()).find(
+      (s) => s.cardId === card.id && AGENT_KIND_SET.has(s.kind) && s.state !== 'exited',
+    );
+    if (running) {
+      if (input.replaceSession !== running.id) {
+        throw new ActionError(
+          409,
+          'card_session_running',
+          'An agent session is already working on this card.',
+          { sessionId: running.id, workspaceId: running.workspaceId, startedAt: running.startedAt },
+        );
+      }
+      await this.d.sessions.kill(running.id);
+    }
     let workspaceId = input.workspaceId;
     let started: { replaced: boolean; reused?: boolean };
     const existing = input.existing ?? (input.replace ? 'replace' : undefined);
-    const isolate = input.worktree === 'auto' && (await this.busy(input.workspaceId));
     const fromBase = existing === 'reuse' ? branch : input.base;
-    if (isolate) {
+    const home = this.d.workspaces.get(input.workspaceId);
+    const kept = await this.worktreeOnBranch(home.parentId ?? home.id, branch, running?.id);
+    const isolate =
+      !!kept || (input.worktree === 'auto' && (await this.busy(input.workspaceId, running?.id)));
+    if (kept) {
+      // The card's own worktree from an earlier start: replace / reuse happen there.
+      progress('worktree', kept.name);
+      started = await this.d.host.wsStartBranch(
+        this.d.workspaces.ref(kept.id),
+        branch,
+        input.base,
+        existing,
+      );
+      workspaceId = kept.id;
+    } else if (isolate) {
       progress('worktree', fromBase);
       const wt = await this.d.workspaces.addWorktree(
         input.workspaceId,
@@ -1189,7 +1269,7 @@ export class CockpitWorkflowService {
       workspaceId = wt.workspace.id;
       started = wt;
     } else {
-      await this.refuseWhileAgentRuns(input.workspaceId);
+      await this.refuseWhileAgentRuns(input.workspaceId, running?.id);
       progress('branch', fromBase);
       started = await this.d.host.wsStartBranch(
         this.d.workspaces.ref(input.workspaceId),
