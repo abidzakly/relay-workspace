@@ -21,6 +21,8 @@ export function useReducedMotion(): boolean {
 /** Phones and narrow windows: lighter rendering, a stepped-back camera, pages full screen. */
 export const useNarrow = () => useMedia('(max-width: 767px)');
 export const useCoarsePointer = () => useMedia('(pointer: coarse)');
+/** Desktop widths (Tailwind `lg`): side rails fit next to the content. */
+export const useWide = () => useMedia('(min-width: 1024px)');
 /**
  * A phone held upright: narrower than any tablet (the smallest, iPad mini, is 744 px portrait) and taller than
  * wide. Sprint Harbor magnifies zones here because the scene's crates shrink to ~10 px.

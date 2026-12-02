@@ -70,6 +70,7 @@ export function upsertMrSummaries(
         ...(f.headPipeline !== undefined ? { headPipeline: f.headPipeline } : {}),
         ...(f.assignees !== undefined ? { assignees: f.assignees } : {}),
         ...(f.reviewers !== undefined ? { reviewers: f.reviewers } : {}),
+        ...(f.labels !== undefined ? { labels: f.labels } : {}),
       };
       tx.insert(mrs)
         .values({
@@ -81,6 +82,7 @@ export function upsertMrSummaries(
           approvedBy: [],
           assignees: f.assignees ?? [],
           reviewers: f.reviewers ?? [],
+          labels: f.labels ?? [],
           lastNoteAt: null,
           syncedAt: now,
         })

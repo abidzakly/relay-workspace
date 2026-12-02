@@ -11,6 +11,7 @@ import { Avatar } from '@/components/mr/Avatar';
 import { useNoteEditing } from '@/components/mr/NoteEditing';
 import { useUserLabel } from '@/components/MrBits';
 import { ThreadAgentActions } from '@/components/ThreadAgentActions';
+import { ThreadLineChanges } from '@/components/mr/history/ThreadLineChanges';
 import { TimeAgo } from '@/components/TimeAgo';
 import { describeError } from '@/lib/api';
 import { SPRING } from '@/lib/motion/presets';
@@ -225,6 +226,8 @@ export function Thread({ d, ctx }: { d: Discussion; ctx: ThreadContext }) {
 
   return (
     <article
+      data-thread-id={d.id}
+      data-thread-open={d.resolvable && !d.resolved ? '' : undefined}
       className={cn(
         'min-w-0 overflow-hidden rounded-surface border bg-card shadow-rest',
         d.resolvable && !d.resolved ? 'border-foreground/25' : 'border-hairline',
@@ -276,6 +279,14 @@ export function Thread({ d, ctx }: { d: Discussion; ctx: ThreadContext }) {
               <div className="border-b border-hairline">
                 <ThreadCode code={d.code} />
               </div>
+            )}
+            {d.lineChanges && (
+              <ThreadLineChanges
+                changes={d.lineChanges}
+                repo={ctx.repo}
+                iid={ctx.iid}
+                path={d.code?.path}
+              />
             )}
             <ul className="min-w-0">
               <Note n={first} ctx={ctx} first discussionId={d.id} />

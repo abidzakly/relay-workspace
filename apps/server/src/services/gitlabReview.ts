@@ -257,6 +257,21 @@ const RawCommitSchema = z.looseObject({
   authored_date: z.string().nullish(),
 });
 
+/** One GitLab commit object (`/repository/compare`, `/merge_requests/:iid/commits`). `undefined` = wrong shape. */
+export function mapCommit(raw: unknown): CommitSummary | undefined {
+  const r = RawCommitSchema.safeParse(raw);
+  if (!r.success) return undefined;
+  return {
+    id: r.data.id,
+    shortId: r.data.short_id ?? r.data.id.slice(0, 8),
+    title: (r.data.title ?? '').slice(0, 300),
+    ...(r.data.message ? { message: r.data.message.slice(0, 8_000) } : {}),
+    author: r.data.author_name ? r.data.author_name.slice(0, 100) : null,
+    createdAt: toMs(r.data.created_at),
+    ...(r.data.authored_date ? { authoredAt: toMs(r.data.authored_date) } : {}),
+  };
+}
+
 export const COMMITS_SHOWN = 50;
 
 const RawCompareSchema = z.looseObject({
@@ -278,17 +293,8 @@ export function mapCompare(raw: unknown):
   if (!p.success) return undefined;
   const all: CommitSummary[] = [];
   for (const c of p.data.commits ?? []) {
-    const r = RawCommitSchema.safeParse(c);
-    if (!r.success) continue;
-    all.push({
-      id: r.data.id,
-      shortId: r.data.short_id ?? r.data.id.slice(0, 8),
-      title: (r.data.title ?? '').slice(0, 300),
-      ...(r.data.message ? { message: r.data.message.slice(0, 8_000) } : {}),
-      author: r.data.author_name ? r.data.author_name.slice(0, 100) : null,
-      createdAt: toMs(r.data.created_at),
-      ...(r.data.authored_date ? { authoredAt: toMs(r.data.authored_date) } : {}),
-    });
+    const commit = mapCommit(c);
+    if (commit) all.push(commit);
   }
   const files = mapDiffFilesFull(p.data.diffs ?? [])?.files ?? [];
   const webUrl = p.data.web_url && /^https?:\/\//.test(p.data.web_url) ? p.data.web_url : null;

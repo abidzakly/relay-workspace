@@ -11,6 +11,7 @@ import { MrTimingSchema } from './health';
 import { MatchBySchema } from './link';
 import { MergeGateSchema } from './mergeGate';
 import { MrStackRefSchema, MrStackSchema } from './mrStack';
+import { ActivityEventSchema, ThreadLineChangeSchema } from './mrHistory';
 
 /**
  * MR Inbox (`GET /api/mrs`) and MR Detail (`GET /api/mrs/:repo/:iid`) READ-ONLY views.
@@ -51,7 +52,10 @@ export const NeedsActionSchema = z.object({
   rank: z.number().int().nonnegative(),
   /** true = the dashboard thinks the ball is in your court. */
   yours: z.boolean(),
+  /** English fallback; the web app shows its own text for `kind`. */
   label: z.string(),
+  /** A stacked child held back until its parent MR merges (`kind` is `open`). */
+  waitingParent: z.boolean().optional(),
 });
 export type NeedsAction = z.infer<typeof NeedsActionSchema>;
 
@@ -104,6 +108,12 @@ export const InboxMrSchema = z.object({
   action: NeedsActionSchema,
   /** I am the author, an assignee or a reviewer, or the MR is linked to one of my cards. */
   mine: z.boolean(),
+  /** GitLab reviewers of this MR include me (not the configured reviewer list). */
+  reviewRequested: z.boolean().optional(),
+  /** Resolvable threads not yet resolved (from the note cache). */
+  unresolvedCount: z.number().int().nonnegative().optional(),
+  /** GitLab labels (cached at sync). */
+  labels: z.array(z.string()).optional(),
   /** Stacked-MR placement (open MRs only). null/absent = not open or not laid out. */
   stack: MrStackRefSchema.nullable().optional(),
 });
@@ -186,6 +196,8 @@ export const DiscussionSchema = z.object({
   individual: z.boolean().optional(),
   /** Present for a thread on a diff line (live reads only). */
   code: ThreadCodeSchema.nullable().optional(),
+  /** "changed this line in version N" marks (live reads only). */
+  lineChanges: z.array(ThreadLineChangeSchema).optional(),
 });
 export type Discussion = z.infer<typeof DiscussionSchema>;
 
@@ -222,6 +234,8 @@ export const MrDetailSchema = z.object({
     /** System notes ("added 2 commits", "approved") are not threads; only counted. */
     systemNotes: z.number().int().nonnegative(),
   }),
+  /** MR events from system notes (commits added, approved, …), oldest first. */
+  activity: z.array(ActivityEventSchema).optional(),
   /** Same-repo `!NNN` mentions in the description and comments, keyed by iid (cached MRs only). */
   refs: z.record(z.string(), MrRefSchema).optional(),
   /** Usernames that took part (author, reviewers, commenters): seeds the `@` autocomplete. */

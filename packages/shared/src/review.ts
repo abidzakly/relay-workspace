@@ -3,6 +3,7 @@ import { BranchNameSchema, EpochMsSchema, ReviewRepoIdSchema } from './common';
 import { ApprovalModeSchema } from './config';
 import { DiscussionNoteSchema, InboxMrSchema, MR_FILE_KINDS } from './inbox';
 import { REPLY_BODY_MAX } from './mrActions';
+import { MrVersionSchema } from './mrHistory';
 
 /**
  * Code Reviewer. READ endpoints plus one write:
@@ -231,3 +232,32 @@ export const ReviewCommentResultSchema = z.object({
   discussion: ReviewDiscussionSchema.nullable(),
 });
 export type ReviewCommentResult = z.infer<typeof ReviewCommentResultSchema>;
+
+// ───────────────────────────── MR history (drawer) ─────────────────────────────
+
+const HistoryShaSchema = z.string().regex(/^[0-9a-f]{7,64}$/i);
+
+/** `GET /api/mrs/:repo/:iid/history`: read lazily when the commits view opens. */
+export const MrHistorySchema = z.object({
+  /** Newest first. */
+  commits: z.array(CommitSummarySchema),
+  truncated: z.boolean(),
+  /** Oldest first. Empty when GitLab could not list them. */
+  versions: z.array(MrVersionSchema),
+});
+export type MrHistory = z.infer<typeof MrHistorySchema>;
+
+/** `GET …/commits/:sha/diff` and `GET …/compare`: changed files with their diff text. */
+export const MrDiffSliceSchema = z.object({
+  files: z.array(DiffFileSchema),
+  truncated: z.boolean(),
+});
+export type MrDiffSlice = z.infer<typeof MrDiffSliceSchema>;
+
+export const MrCompareQuerySchema = z.object({
+  diffId: z.coerce.number().int().positive(),
+  startSha: HistoryShaSchema,
+  /** Only this file (thread "Compare changes"). */
+  path: z.string().min(1).max(500).optional(),
+});
+export type MrCompareQuery = z.infer<typeof MrCompareQuerySchema>;

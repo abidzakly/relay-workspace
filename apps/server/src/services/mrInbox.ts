@@ -94,6 +94,16 @@ function tie(a: InboxMr, b: InboxMr): number {
   return a.createdAt - b.createdAt;
 }
 
+/** Resolvable threads with a note still unresolved (GitLab marks every note of a resolved thread resolved). */
+function unresolvedThreads(
+  notes: readonly { discussionId?: string; resolvable: boolean; resolved: boolean }[],
+): number {
+  const open = new Set<string>();
+  for (const n of notes)
+    if (n.resolvable && !n.resolved && n.discussionId) open.add(n.discussionId);
+  return open.size;
+}
+
 export function buildMrInbox(
   app: AppDb,
   repos: readonly InboxRepo[],
@@ -107,7 +117,7 @@ export function buildMrInbox(
   const states = loadMrStates(app, repos);
   const me = global.gitlab.myUsername;
 
-  const notesByMr = new Map<string, (TimingNote & { seen: boolean })[]>();
+  const notesByMr = new Map<string, (TimingNote & { seen: boolean; discussionId: string })[]>();
   for (const n of app.db.select().from(notesCache).all()) {
     const k = mrKey(n.repoId, n.mrIid);
     const list = notesByMr.get(k);
@@ -206,6 +216,9 @@ export function buildMrInbox(
         me,
       }),
       mine: mrInvolves(mr, me) || linkedToMine.has(k),
+      reviewRequested: [me, ...alsoMe].some((u) => !!u && mr.reviewers.some((r) => eq(r, u))),
+      unresolvedCount: unresolvedThreads(notes),
+      labels: mr.labels ?? [],
       stack:
         mr.state === 'opened' || mr.state === 'locked'
           ? (layout.refs.get(`${mr.repoId}!${mr.iid}`) ?? null)
@@ -214,7 +227,12 @@ export function buildMrInbox(
     // A stacked child is never "ready to merge": its parent must be merged first.
     const last = all[all.length - 1]!;
     if (last.action.kind === 'ready_to_merge' && last.stack?.blocked) {
-      last.action = { kind: 'open', ...RANK.open, label: 'Waiting for parent MR' };
+      last.action = {
+        kind: 'open',
+        ...RANK.open,
+        label: 'Waiting for parent MR',
+        waitingParent: true,
+      };
     }
   }
 

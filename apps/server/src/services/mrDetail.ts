@@ -6,6 +6,7 @@ import {
   type MrState,
 } from '@relay/shared';
 import type {
+  ActivityEvent,
   DiffFile,
   Discussion,
   GlobalConfig,
@@ -15,6 +16,7 @@ import type {
   ReviewDiscussion,
   Source,
   ThreadCodeLine,
+  ThreadLineChange,
 } from '@relay/shared';
 import type { AppDb } from '../db';
 import { mrs, notesCache } from '../db/schema';
@@ -23,6 +25,7 @@ import { GitlabApiError, type ApprovalsOutcome } from './gitlabService';
 import { approvedAtFromNotes, type MrFields } from './gitlabMr';
 import { inboxItem, type InboxRepo } from './mrInbox';
 import { threadCode } from './threadCode';
+import { activityFrom, isLineChange, lineChangeFrom } from './mrActivity';
 import { readLiveStack, type BranchHeadsReader, type StackReader } from './mrStack';
 
 /** The GET-only slice of `GitlabService` the drawer needs (tests / tools can pass another reader). */
@@ -145,12 +148,28 @@ function toThreads(
 ): {
   threads: Discussion[];
   systemNotes: number;
+  activity: ActivityEvent[];
 } {
   const byDisc = new Map<string, Discussion>();
   let systemNotes = 0;
+  const activity: ActivityEvent[] = [];
+  // "changed this line" notes live inside a diff thread; held until the thread's human notes are grouped.
+  const lineChanges = new Map<string, ThreadLineChange[]>();
   for (const n of [...notes].sort((a, b) => a.createdAt - b.createdAt || a.noteId - b.noteId)) {
     if (n.system) {
       systemNotes++;
+      if (isLineChange(n.body)) {
+        const list = lineChanges.get(n.discussionId) ?? [];
+        list.push(lineChangeFrom(n));
+        lineChanges.set(n.discussionId, list);
+      } else {
+        activity.push(
+          activityFrom(
+            n,
+            n.authorAvatar !== undefined ? avatarPath(n.authorAvatar, gitlabHost) : undefined,
+          ),
+        );
+      }
       continue;
     }
     let d = byDisc.get(n.discussionId);
@@ -177,7 +196,11 @@ function toThreads(
       ...(n.edited ? { edited: true } : {}),
     });
   }
-  return { threads: [...byDisc.values()], systemNotes };
+  for (const [id, list] of lineChanges) {
+    const d = byDisc.get(id);
+    if (d) d.lineChanges = list.slice(-20);
+  }
+  return { threads: [...byDisc.values()], systemNotes, activity: activity.slice(-500) };
 }
 
 /** Changed files, plus their diff text when the reader can return it (one `/diffs` read either way). */
@@ -285,7 +308,11 @@ export async function buildMrDetail(i: MrDetailInput): Promise<MrDetail | null> 
     threadsSource = 'live';
     noteList = notesR.value.notes;
   } else if (notesR) note('discussions', notesR.reason);
-  const { threads, systemNotes } = toThreads(noteList, unread, i.global.gitlab.host ?? '');
+  const { threads, systemNotes, activity } = toThreads(
+    noteList,
+    unread,
+    i.global.gitlab.host ?? '',
+  );
   // The code each diff thread was left on (cosmetic: a failed read just leaves threads without it).
   if (positionsR?.status === 'fulfilled' && positionsR.value) {
     const diffFiles = filesR?.status === 'fulfilled' ? filesR.value.diffs : null;
@@ -384,6 +411,7 @@ export async function buildMrDetail(i: MrDetailInput): Promise<MrDetail | null> 
     },
     files,
     discussions: { source: threadsSource, threads, systemNotes },
+    activity,
     refs: collectRefs(i.app, i.repoId, [
       description.markdown,
       ...threads.flatMap((t) => t.notes.map((n) => n.body)),

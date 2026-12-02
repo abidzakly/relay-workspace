@@ -11,6 +11,7 @@ export * from './signing';
 export * from './events';
 export * from './state';
 export * from './inbox';
+export * from './mrHistory';
 export * from './api';
 export * from './connectionTest';
 export * from './webhook';

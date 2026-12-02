@@ -53,6 +53,8 @@ export const MrSchema = z.object({
   /** GitLab usernames assigned to / asked to review the MR. Used to decide which MRs are mine. */
   assignees: z.array(z.string()),
   reviewers: z.array(z.string()),
+  /** GitLab label names. Absent in rows written before labels were cached. */
+  labels: z.array(z.string()).optional(),
   lastNoteAt: EpochMsSchema.nullable(),
   headPipeline: HeadPipelineSchema.nullable(),
   syncedAt: EpochMsSchema,

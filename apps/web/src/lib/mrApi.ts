@@ -4,6 +4,9 @@ import {
   type InboxStateFilter,
   type MergeGate,
   type MrDetail,
+  type MrDiffSlice,
+  type MrHistory,
+  type VersionRef,
   type MrDraftEvent,
   type MrDraftResult,
   type MrInbox,
@@ -68,6 +71,49 @@ export function useMrDetail(repo: string, iid: number) {
 }
 
 const mrPath = (repo: string, iid: number) => `/api/mrs/${encodeURIComponent(repo)}/${iid}`;
+
+/**
+ * Commits + diff versions, read live on open. Keyed under the detail key, so `mrs.changed` (SSE) refreshes it too.
+ * Diffs of a commit or a version pair never change: they are kept for the session.
+ */
+export function useMrHistory(repo: string, iid: number) {
+  return useQuery({
+    queryKey: [...mrKeys.detail(repo, iid), 'history'] as const,
+    queryFn: ({ signal }) => get<MrHistory>(`${mrPath(repo, iid)}/history`, { signal }),
+    enabled: iid > 0,
+    staleTime: 30_000,
+  });
+}
+
+export function useCommitDiff(repo: string, iid: number, sha: string | null) {
+  return useQuery({
+    queryKey: [...mrKeys.detail(repo, iid), 'commit', sha] as const,
+    queryFn: ({ signal }) =>
+      get<MrDiffSlice>(`${mrPath(repo, iid)}/commits/${encodeURIComponent(sha!)}/diff`, {
+        signal,
+      }),
+    enabled: iid > 0 && !!sha,
+    staleTime: Infinity,
+  });
+}
+
+export function useVersionCompare(
+  repo: string,
+  iid: number,
+  ref: VersionRef | null,
+  path?: string,
+) {
+  return useQuery({
+    queryKey: [...mrKeys.detail(repo, iid), 'compare', ref?.diffId, ref?.startSha, path] as const,
+    queryFn: ({ signal }) => {
+      const qs = new URLSearchParams({ diffId: String(ref!.diffId), startSha: ref!.startSha });
+      if (path) qs.set('path', path);
+      return get<MrDiffSlice>(`${mrPath(repo, iid)}/compare?${qs.toString()}`, { signal });
+    },
+    enabled: iid > 0 && !!ref,
+    staleTime: Infinity,
+  });
+}
 
 /** Optimistic edits are applied to the cached detail and rolled back from this snapshot on error. */
 interface Snapshot {
