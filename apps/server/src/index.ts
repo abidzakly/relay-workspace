@@ -332,6 +332,7 @@ async function main(): Promise<void> {
     host: cockpitHost,
     apiKey: env.ANTHROPIC_API_KEY,
     models: () => store.getGlobalStored().aiModels,
+    tiers: () => store.getGlobalStored().aiTiers,
     chain: () => store.getGlobalStored().aiChain,
     apiKeys: () => readApiKeys(store),
     providersConfig: () => store.getGlobalStored().aiProviders,
