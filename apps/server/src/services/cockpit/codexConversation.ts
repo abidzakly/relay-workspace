@@ -20,9 +20,10 @@ import { CockpitHostError } from './host';
  * `ConversationEvent` lines, so attach, replay and the host agent need no changes.
  *
  * Approval: plan turns run in Codex's `read-only` sandbox (measured: file writes and `touch` fail), and the turn's last
- * message is the plan the user approves or revises. After approval the turns run in `workspace-write` with
- * `approval_policy="never"`: edits and commands inside the workspace, nothing outside it, no prompts (headless cannot
- * answer one). `exec resume` has no `--sandbox` flag, so the sandbox is always set with `-c sandbox_mode=…`.
+ * message is the plan the user approves or revises. After approval the turns run in `danger-full-access` with
+ * `approval_policy="never"`, the same access Claude gets after approval: `workspace-write` keeps `.git` read-only and
+ * turns network off, so the agent could not commit or push. No prompts (headless cannot answer one). `exec resume` has
+ * no `--sandbox` flag, so the sandbox is always set with `-c sandbox_mode=…`.
  * The user's standing rules go in front of the first prompt instead of an `AGENTS.md`, which repos often track.
  */
 
@@ -292,7 +293,7 @@ export class CodexConversation implements NodePtyProcess {
     this.stopped = false;
     this.stderr = '';
     this.shownTools.clear();
-    const sandbox = this.o.readOnly || mode === 'plan' ? 'read-only' : 'workspace-write';
+    const sandbox = this.o.readOnly || mode === 'plan' ? 'read-only' : 'danger-full-access';
     const images = attachedImages(text).flatMap((p) => ['-i', p]);
     const args = [
       'exec',
