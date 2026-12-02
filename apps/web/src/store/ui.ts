@@ -49,6 +49,8 @@ interface UiState {
   soundOn: boolean;
   /** Best-effort vibration on rewards, where the device has it. */
   hapticsOn: boolean;
+  /** Lightweight mode: no animation, transition, blur or 3D anywhere (`lib/lightweight.ts`). */
+  lightweight: boolean;
   /** Each page's visual, on or off. */
   visuals: Record<VisualPage, boolean>;
   /** The one switch for every page's visual except Release and Builds. */
@@ -81,6 +83,7 @@ interface UiState {
   setAvatarColor: (v: string | null) => void;
   setSoundOn: (v: boolean) => void;
   setHapticsOn: (v: boolean) => void;
+  setLightweight: (v: boolean) => void;
   setVisual: (page: VisualPage, on: boolean) => void;
   setOtherVisuals: (v: boolean) => void;
   setSettingsCollapsed: (ids: string[], collapsed: boolean) => void;
@@ -120,6 +123,7 @@ export const useUiStore = create<UiState>()(
       avatarColor: null,
       soundOn: false,
       hapticsOn: true,
+      lightweight: false,
       visuals: ALL_VISUALS,
       otherVisuals: true,
       settingsCollapsed: {},
@@ -141,6 +145,7 @@ export const useUiStore = create<UiState>()(
       setAvatarColor: (avatarColor) => set({ avatarColor }),
       setSoundOn: (soundOn) => set({ soundOn }),
       setHapticsOn: (hapticsOn) => set({ hapticsOn }),
+      setLightweight: (lightweight) => set({ lightweight }),
       setVisual: (page, on) => set((s) => ({ visuals: { ...s.visuals, [page]: on } })),
       setOtherVisuals: (otherVisuals) => set({ otherVisuals }),
       setSettingsCollapsed: (ids, collapsed) =>
@@ -198,6 +203,7 @@ export const useUiStore = create<UiState>()(
         avatarColor: s.avatarColor,
         soundOn: s.soundOn,
         hapticsOn: s.hapticsOn,
+        lightweight: s.lightweight,
         visuals: s.visuals,
         otherVisuals: s.otherVisuals,
         settingsCollapsed: s.settingsCollapsed,

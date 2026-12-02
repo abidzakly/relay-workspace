@@ -1,4 +1,5 @@
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
+import { useReducedMotion } from '@/workspace/useMedia';
 import { useEffect, useRef, useState } from 'react';
 import type { CockpitSession } from '@relay/shared';
 import type { TerminalMood } from '@/components/term/Terminal';

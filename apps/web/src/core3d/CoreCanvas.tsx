@@ -6,7 +6,7 @@ import { useStateSnapshot } from '@/lib/stateApi';
 import { useUiStore } from '@/store/ui';
 import { NIGHT, PAPER, StudioEnvironment, useDarkTheme } from '@/workspace/crystal/studio';
 import { useQualityTier } from '@/workspace/environment/quality';
-import { useNarrow } from '@/workspace/useMedia';
+import { useNarrow, useReducedMotion } from '@/workspace/useMedia';
 import { PageBackground } from '@/workspace/crystal/PageBackground';
 import { AsciiScene } from './AsciiScene';
 import { CoreScene } from './CoreScene';
@@ -16,7 +16,6 @@ import { StaticEffectNote } from './Effects';
 import { buildMarks, slaRisks } from './effectModel';
 import type { ProgressCardRef, ProgressModel } from './progressMapping';
 
-const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
 const CAMERA = { position: [0, 0, 9], fov: 45 } as const;
 /** One crystal on screen: it can afford retina-ish density (1.75), which is what keeps its edges and glints sharp. */
 const DPR: [number, number] = [1, 1.75];
@@ -28,12 +27,6 @@ const ASCII_MAX_FPS = 30;
 function subscribeHidden(onChange: () => void) {
   document.addEventListener('visibilitychange', onChange);
   return () => document.removeEventListener('visibilitychange', onChange);
-}
-
-function subscribeReducedMotion(onChange: () => void) {
-  const query = matchMedia(REDUCED_MOTION);
-  query.addEventListener('change', onChange);
-  return () => query.removeEventListener('change', onChange);
 }
 
 /** Paper or night behind the core, a studio for the glass to reflect, and a key light for the emblem. */
@@ -89,10 +82,8 @@ export function CoreCanvas({
   onDustHover: (card: ProgressCardRef | null) => void;
 }) {
   const hidden = useSyncExternalStore(subscribeHidden, () => document.hidden);
-  const reducedMotion = useSyncExternalStore(
-    subscribeReducedMotion,
-    () => matchMedia(REDUCED_MOTION).matches,
-  );
+  // The OS setting or Lightweight mode: either one stops the frame loop.
+  const reducedMotion = useReducedMotion();
   const fpsCap = useUiStore((s) => s.fpsCap);
   const mode = useUiStore((s) => s.mode3d);
   const ascii = useUiStore((s) => s.ascii);

@@ -1,8 +1,10 @@
 import { Component, lazy, Suspense, useCallback, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ConfirmWriteDialog } from '@/components/ConfirmWriteDialog';
 import { Button } from '@/components/ui/button';
 import type { WriteRequest } from '@/lib/cardApi';
 import { useSettings } from '@/lib/settingsApi';
+import { useLightweight } from '@/lib/lightweight';
 import { detectWebgl } from '@/lib/webgl';
 import { useUiStore, type AsciiMode, type CoreMode } from '@/store/ui';
 import { nextUpStatus, type ProgressCardRef, type ProgressModel } from './progressMapping';
@@ -112,7 +114,10 @@ export function CoreStage({
   variant?: 'card' | 'stage';
   onPromote?: (card: ProgressCardRef) => void;
 }) {
-  const [webgl] = useState(detectWebgl);
+  const { t } = useTranslation();
+  const [hasWebgl] = useState(detectWebgl);
+  const lite = useLightweight();
+  const webgl = hasWebgl && !lite;
   const [hovered, setHovered] = useState<ProgressCardRef | null>(null);
   const own = useBacklogPromotion();
   const mode = useUiStore((s) => s.mode3d);
@@ -136,9 +141,7 @@ export function CoreStage({
           </Suspense>
         </CoreBoundary>
       ) : (
-        <Notice>
-          This browser has no WebGL, so the 3D core is off. Nothing else depends on it.
-        </Notice>
+        <Notice>{t(lite ? 'shell.workspace.liteCore' : 'shell.workspace.noWebglCore')}</Notice>
       )}
       {hovered && (
         <p className="pointer-events-none absolute inset-x-2 bottom-2 truncate rounded-md bg-popover/90 px-2 py-1 text-xs text-popover-foreground">

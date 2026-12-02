@@ -256,6 +256,11 @@ export const settings = {
     conflictShortcut: '{{combo}} is already used by “{{name}}”.',
   },
   appearance: {
+    lightweight: 'Lightweight mode',
+    lightweightHint:
+      'No animation, transitions, blur or 3D anywhere in the app. For slower machines, or when you want a still screen.',
+    lightweightVisuals:
+      'Off while Lightweight mode is on (Appearance). Your choices come back when you turn it off.',
     language: 'Language',
     landing: 'Landing page',
     landingScene: 'Living Workspace — 3D world (default)',

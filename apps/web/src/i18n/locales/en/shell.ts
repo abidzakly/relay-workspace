@@ -106,6 +106,9 @@ export const shell = {
   workspace: {
     waking: 'Waking the <0>room</0>',
     noWebgl: 'The 3D world is off in this browser. Every tab is here instead.',
+    lite: 'Lightweight mode is on, so the 3D world is off. Every tab is here instead.',
+    liteCore: 'Lightweight mode is on, so the 3D core is off. Nothing else depends on it.',
+    noWebglCore: 'This browser has no WebGL, so the 3D core is off. Nothing else depends on it.',
     tapAgain: 'Tap again to open',
     living: 'Living <0>workspace</0>',
     hint: 'Drag to look · scroll to zoom · double-click to reset',

@@ -130,6 +130,15 @@ export function AppearanceCard() {
         </div>
         <div className="flex items-center justify-between gap-3 sm:col-span-2">
           <div className="grid gap-0.5">
+            <Label htmlFor="ap-lite">{t('settings.appearance.lightweight')}</Label>
+            <p className="text-xs text-muted-foreground">
+              {t('settings.appearance.lightweightHint')}
+            </p>
+          </div>
+          <Switch id="ap-lite" checked={s.lightweight} onCheckedChange={s.setLightweight} />
+        </div>
+        <div className="flex items-center justify-between gap-3 sm:col-span-2">
+          <div className="grid gap-0.5">
             <Label htmlFor="ap-sound">{t('settings.appearance.sound')}</Label>
             <p className="text-xs text-muted-foreground">{t('settings.appearance.soundHint')}</p>
           </div>

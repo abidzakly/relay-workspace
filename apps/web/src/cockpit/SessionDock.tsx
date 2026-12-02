@@ -1,5 +1,6 @@
 import { Plus, Rocket } from 'lucide-react';
-import { motion, useReducedMotion } from 'motion/react';
+import { motion } from 'motion/react';
+import { useReducedMotion } from '@/workspace/useMedia';
 import { useTranslation } from 'react-i18next';
 import type { Workspace } from '@relay/shared';
 import type { SessionView } from '@/lib/sessionApi';
