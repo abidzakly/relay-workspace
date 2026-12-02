@@ -96,6 +96,11 @@ export const cockpit = {
     row: {
       startsAfter: 'Starts after {{title}}',
       startsAfterLabel: 'Starts after, for {{title}}',
+      badBranch:
+        "The card's branch name isn't a valid git branch name. Relay starts the card on this one:",
+      branchLabel: 'Branch name for {{title}}',
+      branchStillBad: 'Still not a valid git branch name.',
+      retry: 'Retry',
       now: 'Nothing, start now',
       baseLabel: 'Base branch for {{title}}',
       fromParent: "The other card's branch",

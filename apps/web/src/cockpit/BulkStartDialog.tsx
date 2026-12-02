@@ -3,9 +3,17 @@ import { motion } from 'motion/react';
 import { useTranslation } from 'react-i18next';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { AGENT_LABELS, type AgentKind, type StateCard, type Workspace } from '@relay/shared';
+import {
+  AGENT_LABELS,
+  isSafeBranchName,
+  suggestBranchName,
+  type AgentKind,
+  type StateCard,
+  type Workspace,
+} from '@relay/shared';
 import { useInstalledAgents } from '@/lib/agentPicker';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import {
   Dialog,
   DialogContent,
@@ -73,7 +81,41 @@ interface Row {
   parentCardId: string | null;
   /** What this card's agent gets on top of the card: instructions, Figma links, files. */
   brief: Brief;
+  /**
+   * The branch to start on in place of the card's own, when that one is not a valid git branch name (a Notion formula
+   * ending in ".", say). Prefilled with the closest valid name; the user can edit it. null = the card's name is fine.
+   */
+  branchOverride: string | null;
 }
+
+/** The instructions typed for a card, kept until it starts, so a failed start or a closed dialog does not lose them. */
+const draftKey = (cardId: string) => `relay.cardBrief.draft.${cardId}`;
+function readDraft(cardId: string): string {
+  try {
+    return localStorage.getItem(draftKey(cardId)) ?? '';
+  } catch {
+    return '';
+  }
+}
+function writeDraft(cardId: string, text: string): void {
+  try {
+    if (text.trim()) localStorage.setItem(draftKey(cardId), text);
+    else localStorage.removeItem(draftKey(cardId));
+  } catch {
+    // Storage full or blocked: the draft is only a convenience.
+  }
+}
+
+function branchOverrideFor(card: StateCard): string | null {
+  const name = card.branchName?.trim();
+  if (!name || isSafeBranchName(name)) return null;
+  return suggestBranchName(name) ?? '';
+}
+
+/** The branch the card starts on. */
+const branchOf = (r: Row): string => r.branchOverride ?? r.card.branchName ?? '';
+const branchOk = (r: Row): boolean =>
+  r.branchOverride === null || isSafeBranchName(r.branchOverride);
 
 type Outcome =
   | { state: 'waiting' }
@@ -171,7 +213,8 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
         agent: preferred,
         base: '',
         parentCardId: null,
-        brief: EMPTY_BRIEF,
+        brief: { ...EMPTY_BRIEF, extraPrompt: readDraft(card.id) },
+        branchOverride: branchOverrideFor(card),
       })),
     );
   }, [cards, workspaces, preferred, rows.length, bulkStartMax]);
@@ -191,6 +234,17 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
         return r;
       }),
     );
+
+  // Typed instructions are saved as they change, and dropped once the card has started.
+  useEffect(() => {
+    for (const r of rows) {
+      const o = outcomes[r.card.id]?.state;
+      if (o === 'started' || o === 'queued') writeDraft(r.card.id, '');
+      else writeDraft(r.card.id, r.brief.extraPrompt);
+    }
+  }, [rows, outcomes]);
+  /** Cards this dialog already moved to In Progress: a retry does not write the status again. */
+  const movedToProgress = useRef(new Set<string>());
 
   const allAgents = (agent: Agent) => setRows((rs) => rs.map((r) => ({ ...r, agent })));
 
@@ -340,30 +394,37 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
       o.state === 'skipped' ||
       o.state === 'queued',
   );
-  const ready =
-    rows.length > 0 &&
-    rows.every((r) => {
-      const merged = briefFor(r);
-      return (
-        r.base !== '' &&
-        !figmaLinkProblem(merged.figmaUrl) &&
-        !merged.filesOver &&
-        !merged.promptOver
-      );
-    });
+  const rowReady = (r: Row) => {
+    const merged = briefFor(r);
+    return (
+      r.base !== '' &&
+      branchOk(r) &&
+      !figmaLinkProblem(merged.figmaUrl) &&
+      !merged.filesOver &&
+      !merged.promptOver
+    );
+  };
+  const ready = rows.length > 0 && rows.every(rowReady);
 
-  const go = async () => {
+  /** Starts every row, or only `only` (a retry of failed rows). */
+  const go = async (only?: readonly string[]) => {
     setRunning(true);
-    setOutcomes(Object.fromEntries(rows.map((r) => [r.card.id, { state: 'waiting' } as Outcome])));
+    const picked = only ? rows.filter((r) => only.includes(r.card.id)) : rows;
+    setOutcomes((prev) => ({
+      ...(only ? prev : {}),
+      ...Object.fromEntries(picked.map((r) => [r.card.id, { state: 'waiting' } as Outcome])),
+    }));
     // How each card ended, for the cards stacked on it (state updates land too late to read here).
-    const ended: Record<string, Outcome['state']> = {};
+    const ended: Record<string, Outcome['state']> = only
+      ? Object.fromEntries(Object.entries(outcomes).map(([id, o]) => [id, o.state]))
+      : {};
     const mark = (cardId: string, o: Outcome) => {
       ended[cardId] = o.state;
       setOutcomes((prev) => ({ ...prev, [cardId]: o }));
     };
     // One at a time, parents first: each start sees the sessions the previous ones opened, so it knows to take a
     // worktree.
-    for (const r of startOrder(rows)) {
+    for (const r of startOrder(rows).filter((x) => picked.includes(x))) {
       const parent = r.parentCardId ? rows.find((x) => x.card.id === r.parentCardId) : undefined;
       // Stacked on a card running outside this start: queued like an in-batch parent.
       const outside =
@@ -393,10 +454,13 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
         }
         const extraPrompt = brief.extraPrompt.trim();
         const figmaUrl = brief.figmaUrl.trim();
-        if (!/in progress/i.test(r.card.status ?? '')) {
+        if (!branchOk(r)) throw new Error(t('cockpit.bulkStart.row.branchStillBad'));
+        const branchName = r.branchOverride ?? undefined;
+        if (!/in progress/i.test(r.card.status ?? '') && !movedToProgress.current.has(r.card.id)) {
           const request = { kind: 'status' as const, cardId: r.card.id, to: 'In Progress' };
           const p = await preview.mutateAsync(request);
           await apply.mutateAsync({ request, confirmToken: p.confirmToken });
+          movedToProgress.current.add(r.card.id);
         }
         if (parent || outside) {
           await enqueue.mutateAsync({
@@ -404,6 +468,7 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
             parentCardId: parent?.card.id ?? outside!.cardId,
             workspaceId: r.workspaceId,
             agent: r.agent,
+            ...(branchName ? { branchName } : {}),
             ...(extraPrompt ? { extraPrompt } : {}),
             ...(figmaUrl ? { figmaUrl } : {}),
             ...(attachments.length > 0 ? { attachments } : {}),
@@ -422,6 +487,7 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
             base: r.base,
             agent: r.agent,
             worktree: 'auto',
+            ...(branchName ? { branchName } : {}),
             ...(existing ? { existing } : {}),
             ...(extraPrompt ? { extraPrompt } : {}),
             ...(figmaUrl ? { figmaUrl } : {}),
@@ -589,7 +655,12 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
                   depth={depth}
                   workspaces={workspaces}
                   outcome={outcomes[r.card.id]}
-                  locked={running || finished}
+                  locked={running || (finished && outcomes[r.card.id]?.state !== 'failed')}
+                  onRetry={
+                    outcomes[r.card.id]?.state === 'failed' && !running && rowReady(r)
+                      ? () => void go([r.card.id])
+                      : undefined
+                  }
                   movedTo={moved?.cardId === r.card.id ? moved.name : null}
                   onChange={(patch) => setRow(r.card.id, patch)}
                   onStack={(parentId) => stack(r.card.id, parentId)}
@@ -646,6 +717,7 @@ function BulkRow({
   onChange,
   onStack,
   onAnswer,
+  onRetry,
   withOrderBrief,
   mergeProblem,
 }: {
@@ -665,6 +737,8 @@ function BulkRow({
   /** Start after that card (null = straight from the base branch). */
   onStack: (parentId: string | null) => void;
   onAnswer: (a: Answer) => void;
+  /** A failed row: start it again with what the row holds now. Unset while it cannot be started. */
+  onRetry?: (() => void) | undefined;
   /** The card's order has a brief too: the agent gets both. */
   withOrderBrief: boolean;
   /** The card's brief and its order's brief together are more than one start takes. */
@@ -702,13 +776,41 @@ function BulkRow({
         {ws && <RepoMark color={ws.color} className="mt-0.5" />}
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium break-words">{row.card.title}</p>
-          <p className="truncate font-mono text-xs text-muted-foreground">{row.card.branchName}</p>
+          <p
+            className={
+              row.branchOverride !== null
+                ? 'truncate font-mono text-xs text-muted-foreground line-through'
+                : 'truncate font-mono text-xs text-muted-foreground'
+            }
+          >
+            {row.card.branchName}
+          </p>
         </div>
         <OutcomeMark outcome={outcome} />
       </div>
+      {row.branchOverride !== null &&
+        (outcome === undefined || outcome.state === 'waiting' || outcome.state === 'failed') && (
+          <div className="grid gap-1">
+            <p className="text-xs text-muted-foreground">{t('cockpit.bulkStart.row.badBranch')}</p>
+            <Input
+              aria-label={t('cockpit.bulkStart.row.branchLabel', { title: row.card.title })}
+              aria-invalid={!isSafeBranchName(row.branchOverride)}
+              className="font-mono text-xs"
+              value={row.branchOverride}
+              disabled={locked}
+              spellCheck={false}
+              onChange={(e) => onChange({ branchOverride: e.target.value })}
+            />
+            {!isSafeBranchName(row.branchOverride) && (
+              <p className="text-xs text-destructive">
+                {t('cockpit.bulkStart.row.branchStillBad')}
+              </p>
+            )}
+          </div>
+        )}
       {outcome?.state === 'asking' ? (
         <ExistingBranchPrompt
-          branch={row.card.branchName ?? ''}
+          branch={branchOf(row)}
           base={row.base}
           disabled={false}
           onChoose={onAnswer}
@@ -725,10 +827,6 @@ function BulkRow({
           <Link to="/cockpit" className="underline underline-offset-4">
             See the queue →
           </Link>
-        </p>
-      ) : outcome?.state === 'failed' ? (
-        <p role="alert" className="text-sm text-destructive">
-          {outcome.message}
         </p>
       ) : outcome?.state === 'started' ? (
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
@@ -748,6 +846,17 @@ function BulkRow({
         </p>
       ) : (
         <div className="grid gap-2">
+          {outcome?.state === 'failed' && (
+            <div className="flex flex-wrap items-center gap-2">
+              <p role="alert" className="min-w-0 flex-1 text-sm text-destructive">
+                {outcome.message}
+              </p>
+              <Button size="sm" variant="outline" disabled={!onRetry} onClick={onRetry}>
+                <Rocket />
+                {t('cockpit.bulkStart.row.retry')}
+              </Button>
+            </div>
+          )}
           <div className="grid gap-2 sm:grid-cols-3">
             <Select
               aria-label={`Workspace for ${row.card.title}`}

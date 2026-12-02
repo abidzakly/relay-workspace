@@ -24,6 +24,8 @@ const CHECK_MS = 60_000;
 interface Payload {
   agent: AgentKind;
   existing?: ExistingBranch;
+  /** Replaces the card's branch name when that one is not a valid git branch name. */
+  branchName?: string;
   extraPrompt?: string;
   figmaUrl?: string;
   attachments?: CardStartAttachment[];
@@ -261,6 +263,7 @@ export class CardStartQueueService {
         worktree: 'auto',
         stackedOn: { title: parent.title, branch: parentBranch },
         ...(p.existing ? { existing: p.existing } : {}),
+        ...(p.branchName ? { branchName: p.branchName } : {}),
         ...(p.extraPrompt ? { extraPrompt: p.extraPrompt } : {}),
         ...(p.figmaUrl ? { figmaUrl: p.figmaUrl } : {}),
         ...(p.figmaWrite ? { figmaWrite: true } : {}),

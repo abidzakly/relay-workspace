@@ -188,6 +188,8 @@ export function useCardStart() {
       existing?: 'replace' | 'reuse';
       /** Bulk start: a busy workspace gives the card its own git worktree. */
       worktree?: 'auto';
+      /** Replaces the card's branch name when that one is not a valid git branch name. */
+      branchName?: string;
       extraPrompt?: string;
       figmaUrl?: string;
       figmaWrite?: boolean;
@@ -261,6 +263,7 @@ export function useEnqueueCardStart() {
       parentCardId: string;
       workspaceId: string;
       agent: AgentKind;
+      branchName?: string;
       extraPrompt?: string;
       figmaUrl?: string;
       figmaWrite?: boolean;
