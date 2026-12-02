@@ -132,14 +132,16 @@ export class CockpitSessionService {
     const parsed = SessionStartSchema.parse(req);
     if (isConversationKind(parsed.kind)) {
       // Plan on the big model, execute on the cheaper one. A model picked by the caller other than the plan model
-      // stays as picked. Antigravity has no default of its own here: unset = agy's default.
+      // stays as picked. Codex and Antigravity have no default of their own here: unset = the CLI's default.
       const cfg = this.d.agentModels?.() ?? AgentModelsSchema.parse({});
       const fallback =
         parsed.kind === 'claude'
           ? cfg.planModel
           : parsed.kind === 'cursor'
             ? cfg.cursorModel
-            : cfg.antigravityModel;
+            : parsed.kind === 'codex'
+              ? cfg.codexModel
+              : cfg.antigravityModel;
       if (fallback) parsed.model ??= fallback;
       if (
         parsed.kind === 'claude' &&
