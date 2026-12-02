@@ -1,0 +1,65 @@
+/* MR drawer history: unresolved-thread navigation and the activity feed. */
+@layer components {
+  /* A jumped-to thread lands with a little air above it (the header sits outside the scroll area). */
+  [data-thread-id] {
+    scroll-margin-top: 1rem;
+  }
+
+  /* A brief marigold ring on the thread the navigator landed on. Lightweight mode and reduced motion skip it. */
+  .mr-thread-flash {
+    animation: mr-thread-flash 1.4s var(--ease-settle, ease-out);
+  }
+  @keyframes mr-thread-flash {
+    0%,
+    35% {
+      box-shadow: 0 0 0 3px color-mix(in oklch, var(--primary) 55%, transparent);
+    }
+    100% {
+      box-shadow: 0 0 0 0 transparent;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .mr-thread-flash {
+      animation: none;
+      outline: 2px solid color-mix(in oklch, var(--primary) 55%, transparent);
+    }
+  }
+
+  /* Activity feed: one rail down the left, a dot per event, comments as cards on the rail. */
+  .mr-feed {
+    position: relative;
+    display: grid;
+    gap: 0.75rem;
+    padding-left: 1.25rem;
+  }
+  .mr-feed::before {
+    content: '';
+    position: absolute;
+    top: 0.5rem;
+    bottom: 0.5rem;
+    left: 0.4rem;
+    width: 1px;
+    background: var(--border);
+  }
+  .mr-feed-event {
+    position: relative;
+  }
+  .mr-feed-event::before {
+    content: '';
+    position: absolute;
+    top: 0.45rem;
+    left: -1.1rem;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 999px;
+    background: var(--background);
+    border: 1.5px solid var(--muted-foreground);
+  }
+  .mr-feed-event[data-tone='good']::before {
+    border-color: var(--success);
+    background: var(--success);
+  }
+  .mr-feed-event[data-tone='push']::before {
+    border-color: var(--primary);
+  }
+}

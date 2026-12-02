@@ -9,6 +9,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   isMyUser,
   isTokenBot,
@@ -31,6 +32,14 @@ const PIPELINE: Record<
   pending: { variant: 'warning', icon: CircleDashed },
 };
 
+/** Icon and tone of a pipeline status (unknown statuses get a plain circle). */
+export function pipelineLook(status: string): {
+  variant: 'success' | 'warning' | 'destructive' | 'secondary';
+  icon: LucideIcon;
+} {
+  return PIPELINE[status] ?? { variant: 'secondary', icon: Circle };
+}
+
 /** Pipeline status; the text is always shown, never colour alone. */
 export function PipelineBadge({ pipeline }: { pipeline: HeadPipeline | null }) {
   if (!pipeline) return <Badge variant="outline">no pipeline</Badge>;
@@ -44,10 +53,11 @@ export function PipelineBadge({ pipeline }: { pipeline: HeadPipeline | null }) {
 }
 
 export function ActionBadge({ action }: { action: NeedsAction }) {
+  const { t } = useTranslation();
   return (
     <Badge variant={action.yours ? 'warning' : action.kind === 'merged' ? 'success' : 'secondary'}>
       {action.yours && <ArrowRight aria-hidden />}
-      {action.label}
+      {t(action.waitingParent ? 'mrInbox.action.waitingParent' : `mrInbox.action.${action.kind}`)}
     </Badge>
   );
 }

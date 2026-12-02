@@ -5,6 +5,7 @@ import type {
   DiffRefs,
   Mr,
   MrFile,
+  MrVersion,
   Note,
   RepoConfig,
   ReviewDiscussion,
@@ -41,6 +42,7 @@ import {
   mapReviewDiscussions,
   mrDiffRefs,
 } from './gitlabReview';
+import { mapMrCommits, mapMrVersions } from './gitlabMrHistory';
 import { getCachedMr, listCachedOpenIids, persistSyncedMr, upsertMrSummaries } from './mrStore';
 import { repoOrExt } from './reviewTarget';
 import { refreshMrCommits } from './mrStack';
@@ -609,6 +611,35 @@ export class GitlabService {
     return { shas, truncated };
   }
 
+  /** Full commit objects of an MR (newest first), at most 5 pages. UNVERIFIED live. */
+  async getMrCommits(iid: number): Promise<{ commits: CommitSummary[]; truncated: boolean }> {
+    const path = `/projects/${this.pid}/merge_requests/${iid}/commits`;
+    const { items, truncated } = await this.paginate(path, {}, 5);
+    const commits = mapMrCommits(items);
+    if (!commits) throw new GitlabApiError('bad_response', 200, path);
+    return { commits, truncated };
+  }
+
+  /** Diff versions of an MR (one per push), oldest first and numbered from 1. UNVERIFIED live. */
+  async getMrVersions(iid: number): Promise<MrVersion[]> {
+    const path = `/projects/${this.pid}/merge_requests/${iid}/versions`;
+    const { items } = await this.paginate(path, {}, 3);
+    const versions = mapMrVersions(items);
+    if (!versions) throw new GitlabApiError('bad_response', 200, path);
+    return versions;
+  }
+
+  /** The diff one commit introduced (`/repository/commits/:sha/diff`). UNVERIFIED live. */
+  async getCommitDiff(sha: string): Promise<{ files: DiffFile[]; truncated: boolean }> {
+    if (!GIT_SHA_RE.test(sha)) throw new GitlabApiError('bad_request', 400, 'commit diff');
+    const path = `/projects/${this.pid}/repository/commits/${sha}/diff`;
+    const r = await this.paginate(path, {}, Math.ceil(FILES_MAX / FILES_PER_PAGE), FILES_PER_PAGE);
+    const mapped = mapDiffFilesFull(r.items);
+    if (!mapped) throw new GitlabApiError('bad_response', 200, path);
+    const truncated = r.truncated || mapped.files.length > FILES_MAX;
+    return { files: mapped.files.slice(0, FILES_MAX), truncated };
+  }
+
   /** Project `squash_option` (`never|always|default_on|default_off`); null when absent. UNVERIFIED live. */
   async getProjectSquashOption(): Promise<string | null> {
     const path = `/projects/${this.pid}`;
@@ -658,10 +689,11 @@ export class GitlabService {
     return { branches, truncated };
   }
 
-  /** `from...to` (merge-base compare, what an MR from `to` into `from` would show). */
+  /** `from...to` (merge-base compare, what an MR from `to` into `from` would show); `straight` = plain `from..to`. */
   async compare(
     from: string,
     to: string,
+    opts: { straight?: boolean } = {},
   ): Promise<{
     commits: CommitSummary[];
     commitCount: number;
@@ -669,7 +701,7 @@ export class GitlabService {
     truncated: boolean;
     webUrl: string | null;
   }> {
-    const qs = new URLSearchParams({ from, to, straight: 'false' });
+    const qs = new URLSearchParams({ from, to, straight: opts.straight ? 'true' : 'false' });
     const path = `/projects/${this.pid}/repository/compare`;
     const res = await this.get(`${path}?${qs.toString()}`);
     const mapped = mapCompare(res.json);
@@ -791,6 +823,7 @@ export class GitlabService {
       approvedBy,
       assignees: f.assignees ?? prior?.assignees ?? [],
       reviewers: f.reviewers ?? prior?.reviewers ?? [],
+      labels: f.labels ?? prior?.labels ?? [],
       lastNoteAt: notes ? (last?.at ?? null) : (prior?.lastNoteAt ?? null),
       headPipeline: f.headPipeline ?? null,
       syncedAt: this.now(),

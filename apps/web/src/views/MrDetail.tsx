@@ -1,77 +1,72 @@
 import { MrSessionLink } from '@/components/mr/MrSessionLink';
 import { RunBranchButton } from '@/components/runBranch/RunBranchButton';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import {
-  ArrowRight,
-  Check,
-  ExternalLink,
-  Minus,
-  Pencil,
-  Plus,
-  ScanSearch,
-  TriangleAlert,
-  Wand2,
-  X,
-} from 'lucide-react';
+import { ExternalLink, ScanSearch, Wand2, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Trans, useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import type { MrDetail as MrDetailData } from '@relay/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Badge, MrStateBadge, WaitingBadge } from '@/components/Badge';
-import { Markdown } from '@/components/Markdown';
-import { MergePanel } from '@/components/MergePanel';
-import { MrStatePanel } from '@/components/MrStatePanel';
-import { StackBlocks } from '@/components/StackBlocks';
-import {
-  ActionBadge,
-  PipelineBadge,
-  SourceNote,
-  useUserLabel,
-  WRAP_BADGE,
-} from '@/components/MrBits';
-import { TimeAgo } from '@/components/TimeAgo';
+import { ActionBadge, SourceNote, useUserLabel } from '@/components/MrBits';
+import { ChangesTab } from '@/components/mr/detail/ChangesTab';
+import { MrChecks } from '@/components/mr/detail/MrChecks';
+import { MrTabs, mrPanelId, mrTabId, type MrTab } from '@/components/mr/detail/MrTabs';
+import { OverviewTab } from '@/components/mr/detail/OverviewTab';
+import { ActivityFeed, type FeedFilter } from '@/components/mr/history/ActivityFeed';
+import { CommitsPanel } from '@/components/mr/history/CommitsPanel';
+import { Segmented } from '@/components/mr/history/Segmented';
+import { UnresolvedNav } from '@/components/mr/history/UnresolvedNav';
+import { Spinner } from '@/components/loading';
 import { describeError } from '@/lib/api';
-import { useMrDetail } from '@/lib/mrApi';
+import { useMrDetail, useMrHistory } from '@/lib/mrApi';
 import { MrReviseDialog } from '@/components/mr/MrReviseDialog';
-import { NewComment, Thread, type ThreadContext } from '@/components/mr/Thread';
+import { NewComment, type ThreadContext } from '@/components/mr/Thread';
 import { reviewLink } from '@/lib/reviewApi';
 import { safeHref } from '@/lib/utils';
 import { SPRING } from '@/lib/motion/presets';
-import { useReducedMotion } from '@/workspace/useMedia';
+import { useReducedMotion, useWide } from '@/workspace/useMedia';
 
-function Section({
-  title,
-  note,
-  children,
-}: {
-  title: string;
-  note?: ReactNode;
-  children: ReactNode;
-}) {
+type Tab = 'overview' | 'commits' | 'changes' | 'activity' | 'checks';
+
+const OPEN_THREAD = '[data-thread-id][data-thread-open]';
+
+const iconBtn =
+  'inline-flex size-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none';
+
+/** One tab's content, wired to its tab for screen readers. */
+function Panel({ id, children }: { id: Tab; children: React.ReactNode }) {
   return (
-    <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 border-t pt-4 first:border-t-0 first:pt-0">
-      <h3 className="flex flex-wrap items-baseline gap-x-2 text-sm font-semibold">
-        {title}
-        {note}
-      </h3>
+    <div role="tabpanel" id={mrPanelId(id)} aria-labelledby={mrTabId(id)} className="min-w-0">
       {children}
-    </section>
+    </div>
   );
 }
 
-const FILE_ICON = { added: Plus, modified: Pencil, renamed: ArrowRight, deleted: Minus } as const;
-
-function Body({ d }: { d: MrDetailData }) {
+function Body({
+  d,
+  tab,
+  setTab,
+  feed,
+  setFeed,
+  scroller,
+}: {
+  d: MrDetailData;
+  tab: Tab;
+  setTab: (t: Tab) => void;
+  feed: FeedFilter;
+  setFeed: (f: FeedFilter) => void;
+  scroller: React.RefObject<HTMLDivElement | null>;
+}) {
+  const { t } = useTranslation();
   const { mr } = d;
   const repo = mr.repoId;
   const iid = mr.iid;
-  const cardHref = safeHref(mr.card?.url);
   const ctx = useMemo<ThreadContext>(() => {
     // Avatars come with notes; people who only review (no comment yet) get initials.
     const avatars = new Map<string, string>();
-    for (const t of d.discussions.threads)
-      for (const n of t.notes) if (n.author && n.avatar) avatars.set(n.author, n.avatar);
+    for (const x of d.discussions.threads)
+      for (const n of x.notes) if (n.author && n.avatar) avatars.set(n.author, n.avatar);
     return {
       repo,
       iid,
@@ -80,207 +75,192 @@ function Body({ d }: { d: MrDetailData }) {
       people: (d.people ?? []).map((p) => ({ ...p, avatar: avatars.get(p.username) ?? null })),
     };
   }, [repo, iid, mr.author, d.refs, d.people, d.discussions.threads]);
+  const history = useMrHistory(repo, iid);
+  const [commit, setCommit] = useState<string | null>(null);
+  const openCommit = useCallback(
+    (sha: string) => {
+      setCommit(sha);
+      setTab('commits');
+    },
+    [setTab],
+  );
+  const activity = d.activity ?? [];
+  const unresolved = d.discussions.threads.filter((x) => x.resolvable && !x.resolved).length;
+  const goToThread = useCallback(() => {
+    setTab('overview');
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLElement>(OPEN_THREAD)?.scrollIntoView({ block: 'start' }),
+    );
+  }, [setTab]);
+
+  // A new tab starts at its top.
+  useEffect(() => {
+    scroller.current?.scrollTo({ top: 0 });
+  }, [tab, scroller]);
+
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      {d.liveErrors.length > 0 && (
-        <Alert>
-          <AlertTitle>Some data is not live</AlertTitle>
-          <AlertDescription>
-            <ul className="list-disc pl-4">
-              {d.liveErrors.map((e) => (
-                <li key={e}>{e}</li>
-              ))}
-            </ul>
-          </AlertDescription>
-        </Alert>
-      )}
-
-      <Section title="Linked card">
-        {mr.card ? (
-          <div className="grid min-w-0 gap-2 text-sm">
-            <span className="font-medium [overflow-wrap:anywhere]">{mr.card.title}</span>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {mr.card.status && (
-                <Badge variant="secondary" className={WRAP_BADGE}>
-                  Notion: {mr.card.status}
-                </Badge>
-              )}
-              <MrStateBadge state={mr.derivedState} />
-              <Badge variant={mr.card.conflict ? 'destructive' : 'outline'}>
-                {mr.card.conflict && <TriangleAlert aria-hidden />}
-                {mr.card.conflict ? 'link conflict' : `linked by ${mr.card.matchBy}`}
-              </Badge>
-            </div>
-            {cardHref && (
-              <a
-                className="text-xs text-primary-ink underline"
-                href={cardHref}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Open in Notion
-              </a>
-            )}
-          </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            {mr.isVersionMr
-              ? 'Version-update MR: it has no card by design.'
-              : 'No card is linked to this MR (orphan).'}
-          </p>
-        )}
-      </Section>
-
-      <Section title="Pipeline" note={<SourceNote source={d.pipeline.source} />}>
-        <div className="flex flex-wrap items-center gap-2">
-          <PipelineBadge pipeline={d.pipeline.value} />
-          {safeHref(d.pipeline.value?.webUrl) && (
-            <a
-              className="text-xs text-primary-ink underline"
-              href={safeHref(d.pipeline.value?.webUrl)}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Open pipeline
-            </a>
+    <>
+      <div ref={scroller} className="min-w-0 flex-1 overflow-y-auto overscroll-contain">
+        <div className="grid min-w-0 gap-4 p-4 sm:p-6">
+          {d.liveErrors.length > 0 && (
+            <Alert>
+              <AlertTitle>{t('mrDetail.notLive')}</AlertTitle>
+              <AlertDescription>
+                <ul className="list-disc pl-4">
+                  {d.liveErrors.map((e) => (
+                    <li key={e}>{e}</li>
+                  ))}
+                </ul>
+              </AlertDescription>
+            </Alert>
           )}
-          {mr.hasConflicts && <Badge variant="destructive">merge conflicts</Badge>}
-          {mr.draft && <Badge variant="secondary">draft</Badge>}
+
+          {tab === 'overview' && (
+            <Panel id="overview">
+              <OverviewTab
+                d={d}
+                ctx={ctx}
+                history={history.data}
+                onOpenCommit={openCommit}
+                onAllActivity={() => setTab('activity')}
+              />
+            </Panel>
+          )}
+
+          {tab === 'commits' && (
+            <Panel id="commits">
+              {history.isPending && (
+                <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <Spinner className="size-4" /> {t('mrDetail.commits.loading')}
+                </p>
+              )}
+              {history.error && (
+                <p className="text-sm text-muted-foreground">
+                  {t('mrDetail.commits.error')}: {describeError(history.error)}
+                </p>
+              )}
+              {history.data && (
+                <CommitsPanel
+                  repo={repo}
+                  iid={iid}
+                  history={history.data}
+                  selected={commit}
+                  onSelect={setCommit}
+                />
+              )}
+            </Panel>
+          )}
+
+          {tab === 'changes' && (
+            <Panel id="changes">
+              <ChangesTab repo={repo} iid={iid} />
+            </Panel>
+          )}
+
+          {tab === 'activity' && (
+            <Panel id="activity">
+              <div className="grid min-w-0 gap-4">
+                <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                  <SourceNote source={d.discussions.source} />
+                  <Segmented
+                    label={t('mrDetail.activity.filterLabel')}
+                    value={feed}
+                    onChange={setFeed}
+                    options={[
+                      { value: 'all', label: t('mrDetail.activity.all') },
+                      { value: 'comments', label: t('mrDetail.activity.comments') },
+                      { value: 'history', label: t('mrDetail.activity.history') },
+                    ]}
+                  />
+                </div>
+                <ActivityFeed
+                  threads={d.discussions.threads}
+                  activity={activity}
+                  ctx={ctx}
+                  history={history.data}
+                  filter={feed}
+                  onOpenCommit={openCommit}
+                />
+                <NewComment ctx={ctx} />
+                <p className="text-xs text-muted-foreground">{t('mrDetail.activity.footnote')}</p>
+              </div>
+            </Panel>
+          )}
+
+          {tab === 'checks' && (
+            <Panel id="checks">
+              <MrChecks d={d} unresolved={unresolved} onGoToThread={goToThread} />
+            </Panel>
+          )}
         </div>
-      </Section>
+      </div>
 
-      <Section title="Approvals" note={<SourceNote source={d.approvals.source} />}>
-        {mr.reviewers.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No reviewers are configured for this repo (Settings).
-          </p>
-        ) : (
-          <ul className="flex flex-wrap gap-2">
-            {mr.reviewers.map((r) => (
-              <li key={r.username} className="max-w-full">
-                <Badge
-                  variant={r.approved ? 'success' : r.commented ? 'warning' : 'secondary'}
-                  className={WRAP_BADGE}
-                >
-                  @{r.username} · {r.approved && <Check aria-hidden />}
-                  {r.approved ? 'approved' : r.commented ? 'commented' : 'no response'}
-                  {r.approved && r.approvedAt != null && (
-                    <>
-                      {' · '}
-                      <TimeAgo at={r.approvedAt} />
-                    </>
-                  )}
-                </Badge>
-              </li>
-            ))}
-          </ul>
-        )}
-        <p className="text-xs text-muted-foreground">
-          Mode: {d.approvals.mode}. Merge gate: approved by a configured reviewer, not a draft, no
-          conflicts (unresolved threads do not block).
-        </p>
-      </Section>
-
-      <StackBlocks d={d} />
-      <MergePanel d={d} />
-      <MrStatePanel d={d} />
-
-      <Section title="Description" note={<SourceNote source={d.description.source} />}>
-        {d.description.markdown ? (
-          <Markdown
-            source={d.description.markdown}
-            repo={repo}
-            {...(d.refs ? { refs: d.refs } : {})}
-          />
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            {d.description.source === 'live'
-              ? 'No description.'
-              : 'Not available without a live GitLab read.'}
-          </p>
-        )}
-      </Section>
-
-      <Section
-        title={`Changed files${d.files.source === 'live' ? ` (${d.files.files.length}${d.files.truncated ? '+' : ''})` : ''}`}
-        note={<SourceNote source={d.files.source} />}
-      >
-        {d.files.files.length > 0 ? (
-          <ul className="grid max-h-72 min-w-0 gap-1.5 overflow-y-auto rounded-lg border p-2 text-xs">
-            {d.files.files.map((f) => {
-              const cut = f.path.lastIndexOf('/');
-              const name = f.path.slice(cut + 1);
-              const dir = cut > 0 ? f.path.slice(0, cut) : '';
-              const FileIcon = FILE_ICON[f.kind];
-              return (
-                <li key={f.path} className="flex min-w-0 gap-2" title={f.path}>
-                  <FileIcon aria-hidden className="mt-0.5 size-3 shrink-0 text-muted-foreground" />
-                  <span className="sr-only">{f.kind}: </span>
-                  <span className="grid min-w-0">
-                    <span className="font-mono font-medium [overflow-wrap:anywhere]">{name}</span>
-                    {(dir || f.oldPath) && (
-                      <span className="font-mono text-2xs text-muted-foreground [overflow-wrap:anywhere]">
-                        {f.oldPath ? `from ${f.oldPath}` : dir}
-                      </span>
-                    )}
-                  </span>
-                </li>
-              );
-            })}
-            {d.files.truncated && (
-              <li className="text-muted-foreground">… more files not listed</li>
-            )}
-          </ul>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            {d.files.source === 'live'
-              ? 'No changed files.'
-              : (d.files.reason ?? 'Not available without a live GitLab read.')}
-          </p>
-        )}
-      </Section>
-
-      <Section
-        title={`Discussions (${d.discussions.threads.length})`}
-        note={<SourceNote source={d.discussions.source} />}
-      >
-        {d.discussions.threads.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No comments yet.</p>
-        ) : (
-          <div className="grid gap-3">
-            {d.discussions.threads.map((t) => (
-              <Thread key={t.id} d={t} ctx={ctx} />
-            ))}
-          </div>
-        )}
-        <p className="text-xs text-muted-foreground">
-          {d.discussions.systemNotes} system note{d.discussions.systemNotes === 1 ? '' : 's'}{' '}
-          hidden. Comments, replies, images and resolves are logged in the audit log; a resolve can
-          be undone.
-        </p>
-        <NewComment ctx={ctx} />
-      </Section>
-    </div>
+      {/* The merge decision stays in view beside whatever tab is open (desktop). */}
+      <aside className="hidden w-80 shrink-0 overflow-y-auto overscroll-contain border-l border-hairline bg-muted/25 p-5 lg:block">
+        <MrChecks d={d} unresolved={unresolved} onGoToThread={goToThread} />
+      </aside>
+    </>
   );
 }
 
-/** MR Detail drawer (read part). A nested route of the MR Inbox, so deep links and Back work. */
+/** MR Detail drawer. A nested route of the MR Inbox, so deep links and Back work. */
 export function MrDetail() {
+  const { t } = useTranslation();
   const userLabel = useUserLabel();
   const { repo = '', iid = '' } = useParams();
   const navigate = useNavigate();
   const { search } = useLocation();
   const n = Number(iid);
-  const q = useMrDetail(repo, Number.isInteger(n) && n > 0 ? n : 0);
+  const valid = Number.isInteger(n) && n > 0 ? n : 0;
+  const q = useMrDetail(repo, valid);
+  const history = useMrHistory(repo, valid);
   // Closing first slides the drawer out, then leaves the route: unmounting the route at once would cut the exit.
   const [open, setOpen] = useState(true);
   const reduced = useReducedMotion();
+  const wide = useWide();
   const close = () => navigate({ pathname: '/mrs', search });
   const webHref = safeHref(q.data?.mr.webUrl);
   // Only a draft MR takes more agent work: a ready one is with its reviewers.
   const canRevise = q.data?.mr.state === 'opened' && q.data.mr.draft;
   const [revising, setRevising] = useState(false);
+  const [rawTab, setTab] = useState<Tab>('overview');
+  // Checks live in the side rail on desktop: their tab exists only below `lg`.
+  const tab: Tab = wide && rawTab === 'checks' ? 'overview' : rawTab;
+  const [feed, setFeed] = useState<FeedFilter>('all');
+  const scroller = useRef<HTMLDivElement>(null);
   const slide = reduced ? { opacity: 0 } : { opacity: 0, x: 48 };
+
+  // The navigator jumps to open threads: the overview and the full feed both show them.
+  const revealThreads = useCallback(() => {
+    setTab((x) => (x === 'overview' || x === 'activity' ? x : 'activity'));
+    setFeed((f) => (f === 'history' ? 'all' : f));
+  }, []);
+
+  const d = q.data;
+  const tabs: MrTab<Tab>[] = [
+    { id: 'overview', label: t('mrDetail.tabs.overview') },
+    {
+      id: 'commits',
+      label: t('mrDetail.tabs.commits'),
+      count: history.data
+        ? `${history.data.commits.length}${history.data.truncated ? '+' : ''}`
+        : undefined,
+    },
+    {
+      id: 'changes',
+      label: t('mrDetail.tabs.changes'),
+      count:
+        d?.files.source === 'live'
+          ? `${d.files.files.length}${d.files.truncated ? '+' : ''}`
+          : undefined,
+    },
+    {
+      id: 'activity',
+      label: t('mrDetail.tabs.activity'),
+      count: d ? d.discussions.threads.length + (d.activity?.length ?? 0) : undefined,
+    },
+    { id: 'checks', label: t('mrDetail.tabs.checks'), narrowOnly: true },
+  ];
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
@@ -310,113 +290,152 @@ export function MrDetail() {
               }}
             >
               <motion.div
-                className="fixed inset-0 z-50 flex w-full min-w-0 flex-col overflow-x-hidden overflow-y-auto overscroll-contain bg-background shadow-float outline-none will-change-transform sm:left-auto sm:max-w-2xl sm:border-l"
+                className="fixed inset-0 z-50 flex w-full min-w-0 flex-col overflow-hidden bg-background shadow-float outline-none will-change-transform sm:left-auto sm:max-w-2xl sm:border-l lg:max-w-5xl"
                 initial={slide}
                 animate={{ opacity: 1, x: 0 }}
                 exit={slide}
                 transition={reduced ? { duration: 0.15 } : SPRING.settle}
               >
-                {/* Sticky on phones too: close and GitLab stay one tap away while reading a long thread. */}
-                <header className="sticky top-0 z-10 glass grid min-w-0 gap-2 border-0 border-b px-4 pt-3 pb-3 shadow-none sm:px-5">
+                {/* Who and what, the one status that matters, then the tabs. It never scrolls away. */}
+                <header className="grid min-w-0 shrink-0 gap-2 border-b border-hairline px-4 pt-3 sm:px-6">
                   <div className="flex min-w-0 items-start gap-1">
-                    <div className="grid min-w-0 flex-1 gap-0.5 pt-1">
-                      <span className="truncate text-xs text-muted-foreground">
-                        {q.data?.mr.repoName ?? repo} · !{iid}
+                    <div className="grid min-w-0 flex-1 gap-1 pt-1">
+                      <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+                        <span className="truncate">
+                          {d?.mr.repoName ?? repo} · !{iid}
+                        </span>
+                        {d && (
+                          <span className="hidden min-w-0 truncate sm:inline">
+                            <Trans
+                              i18nKey="mrDetail.header.into"
+                              values={{ source: d.mr.sourceBranch, target: d.mr.targetBranch }}
+                              components={[
+                                <code
+                                  key="s"
+                                  className="rounded-control bg-muted px-1 font-mono text-2xs text-foreground"
+                                />,
+                                <code
+                                  key="t"
+                                  className="rounded-control bg-muted px-1 font-mono text-2xs text-foreground"
+                                />,
+                              ]}
+                            />
+                          </span>
+                        )}
                       </span>
                       <DialogPrimitive.Title
-                        className="line-clamp-3 text-base leading-snug font-semibold [overflow-wrap:anywhere] sm:text-lg"
-                        title={q.data?.mr.title}
+                        className="line-clamp-2 text-base leading-snug font-semibold [overflow-wrap:anywhere] sm:text-lg"
+                        title={d?.mr.title}
                       >
-                        {q.data?.mr.title ?? `${repo} !${iid}`}
+                        {d?.mr.title ?? `${repo} !${iid}`}
                       </DialogPrimitive.Title>
                     </div>
                     {canRevise && (
                       <button
                         type="button"
                         onClick={() => setRevising(true)}
-                        aria-label="Make more changes with an agent"
-                        title="Make more changes: a new agent session on this draft MR's branch"
-                        className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg border border-hairline px-3 text-sm font-medium transition-[background-color,transform] duration-150 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none active:scale-[0.97]"
+                        aria-label={t('mrDetail.header.makeChangesAria')}
+                        title={t('mrDetail.header.makeChangesTitle')}
+                        className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg border border-hairline px-3 text-sm font-medium transition-[background-color,transform] duration-150 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none active:scale-[0.97]"
                       >
                         <Wand2 className="size-4" aria-hidden />
-                        <span className="hidden sm:inline">Make more changes</span>
+                        <span className="hidden sm:inline">{t('mrDetail.header.makeChanges')}</span>
                       </button>
                     )}
                     <MrSessionLink repo={repo} iid={n} />
-                    {q.data && (
-                      <RunBranchButton repo={q.data.mr.repoId} branch={q.data.mr.sourceBranch} />
-                    )}
+                    {d && <RunBranchButton repo={d.mr.repoId} branch={d.mr.sourceBranch} />}
                     <Link
                       {...reviewLink(repo, n, `/mrs/${repo}/${iid}${search}`, 'MR detail')}
-                      aria-label="Review in Code Reviewer"
-                      title="Review in Code Reviewer"
-                      className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground shadow-rest transition-[background-color,transform] duration-150 hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none active:scale-[0.97]"
+                      aria-label={t('mrDetail.header.reviewTitle')}
+                      title={t('mrDetail.header.reviewTitle')}
+                      className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground shadow-rest transition-[background-color,transform] duration-150 hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none active:scale-[0.97]"
                     >
                       <ScanSearch className="size-4" aria-hidden />
-                      <span className="hidden sm:inline">Review</span>
+                      <span className="hidden sm:inline">{t('mrDetail.header.review')}</span>
                     </Link>
                     {webHref && (
                       <a
                         href={webHref}
                         target="_blank"
                         rel="noopener noreferrer"
-                        aria-label="Open in GitLab"
-                        title="Open in GitLab"
-                        className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                        aria-label={t('mrDetail.header.openGitlab')}
+                        title={t('mrDetail.header.openGitlab')}
+                        className={iconBtn}
                       >
                         <ExternalLink className="size-5" aria-hidden />
                       </a>
                     )}
                     <DialogPrimitive.Close
-                      className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                      aria-label="Close"
+                      className={iconBtn}
+                      aria-label={t('mrDetail.header.close')}
                     >
                       <X className="size-5" />
                     </DialogPrimitive.Close>
                   </div>
-                  {q.data && (
-                    <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                      <ActionBadge action={q.data.mr.action} />
-                      <MrStateBadge state={q.data.mr.derivedState} />
-                      <WaitingBadge
-                        kind={q.data.mr.timing.waitingOn.kind}
-                        action={q.data.mr.action.kind}
-                        state={q.data.mr.derivedState}
-                      />
-                      {q.data.mr.timing.openFor && (
-                        <span>open {q.data.mr.timing.openFor.label}</span>
+                  {d && (
+                    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                      <ActionBadge action={d.mr.action} />
+                      {d.mr.timing.openFor && (
+                        <span>
+                          {t('mrDetail.header.openFor', { age: d.mr.timing.openFor.label })}
+                        </span>
                       )}
-                      {q.data.mr.author && (
-                        <span className="max-w-40 truncate" title={`Author: @${q.data.mr.author}`}>
-                          by {userLabel(q.data.mr.author)}
+                      {d.mr.author && (
+                        <span
+                          className="max-w-40 truncate"
+                          title={t('mrDetail.header.authorTitle', { name: d.mr.author })}
+                        >
+                          {t('mrDetail.header.by', { name: userLabel(d.mr.author) })}
                         </span>
                       )}
                     </div>
                   )}
+                  <MrTabs
+                    tabs={tabs}
+                    active={tab}
+                    onSelect={setTab}
+                    label={t('mrDetail.tabs.label')}
+                    trailing={
+                      d && (
+                        <UnresolvedNav threads={d.discussions.threads} onReveal={revealThreads} />
+                      )
+                    }
+                  />
                 </header>
-                {canRevise && q.data && (
+                {canRevise && d && (
                   <MrReviseDialog
                     repo={repo}
                     iid={n}
-                    branch={q.data.mr.sourceBranch}
+                    branch={d.mr.sourceBranch}
                     open={revising}
                     onClose={() => setRevising(false)}
                   />
                 )}
 
-                <div className="flex min-w-0 flex-col gap-4 p-4 sm:p-5">
+                <div className="flex min-h-0 min-w-0 flex-1">
                   {q.isPending && (
-                    <p className="text-sm text-muted-foreground">
-                      Loading (reads GitLab live, may take a moment)…
+                    <p className="flex items-center gap-2 p-6 text-sm text-muted-foreground">
+                      <Spinner className="size-4" /> {t('mrDetail.loading')}
                     </p>
                   )}
                   {q.error && (
-                    <Alert variant="destructive">
-                      <AlertTitle>Could not load this MR</AlertTitle>
-                      <AlertDescription>{describeError(q.error)}</AlertDescription>
-                    </Alert>
+                    <div className="p-6">
+                      <Alert variant="destructive">
+                        <AlertTitle>{t('mrDetail.loadError')}</AlertTitle>
+                        <AlertDescription>{describeError(q.error)}</AlertDescription>
+                      </Alert>
+                    </div>
                   )}
-                  {q.data && <Body d={q.data} />}
+                  {d && (
+                    <Body
+                      d={d}
+                      tab={tab}
+                      setTab={setTab}
+                      feed={feed}
+                      setFeed={setFeed}
+                      scroller={scroller}
+                    />
+                  )}
                 </div>
               </motion.div>
             </DialogPrimitive.Content>

@@ -38,6 +38,7 @@ export const RawMrSchema = z.looseObject({
   author: RawUser.nullish(),
   assignees: z.array(RawUser.nullish()).nullish(),
   reviewers: z.array(RawUser.nullish()).nullish(),
+  labels: z.array(z.string()).nullish(),
   web_url: z.string().nullish(),
   created_at: z.string(),
   updated_at: z.string().nullish(),
@@ -150,6 +151,8 @@ export interface MrFields {
   /** undefined = the payload did not carry the list. */
   assignees: string[] | undefined;
   reviewers: string[] | undefined;
+  /** GitLab label names; undefined = not in the payload. */
+  labels?: string[] | undefined;
   webUrl: string | null;
   createdAt: number;
   updatedAt: number | null;
@@ -210,6 +213,7 @@ export function mapRawMr(raw: unknown): Mapped<MrFields> {
       author: username(r.author),
       assignees: usernames(r.assignees),
       reviewers: usernames(r.reviewers),
+      labels: r.labels ? r.labels.slice(0, 30).map((l) => l.slice(0, 100)) : undefined,
       webUrl: r.web_url ?? null,
       createdAt,
       updatedAt: toMs(r.updated_at),

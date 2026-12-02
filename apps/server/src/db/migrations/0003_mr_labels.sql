@@ -1,0 +1,1 @@
+ALTER TABLE `mrs` ADD `labels` text DEFAULT '[]' NOT NULL;

@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from 'react';
+import { Trans } from 'react-i18next';
 import { Link, useLocation, useSearchParams } from 'react-router';
 import {
   ArrowRight,
@@ -326,6 +327,18 @@ export function ReviewDesk() {
         >
           {desk?.tokenSet && waiting === 0 && desk.items.length > 0 ? 'All' : 'Reviews'}
         </PageTitle>
+        <p className="w-full text-xs text-muted-foreground sm:order-last">
+          <Trans
+            i18nKey="mrInbox.inboxHint"
+            components={[
+              <Link
+                key="inbox"
+                to="/mrs?tab=review"
+                className="font-medium text-primary-ink underline-offset-4 hover:underline"
+              />,
+            ]}
+          />
+        </p>
         {desk?.tokenSet && (
           <div className="flex items-center gap-3">
             <p className="text-right text-xs text-muted-foreground">

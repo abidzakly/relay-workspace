@@ -6,6 +6,8 @@ import { cockpit } from './cockpit';
 import { deck } from './deck';
 import { aiTiers } from './aiTiers';
 import { mrCreate } from './mrCreate';
+import { mrDetail } from './mrDetail';
+import { mrInbox } from './mrInbox';
 import { nav } from './nav';
 import { overview } from './overview';
 import { palette } from './palette';
@@ -30,6 +32,8 @@ export const id: Messages<typeof en> = {
   testBench,
   usage,
   mrCreate,
+  mrInbox,
+  mrDetail,
   settings,
   showcase,
   overview,

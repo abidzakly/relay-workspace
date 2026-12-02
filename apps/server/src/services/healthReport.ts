@@ -56,6 +56,7 @@ export function rowToMr(m: typeof mrs.$inferSelect): Mr {
     approvedBy: m.approvedBy,
     assignees: m.assignees,
     reviewers: m.reviewers,
+    labels: m.labels,
     lastNoteAt: m.lastNoteAt,
     headPipeline: m.headPipeline ?? null,
     syncedAt: m.syncedAt,

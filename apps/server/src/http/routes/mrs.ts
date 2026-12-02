@@ -14,6 +14,7 @@ import { GitlabService } from '../../services/gitlabService';
 import type { HttpClient } from '../../services/httpClient';
 import { buildMrDetail, type MrLiveReader } from '../../services/mrDetail';
 import { buildMrInbox } from '../../services/mrInbox';
+import { registerMrHistoryRoutes } from './mrHistory';
 import type { Logger } from '../../util/logger';
 import { repoOrExt } from '../../services/reviewTarget';
 import { HttpError, parseWith } from '../errors';
@@ -65,6 +66,7 @@ function sendImage(reply: FastifyReply, bytes: Buffer) {
  */
 export function registerMrRoutes(app: FastifyInstance, deps: MrRouteDeps): void {
   const now = deps.now ?? Date.now;
+  registerMrHistoryRoutes(app, deps);
 
   app.get('/api/mrs', async (req) =>
     buildMrInbox(

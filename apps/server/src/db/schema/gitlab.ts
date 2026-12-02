@@ -38,6 +38,8 @@ export const mrs = sqliteTable(
     /** GitLab usernames from the MR's `assignees` / `reviewers` (list and detail payloads). */
     assignees: text('assignees', { mode: 'json' }).$type<string[]>().notNull().default([]),
     reviewers: text('reviewers', { mode: 'json' }).$type<string[]>().notNull().default([]),
+    /** GitLab label names (list and detail payloads). */
+    labels: text('labels', { mode: 'json' }).$type<string[]>().notNull().default([]),
     lastNoteAt: integer('last_note_at'),
     headPipeline: text('head_pipeline', { mode: 'json' }).$type<HeadPipeline | null>(),
     syncedAt: integer('synced_at').notNull(),
