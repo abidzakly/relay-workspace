@@ -10,7 +10,11 @@ import type {
   QueuedCardStart,
   SessionStackLink,
   AgentKind,
+  CardStartStage,
+  CardStartStatus,
 } from '@relay/shared';
+import { useEffect, useState } from 'react';
+import { getEventStream } from './sse';
 import { del, get, post } from './api';
 import { sessionKeys } from './sessionApi';
 
@@ -176,7 +180,13 @@ export function useBranchRevise() {
 export function useCardStart() {
   const qc = useQueryClient();
   return useMutation<
-    { branch: string; sessionId: string | null; workspaceId: string; worktree: boolean },
+    {
+      branch: string;
+      sessionId: string | null;
+      workspaceId: string;
+      worktree: boolean;
+      status: CardStartStatus | null;
+    },
     Error,
     {
       cardId: string;
@@ -190,6 +200,8 @@ export function useCardStart() {
       worktree?: 'auto';
       /** Replaces the card's branch name when that one is not a valid git branch name. */
       branchName?: string;
+      /** Its steps come back as `card.start.progress` events: see `useStartProgress`. */
+      progressId?: string;
       extraPrompt?: string;
       figmaUrl?: string;
       figmaWrite?: boolean;
@@ -224,7 +236,12 @@ export function useStackLinks() {
 export function useInsertBefore() {
   const qc = useQueryClient();
   return useMutation<
-    { link: SessionStackLink; sessionId: string | null; workspaceId: string },
+    {
+      link: SessionStackLink;
+      sessionId: string | null;
+      workspaceId: string;
+      status: CardStartStatus | null;
+    },
     Error,
     Parameters<ReturnType<typeof useCardStart>['mutate']>[0] & { beforeSessionId: string }
   >({
@@ -294,4 +311,27 @@ export function useCancelQueuedStart() {
     mutationFn: (id) => del(`/api/cockpit/card-start/queue/${e(id)}`),
     onSettled: () => void qc.invalidateQueries({ queryKey: queueKey }),
   });
+}
+
+export interface StartStep {
+  stage: CardStartStage;
+  detail: string | null;
+}
+
+/** The steps a card start reported so far, live, for the start sent with `progressId: startId` (null = none). */
+export function useStartProgress(startId: string | null): StartStep[] {
+  const [steps, setSteps] = useState<StartStep[]>([]);
+  useEffect(() => {
+    setSteps([]);
+    if (!startId) return;
+    return getEventStream().subscribe((e) => {
+      if (e.type !== 'card.start.progress' || e.startId !== startId) return;
+      setSteps((prev) =>
+        prev.some((s) => s.stage === e.stage)
+          ? prev
+          : [...prev, { stage: e.stage, detail: e.detail ?? null }],
+      );
+    });
+  }, [startId]);
+  return steps;
 }

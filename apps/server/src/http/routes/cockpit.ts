@@ -132,6 +132,8 @@ const CardStartBody = z
     worktree: z.literal('auto').optional(),
     /** Used in place of the card's branch name when that one is not a valid git branch name. */
     branchName: z.string().min(1).max(255).optional(),
+    /** The dialog's id for this start: its steps come back as `card.start.progress` events. */
+    progressId: z.string().uuid().optional(),
     /** The user's own instructions for the agent, on top of the card. */
     extraPrompt: z.string().max(8_000).optional(),
     /** Figma node links for the agent (space or newline separated), on top of the card's own. */

@@ -23,11 +23,16 @@ import {
 import { Select } from '@/components/ui/select';
 import { RepoMark } from '@/components/RepoMark';
 import { ApiError, describeError } from '@/lib/api';
-import { useApplyWrite, usePreviewWrite } from '@/lib/cardApi';
 import { useWorkspaces } from '@/lib/cockpitApi';
 import { emit } from '@/lib/reward/engine';
 import { useBulkStartMax, useSettings } from '@/lib/settingsApi';
-import { useBases, useCardStart, useEnqueueCardStart, useStackSuggest } from '@/lib/workflowApi';
+import {
+  useBases,
+  useCardStart,
+  useEnqueueCardStart,
+  useStackSuggest,
+  useStartProgress,
+} from '@/lib/workflowApi';
 import {
   BRIEF_FILES_MAX,
   BRIEF_PROMPT_MAX,
@@ -42,6 +47,7 @@ import {
   type Brief,
 } from './CardBrief';
 import { BranchFix } from './BranchFix';
+import { StartProgress } from './StartProgress';
 import { branchOverrideFor, readDraft, writeDraft } from './startDraft';
 import { ExistingBranchPrompt, type ExistingBranchChoice } from './ExistingBranchPrompt';
 import { Spinner } from '@/components/loading';
@@ -95,14 +101,22 @@ const branchOk = (r: Row): boolean =>
 
 type Outcome =
   | { state: 'waiting' }
-  | { state: 'running' }
+  /** `progressId`: the start's live steps (`useStartProgress`). */
+  | { state: 'running'; progressId?: string | undefined }
   /** The card's branch already exists: the run waits for the user's choice on this row. */
   | { state: 'asking' }
   | { state: 'skipped'; reason?: string }
   /** Stacked: waits in the start queue for the parent card's branch. */
   | { state: 'queued'; parentTitle: string }
-  | { state: 'started'; workspaceId: string; worktree: boolean; sessionId: string | null }
-  | { state: 'failed'; message: string };
+  | {
+      state: 'started';
+      workspaceId: string;
+      worktree: boolean;
+      sessionId: string | null;
+      /** The agent runs, but the card was not moved to In Progress: why. */
+      statusError: string | null;
+    }
+  | { state: 'failed'; message: string; progressId?: string | undefined };
 
 /** Parents before the cards stacked on them; otherwise the row order. */
 function startOrder(rows: readonly Row[]): Row[] {
@@ -158,8 +172,6 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
   const [rows, setRows] = useState<Row[]>([]);
   const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({});
   const [running, setRunning] = useState(false);
-  const preview = usePreviewWrite();
-  const apply = useApplyWrite();
   const start = useCardStart();
   const enqueue = useEnqueueCardStart();
   /** Resolves the pending "branch already exists" question, per card. */
@@ -219,8 +231,6 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
       else writeDraft(r.card.id, r.brief.extraPrompt);
     }
   }, [rows, outcomes]);
-  /** Cards this dialog already moved to In Progress: a retry does not write the status again. */
-  const movedToProgress = useRef(new Set<string>());
 
   const allAgents = (agent: Agent) => setRows((rs) => rs.map((r) => ({ ...r, agent })));
 
@@ -432,12 +442,10 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
         const figmaUrl = brief.figmaUrl.trim();
         if (!branchOk(r)) throw new Error(t('cockpit.bulkStart.row.branchStillBad'));
         const branchName = r.branchOverride ?? undefined;
-        if (!/in progress/i.test(r.card.status ?? '') && !movedToProgress.current.has(r.card.id)) {
-          const request = { kind: 'status' as const, cardId: r.card.id, to: 'In Progress' };
-          const p = await preview.mutateAsync(request);
-          await apply.mutateAsync({ request, confirmToken: p.confirmToken });
-          movedToProgress.current.add(r.card.id);
-        }
+        // The card moves to In Progress on the server once its agent has started (a queued card: when the queue starts
+        // it).
+        const progressId = crypto.randomUUID();
+        setOutcomes((o) => ({ ...o, [r.card.id]: { state: 'running', progressId } }));
         if (parent || outside) {
           await enqueue.mutateAsync({
             cardId: r.card.id,
@@ -463,6 +471,7 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
             base: r.base,
             agent: r.agent,
             worktree: 'auto',
+            progressId,
             ...(branchName ? { branchName } : {}),
             ...(existing ? { existing } : {}),
             ...(extraPrompt ? { extraPrompt } : {}),
@@ -475,13 +484,13 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
           res = await startRow();
         } catch (e) {
           if (!(e instanceof ApiError && e.code === 'branch_exists')) throw e;
-          // The status write already ran: only the start is retried, with the user's choice.
+          // Nothing was started: the start is retried with the user's choice.
           const a = await ask(r.card.id);
           if (a === 'skip') {
             mark(r.card.id, { state: 'skipped' });
             continue;
           }
-          setOutcomes((o) => ({ ...o, [r.card.id]: { state: 'running' } }));
+          setOutcomes((o) => ({ ...o, [r.card.id]: { state: 'running', progressId } }));
           res = await startRow(a);
         }
         mark(r.card.id, {
@@ -489,9 +498,18 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
           workspaceId: res.workspaceId,
           worktree: res.worktree,
           sessionId: res.sessionId,
+          statusError: res.status?.outcome === 'failed' ? (res.status.error ?? '') : null,
         });
       } catch (e) {
-        mark(r.card.id, { state: 'failed', message: describeError(e) });
+        setOutcomes((prev) => {
+          const cur = prev[r.card.id];
+          const progressId = cur && 'progressId' in cur ? cur.progressId : undefined;
+          return {
+            ...prev,
+            [r.card.id]: { state: 'failed', message: describeError(e), progressId },
+          };
+        });
+        ended[r.card.id] = 'failed';
       }
     }
     setRunning(false);
@@ -722,6 +740,9 @@ function BulkRow({
 }) {
   const { t } = useTranslation();
   const rowAgents = useAgentChoices([row.agent]);
+  const steps = useStartProgress(
+    outcome && 'progressId' in outcome ? (outcome.progressId ?? null) : null,
+  );
   const bases = useBases(row.workspaceId);
   const ws = workspaces.find((w) => w.id === row.workspaceId);
   const figmaProblem = figmaLinkProblem(row.brief.figmaUrl);
@@ -808,9 +829,17 @@ function BulkRow({
           >
             Open →
           </Link>
+          {outcome.statusError !== null && (
+            <span className="basis-full text-xs">
+              {t('cockpit.startProgress.statusFailed', { error: outcome.statusError })}
+            </span>
+          )}
         </p>
       ) : (
         <div className="grid gap-2">
+          {(outcome?.state === 'running' || outcome?.state === 'failed') && (
+            <StartProgress steps={steps} running={outcome.state === 'running'} />
+          )}
           {outcome?.state === 'failed' && (
             <div className="flex flex-wrap items-center gap-2">
               <p role="alert" className="min-w-0 flex-1 text-sm text-destructive">

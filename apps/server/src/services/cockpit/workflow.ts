@@ -8,7 +8,10 @@ import {
   type StackSuggestLink,
   type StackSuggestResult,
   type CardContentPreview,
+  AGENT_LABELS,
   type CardStartAttachment,
+  type CardStartStage,
+  type CardStartStatus,
   type CommitMessageResult,
   type DeckSource,
   type ExplainThreadChatResult,
@@ -22,6 +25,7 @@ import {
   isConversationKind,
 } from '@relay/shared';
 import type { ConfigStore } from '../../config/store';
+import type { EventBus } from '../../sync/eventBus';
 import type { AppDb } from '../../db';
 import { cardBodies, links, mrs, reviewDecks } from '../../db/schema';
 import { idKey } from '../familyTree';
@@ -172,6 +176,10 @@ export class CockpitWorkflowService {
         kind: 'card' | 'thread' | 'finding' | 'mr';
         refId: string;
       }) => void;
+      /** Carries card start progress (`card.start.progress`) to the dialog that asked for it. */
+      bus?: EventBus;
+      /** Moves the card to In Progress once its agent session started (or its branch is ready, with no agent). */
+      markInProgress?: (cardId: string) => Promise<CardStartStatus>;
     },
   ) {}
 
@@ -1126,12 +1134,31 @@ export class CockpitWorkflowService {
      * branch is then linked to the card, since the formula no longer matches it.
      */
     branchName?: string;
+    /** The dialog's id for this start: each step is sent as a `card.start.progress` event with it. */
+    progressId?: string;
   }): Promise<{
     branch: string;
     sessionId: string | null;
     workspaceId: string;
     worktree: boolean;
+    /** Moving the card to In Progress, after the start. Null when the server cannot write Notion here. */
+    status: CardStartStatus | null;
   }> {
+    const progress = (stage: CardStartStage, detail?: string) => {
+      if (!input.progressId) return;
+      this.d.bus?.emit({
+        type: 'card.start.progress',
+        startId: input.progressId,
+        stage,
+        ...(detail ? { detail: detail.slice(0, 255) } : {}),
+      });
+    };
+    const markStarted = async (): Promise<CardStartStatus | null> => {
+      if (!this.d.markInProgress) return null;
+      progress('status');
+      return this.d.markInProgress(input.cardId);
+    };
+    progress('checking');
     const card = listCards(this.d.store).find((c) => c.id === input.cardId);
     if (!card) throw new ActionError(404, 'card_not_found', 'Card not found.');
     const override = input.branchName?.trim() || undefined;
@@ -1150,7 +1177,9 @@ export class CockpitWorkflowService {
     let started: { replaced: boolean; reused?: boolean };
     const existing = input.existing ?? (input.replace ? 'replace' : undefined);
     const isolate = input.worktree === 'auto' && (await this.busy(input.workspaceId));
+    const fromBase = existing === 'reuse' ? branch : input.base;
     if (isolate) {
+      progress('worktree', fromBase);
       const wt = await this.d.workspaces.addWorktree(
         input.workspaceId,
         branch,
@@ -1161,6 +1190,7 @@ export class CockpitWorkflowService {
       started = wt;
     } else {
       await this.refuseWhileAgentRuns(input.workspaceId);
+      progress('branch', fromBase);
       started = await this.d.host.wsStartBranch(
         this.d.workspaces.ref(input.workspaceId),
         branch,
@@ -1173,12 +1203,17 @@ export class CockpitWorkflowService {
       const repoId = this.d.workspaces.get(input.workspaceId).repoId;
       if (repoId) setCardLink(this.d.config, repoId, branch, card.id);
     }
-    if (!input.agent) return { ...done, sessionId: null };
+    if (!input.agent) {
+      const status = await markStarted();
+      progress('done');
+      return { ...done, sessionId: null, status };
+    }
 
     // The card body: a Notion failure never blocks the start, the agent is told and can ask.
     let content: CardContent | null = null;
     let bodyError: string | null = this.d.cardContent ? null : 'Notion is not configured';
     if (this.d.cardContent) {
+      progress('card');
       try {
         content = await this.d.cardContent.read(card);
       } catch (e) {
@@ -1195,6 +1230,7 @@ export class CockpitWorkflowService {
     const attachments: { path: string; source: BriefSource; label: string }[] = [];
     const failed: string[] = [];
     if (content && this.d.cardContent && content.assets.length > 0) {
+      progress('assets', String(content.assets.length));
       const dl = await this.d.cardContent.downloadAssets(content);
       for (const f of dl.failed)
         failed.push(`${f.ref.kind} ${f.ref.n} from the card (${f.reason})`);
@@ -1211,6 +1247,7 @@ export class CockpitWorkflowService {
         }
       }
     }
+    progress('brief');
     await this.saveBrief(ref, group, {
       figmaOwner: card.id,
       figmaTargets: this.figmaTargets(card.id, content, input.figmaUrl ?? null),
@@ -1226,6 +1263,7 @@ export class CockpitWorkflowService {
         refId: card.id,
       });
 
+    progress('agent', AGENT_LABELS[input.agent]);
     const s = await this.d.sessions.start(
       {
         workspaceId: workspaceId,
@@ -1238,6 +1276,7 @@ export class CockpitWorkflowService {
     );
     // Cursor runs in its TUI, which needs a moment to draw before the first prompt.
     if (input.agent === 'cursor') await new Promise((r) => setTimeout(r, 2_500));
+    progress('prompt');
     await this.d.sessions.prompt(
       s.id,
       cardStartPrompt({
@@ -1257,7 +1296,9 @@ export class CockpitWorkflowService {
         stackedOn: input.stackedOn ?? null,
       }),
     );
-    return { ...done, sessionId: s.id };
+    const status = await markStarted();
+    progress('done');
+    return { ...done, sessionId: s.id, status };
   }
 }
 

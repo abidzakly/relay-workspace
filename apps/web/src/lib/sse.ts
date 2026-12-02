@@ -148,6 +148,7 @@ export function invalidationsFor(event: AppEvent): Invalidation {
     case 'release.done':
     case 'mr.activity': // `mrs.changed` carries the cache change
     case 'job.log':
+    case 'card.start.progress':
     case 'ping':
       return [];
     default: {

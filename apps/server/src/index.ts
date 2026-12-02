@@ -395,6 +395,8 @@ async function main(): Promise<void> {
     figma,
     figmaSnapshots,
     onAttachments: (a) => recordAttachments(app, a),
+    bus,
+    markInProgress: (cardId) => cardActions.markInProgress(cardId),
   });
   // Stacked bulk starts: a card waits for its parent card's branch to be pushed, then starts from it.
   const startQueue = new CardStartQueueService({ store: app, workflow, workspaces, log, bus });
