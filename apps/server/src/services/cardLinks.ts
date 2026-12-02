@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import type { Card } from '@relay/shared';
+import { isSafeBranchName, type Card } from '@relay/shared';
 import type { ConfigStore } from '../config/store';
 import type { AppDb } from '../db';
 import { settings } from '../db/schema';
@@ -38,6 +38,21 @@ export function linkedCardId(app: AppDb, branch: string, repoId?: string): strin
   if (repoId) return links[repoId]?.[branch] ?? null;
   for (const byBranch of Object.values(links)) if (byBranch[branch]) return byBranch[branch]!;
   return null;
+}
+
+/**
+ * The branch a card works on: its Branch formula, unless that is not a valid git branch name. The card was then
+ * started on a corrected name, linked to it in Relay, and that link is the branch.
+ */
+export function branchOfCard(app: AppDb, card: Card, repoId?: string): string | null {
+  const formula = card.branchName?.trim() || null;
+  if (formula && isSafeBranchName(formula)) return formula;
+  const links = readCardLinks(app);
+  const scopes = repoId ? [links[repoId] ?? {}] : Object.values(links);
+  for (const byBranch of scopes) {
+    for (const [branch, id] of Object.entries(byBranch)) if (id === card.id) return branch;
+  }
+  return formula;
 }
 
 /**

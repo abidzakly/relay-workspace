@@ -6,14 +6,12 @@ import { Link } from 'react-router';
 import {
   AGENT_LABELS,
   isSafeBranchName,
-  suggestBranchName,
   type AgentKind,
   type StateCard,
   type Workspace,
 } from '@relay/shared';
 import { useInstalledAgents } from '@/lib/agentPicker';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import {
   Dialog,
   DialogContent,
@@ -43,6 +41,8 @@ import {
   mergeBriefs,
   type Brief,
 } from './CardBrief';
+import { BranchFix } from './BranchFix';
+import { branchOverrideFor, readDraft, writeDraft } from './startDraft';
 import { ExistingBranchPrompt, type ExistingBranchChoice } from './ExistingBranchPrompt';
 import { Spinner } from '@/components/loading';
 import { useReducedMotion } from '@/workspace/useMedia';
@@ -86,30 +86,6 @@ interface Row {
    * ending in ".", say). Prefilled with the closest valid name; the user can edit it. null = the card's name is fine.
    */
   branchOverride: string | null;
-}
-
-/** The instructions typed for a card, kept until it starts, so a failed start or a closed dialog does not lose them. */
-const draftKey = (cardId: string) => `relay.cardBrief.draft.${cardId}`;
-function readDraft(cardId: string): string {
-  try {
-    return localStorage.getItem(draftKey(cardId)) ?? '';
-  } catch {
-    return '';
-  }
-}
-function writeDraft(cardId: string, text: string): void {
-  try {
-    if (text.trim()) localStorage.setItem(draftKey(cardId), text);
-    else localStorage.removeItem(draftKey(cardId));
-  } catch {
-    // Storage full or blocked: the draft is only a convenience.
-  }
-}
-
-function branchOverrideFor(card: StateCard): string | null {
-  const name = card.branchName?.trim();
-  if (!name || isSafeBranchName(name)) return null;
-  return suggestBranchName(name) ?? '';
 }
 
 /** The branch the card starts on. */
@@ -790,23 +766,12 @@ function BulkRow({
       </div>
       {row.branchOverride !== null &&
         (outcome === undefined || outcome.state === 'waiting' || outcome.state === 'failed') && (
-          <div className="grid gap-1">
-            <p className="text-xs text-muted-foreground">{t('cockpit.bulkStart.row.badBranch')}</p>
-            <Input
-              aria-label={t('cockpit.bulkStart.row.branchLabel', { title: row.card.title })}
-              aria-invalid={!isSafeBranchName(row.branchOverride)}
-              className="font-mono text-xs"
-              value={row.branchOverride}
-              disabled={locked}
-              spellCheck={false}
-              onChange={(e) => onChange({ branchOverride: e.target.value })}
-            />
-            {!isSafeBranchName(row.branchOverride) && (
-              <p className="text-xs text-destructive">
-                {t('cockpit.bulkStart.row.branchStillBad')}
-              </p>
-            )}
-          </div>
+          <BranchFix
+            title={row.card.title}
+            value={row.branchOverride}
+            disabled={locked}
+            onChange={(branchOverride) => onChange({ branchOverride })}
+          />
         )}
       {outcome?.state === 'asking' ? (
         <ExistingBranchPrompt
