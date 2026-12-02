@@ -1,7 +1,7 @@
 import { ListPlus, Rocket, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { type Workspace, type AgentKind } from '@relay/shared';
+import { isSafeBranchName, type Workspace, type AgentKind } from '@relay/shared';
 import { agentOptions, useInstalledAgents } from '@/lib/agentPicker';
 import { PickRow, PickTag } from '@/components/PickRow';
 import { Button } from '@/components/ui/button';
@@ -34,7 +34,9 @@ import {
   figmaWriteRequest,
   type Brief,
 } from './CardBrief';
+import { BranchFix } from './BranchFix';
 import { DirtyTreePanel } from './DirtyTreePanel';
+import { branchOverrideFor, readDraft, writeDraft } from './startDraft';
 import { ExistingBranchPrompt } from './ExistingBranchPrompt';
 import { Spinner } from '@/components/loading';
 import { OrderModePicker, OrderTargetList, useOrderTargets, type OrderMode } from './RunningOrder';
@@ -89,11 +91,23 @@ export function StartCardDialog({
   const [brief, setBrief] = useState<Brief>(EMPTY_BRIEF);
   const [encoding, setEncoding] = useState(false);
   const [encodeError, setEncodeError] = useState<string | null>(null);
-  // Instructions and files belong to one card.
+  /** A corrected branch name when the card's own is not a valid git branch name; null = the card's is fine. */
+  const [branchOverride, setBranchOverride] = useState<string | null>(null);
+  const branchOk = branchOverride === null || isSafeBranchName(branchOverride);
+  const branch = branchOverride ?? card?.branchName ?? '';
+  // Instructions and files belong to one card. Typed instructions come back from the card's draft.
   useEffect(() => {
-    setBrief(EMPTY_BRIEF);
+    setBrief(cardId ? { ...EMPTY_BRIEF, extraPrompt: readDraft(cardId) } : EMPTY_BRIEF);
     setEncodeError(null);
   }, [cardId, open]);
+  useEffect(() => {
+    setBranchOverride(branchOverrideFor(card));
+  }, [card?.id, card?.branchName, open]);
+  /** Typing updates the card's draft, kept until the card has started. */
+  const changeBrief = (b: Brief) => {
+    setBrief(b);
+    if (cardId) writeDraft(cardId, b.extraPrompt);
+  };
 
   // A card from the Board opens in the workspace of its repo.
   useEffect(() => {
@@ -172,6 +186,7 @@ export function StartCardDialog({
   const launch = (extra: Awaited<ReturnType<typeof withBrief>>, existing?: 'replace' | 'reuse') => {
     if (!card || !extra) return;
     const done = (sessionId: string | null, ws: string) => {
+      writeDraft(card.id, '');
       onStarted(sessionId, ws);
       onClose();
     };
@@ -183,6 +198,7 @@ export function StartCardDialog({
           parentCardId: target.cardId,
           workspaceId,
           agent,
+          ...(branchOverride ? { branchName: branchOverride } : {}),
           ...extra,
         },
         { onSuccess: () => done(null, workspaceId) },
@@ -195,6 +211,7 @@ export function StartCardDialog({
       workspaceId,
       base,
       agent: agent || null,
+      ...(branchOverride ? { branchName: branchOverride } : {}),
       ...(existing ? { existing } : {}),
       ...extra,
     };
@@ -217,7 +234,7 @@ export function StartCardDialog({
     launch(await withBrief(), existing);
 
   const go = async () => {
-    if (!card || (needsBase && !base) || !targetOk) return;
+    if (!card || (needsBase && !base) || !targetOk || !branchOk) return;
     // Files are read before the status write: a bad file must not leave the card In Progress with no agent.
     const extra = await withBrief();
     if (!extra) return;
@@ -296,6 +313,14 @@ export function StartCardDialog({
               )}
             </ul>
           </>
+        )}
+        {card && branchOverride !== null && (
+          <BranchFix
+            title={card.title}
+            value={branchOverride}
+            disabled={busy}
+            onChange={setBranchOverride}
+          />
         )}
         <div className="grid gap-2 sm:grid-cols-2">
           <label className="grid gap-1 text-xs text-muted-foreground">
@@ -404,7 +429,7 @@ export function StartCardDialog({
           <CardBrief
             cardId={card?.id ?? null}
             value={brief}
-            onChange={setBrief}
+            onChange={changeBrief}
             disabled={busy}
             agent={agent}
           />
@@ -412,6 +437,7 @@ export function StartCardDialog({
         <Button
           disabled={
             !card?.branchName ||
+            !branchOk ||
             (needsBase && !base) ||
             !targetOk ||
             (mode === 'after' && !agent) ||
@@ -442,9 +468,9 @@ export function StartCardDialog({
             onCleared={() => void startAfterClean()}
           />
         )}
-        {branchExists && card?.branchName && base && (
+        {branchExists && branch && base && (
           <ExistingBranchPrompt
-            branch={card.branchName}
+            branch={branch}
             base={base}
             disabled={busy}
             onChoose={(existing) => void startWithExisting(existing)}

@@ -141,7 +141,7 @@ export class SessionStacksService {
       childWorkspaceId: target.workspaceId,
       parentCardId: card.id,
       parentTitle: card.title,
-      parentBranch,
+      parentBranch: res.branch,
       parentWorkspaceId: start.workspaceId,
       state: 'waiting',
       error: null,
@@ -150,7 +150,7 @@ export class SessionStacksService {
     };
     this.links = [...this.links.filter((l) => l.childSessionId !== target.id), link];
     this.save();
-    this.d.log.info({ child: target.id, parent: parentBranch }, 'card inserted before a session');
+    this.d.log.info({ child: target.id, parent: res.branch }, 'card inserted before a session');
     await this.tell(link, holdText(link)).catch((e: Error) =>
       this.d.log.warn({ id: target.id, err: e.message }, 'telling the session failed'),
     );

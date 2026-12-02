@@ -6,6 +6,7 @@ import { cardStartQueue } from '../../db/schema';
 import type { EventBus } from '../../sync/eventBus';
 import type { Logger } from '../../util/logger';
 import { ActionError } from '../actionError';
+import { branchOfCard } from '../cardLinks';
 import { listCards } from '../notionStore';
 import { branchPushed } from './branchPushed';
 import type { CockpitWorkflowService } from './workflow';
@@ -185,7 +186,7 @@ export class CardStartQueueService {
       cardTitle: card?.title ?? 'Card',
       parentCardId: r.parentCardId,
       parentTitle: parent?.title ?? 'Card',
-      parentBranch: parent?.branchName?.trim() || null,
+      parentBranch: parent ? branchOfCard(this.d.store, parent) : null,
       workspaceId: r.workspaceId,
       agent: (r.payload as Payload).agent,
       status: r.status as QueuedCardStart['status'],
@@ -198,11 +199,10 @@ export class CardStartQueueService {
   }
 
   private parentPushed(row: Row): boolean {
-    const branch = listCards(this.d.store)
-      .find((c) => c.id === row.parentCardId)
-      ?.branchName?.trim();
+    const parent = listCards(this.d.store).find((c) => c.id === row.parentCardId);
     try {
       const repoId = this.d.workspaces.get(row.workspaceId).repoId;
+      const branch = parent ? branchOfCard(this.d.store, parent, repoId ?? undefined) : null;
       return !!branch && !!repoId && branchPushed(this.d.store, repoId, branch);
     } catch {
       return false;
@@ -235,7 +235,7 @@ export class CardStartQueueService {
   private async run(row: Row, fromOrigin: boolean): Promise<void> {
     const cards = listCards(this.d.store);
     const parent = cards.find((c) => c.id === row.parentCardId);
-    const parentBranch = parent?.branchName?.trim();
+    const parentBranch = parent ? (branchOfCard(this.d.store, parent) ?? undefined) : undefined;
     const set = (patch: Partial<Row>) => {
       this.d.store.db
         .update(cardStartQueue)
