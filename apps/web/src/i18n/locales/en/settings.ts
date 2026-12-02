@@ -164,6 +164,12 @@ export const settings = {
     onApprovalLabel: 'When a plan is approved',
     switchAsk: 'Ask me which model',
     switchAuto: 'Switch automatically',
+    whilePlanning: 'While planning',
+    whilePlanningLabel: 'Permission asks while the agent plans',
+    planAsk: 'Ask before each action',
+    planAllow: 'Allow everything',
+    planAllowHint:
+      'The agent no longer asks before reading tools or running commands while it plans, including commands that change files. You still approve the plan. Applies to sessions started from now on.',
     cursorHint: 'Cursor has no approval hook, so it keeps one model.',
     cursorModel: 'Cursor model',
   },

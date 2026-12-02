@@ -33,6 +33,7 @@ export const PersistedSpecSchema = z.object({
   execModel: z.string().optional(),
   execEffort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
   execSwitch: z.enum(['ask', 'auto']).optional(),
+  planPermissions: z.enum(['ask', 'allow']).optional(),
   /** The CLI's own session (Claude) or chat (Cursor) id: `--resume`. */
   resumeId: z.string().max(128).optional(),
   mode: z.enum(CONVERSATION_MODES).optional(),

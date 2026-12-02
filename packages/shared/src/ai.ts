@@ -212,6 +212,11 @@ export const AgentModelsSchema = z.object({
   execEffort: AgentEffortSchema.default('medium'),
   /** On Approve: `ask` offers the execution model next to "keep the plan model"; `auto` switches silently. */
   execSwitch: z.enum(['ask', 'auto']).default('ask'),
+  /**
+   * Claude, while planning: `ask` shows each permission ask (Allow / Deny); `allow` allows them all, like after an
+   * approved plan. The plan itself and the agent's questions are always asked.
+   */
+  planPermissions: z.enum(['ask', 'allow']).default('ask'),
   cursorModel: AgentModelIdSchema.default('composer-2.5-fast'),
   /** Codex session model; unset = the CLI's own default (the list comes from the Codex login). */
   codexModel: AgentModelIdSchema.optional(),

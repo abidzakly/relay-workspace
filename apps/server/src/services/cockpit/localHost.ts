@@ -281,6 +281,7 @@ export class LocalCockpitHost implements CockpitHost {
       execModel: opts.execModel,
       execEffort: opts.execEffort,
       execSwitch: opts.execSwitch,
+      planPermissions: opts.planPermissions,
       title: opts.title,
       cardId: opts.cardId,
     });

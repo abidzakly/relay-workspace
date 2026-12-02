@@ -150,6 +150,8 @@ export class CockpitSessionService {
         parsed.execEffort ??= cfg.execEffort;
         parsed.execSwitch ??= cfg.execSwitch;
       }
+      // Not tied to a model: kept on another provider too.
+      if (parsed.kind === 'claude') parsed.planPermissions ??= cfg.planPermissions;
     }
     const claudeBackend = parsed.kind === 'claude' ? (this.d.claudeBackend?.() ?? null) : null;
     if (claudeBackend) {
@@ -178,6 +180,7 @@ export class CockpitSessionService {
         execModel: parsed.execModel,
         execEffort: parsed.execEffort,
         execSwitch: parsed.execSwitch,
+        planPermissions: parsed.planPermissions,
         figma,
         ...(claudeBackend ? { claudeBackend } : {}),
         ...(card ? { title: card.title, cardId: card.id } : {}),

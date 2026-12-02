@@ -182,6 +182,8 @@ export interface StartInput {
   execModel?: string | undefined;
   execEffort?: AgentEffort | undefined;
   execSwitch?: 'ask' | 'auto' | undefined;
+  /** `claude`: `allow` allows permission asks while planning too. */
+  planPermissions?: 'ask' | 'allow' | undefined;
   /** Shown in the session list (the card title for a card's agent). Unset = the program's name. */
   title?: string | undefined;
   /** `claude`: run on this provider instead of the Anthropic login (its token goes in the env, never to disk). */
@@ -924,6 +926,7 @@ export class SessionManager {
             ...(i.execModel ? { execModel: i.execModel } : {}),
             ...(i.execEffort ? { execEffort: i.execEffort } : {}),
             ...(i.execSwitch ? { execSwitch: i.execSwitch } : {}),
+            ...(i.planPermissions ? { planPermissions: i.planPermissions } : {}),
             ...(i.claudeBackend && i.kind === 'claude'
               ? { backend: i.claudeBackend.provider }
               : {}),
@@ -1093,6 +1096,7 @@ export class SessionManager {
                       ...(i.execModel ? { execModel: i.execModel } : {}),
                       ...(i.execEffort ? { execEffort: i.execEffort } : {}),
                       ...(i.execSwitch ? { execSwitch: i.execSwitch } : {}),
+                      ...(i.planPermissions ? { planPermissions: i.planPermissions } : {}),
                       ...(resume?.mode ? { startMode: resume.mode } : {}),
                     })
                   : this.pty!.spawn(ptyCmd.file, ptyCmd.args, {
@@ -1255,6 +1259,7 @@ export class SessionManager {
         execModel: spec.execModel,
         execEffort: spec.execEffort,
         execSwitch: spec.execSwitch,
+        planPermissions: spec.planPermissions,
       },
       { id: spec.resumeId, mode: spec.mode },
     );

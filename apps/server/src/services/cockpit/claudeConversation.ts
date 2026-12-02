@@ -152,6 +152,8 @@ export interface ClaudeConversationOptions {
   execEffort?: string;
   /** `ask` (default): the user picks at Approve. `auto`: switch silently. */
   execSwitch?: 'ask' | 'auto';
+  /** `allow`: permission asks are allowed while planning too, not only after an approved plan. */
+  planPermissions?: 'ask' | 'allow';
   /** The mode the CLI was started in (`--permission-mode`). Default `plan`. */
   startMode?: ConversationMode;
   /** Tests inject a fake child. */
@@ -177,6 +179,7 @@ export class ClaudeConversation implements NodePtyProcess {
   private readonly execModel: string | undefined;
   private readonly execEffort: string | undefined;
   private readonly execSwitch: 'ask' | 'auto';
+  private readonly planPermissions: 'ask' | 'allow';
   private dataListener: ((data: string) => void) | null = null;
   private exitListener: ((e: { exitCode: number }) => void) | null = null;
   private statusListener: ((s: ConversationStatus) => void) | null = null;
@@ -207,6 +210,7 @@ export class ClaudeConversation implements NodePtyProcess {
     this.execModel = o.execModel;
     this.execEffort = o.execEffort;
     this.execSwitch = o.execSwitch ?? 'ask';
+    this.planPermissions = o.planPermissions ?? 'ask';
     this.mode = o.startMode ?? 'plan';
     const start =
       o.spawnChild ??
@@ -559,8 +563,9 @@ export class ClaudeConversation implements NodePtyProcess {
     if (ev.ask === 'plan' && this.execModel && this.execSwitch === 'ask') {
       ev.exec = { model: this.execModel, effort: this.execEffort ?? null };
     }
-    if (ev.ask === 'permission' && this.mode !== 'plan') {
-      // Past the plan the user does not want to approve each action. The tool still shows in the document.
+    if (ev.ask === 'permission' && (this.mode !== 'plan' || this.planPermissions === 'allow')) {
+      // Past the plan the user does not want to approve each action, nor while planning when Settings say so
+      // ("While planning: Allow everything"). The tool still shows in the document.
       this.send({
         type: 'control_response',
         response: {

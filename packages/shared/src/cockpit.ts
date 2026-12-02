@@ -304,6 +304,8 @@ export const SessionStartSchema = z
     execModel: AgentModelIdSchema.optional(),
     execEffort: AgentEffortSchema.optional(),
     execSwitch: z.enum(['ask', 'auto']).optional(),
+    /** `claude`: `allow` allows permission asks while planning too. */
+    planPermissions: z.enum(['ask', 'allow']).optional(),
     /**
      * `claude`: the Figma bridge tools. Omitted = read-only tools; `false` = none; `{ write: true }` also offers the
      * tools that edit the Figma file (each call still asks the user).

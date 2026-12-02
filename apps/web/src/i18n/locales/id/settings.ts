@@ -166,6 +166,12 @@ export const settings: Messages<typeof en> = {
     onApprovalLabel: 'Saat rencana disetujui',
     switchAsk: 'Tanya saya modelnya',
     switchAuto: 'Pindah otomatis',
+    whilePlanning: 'Saat merencanakan',
+    whilePlanningLabel: 'Permintaan izin saat agent merencanakan',
+    planAsk: 'Tanya sebelum tiap aksi',
+    planAllow: 'Izinkan semuanya',
+    planAllowHint:
+      'Agent tidak lagi bertanya sebelum memakai tool atau menjalankan perintah saat merencanakan, termasuk perintah yang mengubah berkas. Anda tetap menyetujui rencananya. Berlaku untuk sesi yang dimulai mulai sekarang.',
     cursorHint: 'Cursor tidak punya hook persetujuan, jadi memakai satu model.',
     cursorModel: 'Model Cursor',
   },
