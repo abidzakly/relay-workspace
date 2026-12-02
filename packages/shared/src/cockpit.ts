@@ -396,3 +396,27 @@ export interface SessionStackLink {
   error: string | null;
   createdAt: number;
 }
+
+/** The steps of a card start, reported live as `card.start.progress` events so the dialog can show them. */
+export const CARD_START_STAGES = [
+  'checking',
+  'worktree',
+  'branch',
+  'card',
+  'assets',
+  'brief',
+  'agent',
+  'prompt',
+  'status',
+  'done',
+] as const;
+export const CardStartStageSchema = z.enum(CARD_START_STAGES);
+export type CardStartStage = z.infer<typeof CardStartStageSchema>;
+
+/** Moving the card to In Progress, done by the server once the agent session started. Never fails the start. */
+export interface CardStartStatus {
+  outcome: 'updated' | 'unchanged' | 'failed';
+  /** The status Notion has now, or null when the write failed before a read. */
+  status: string | null;
+  error: string | null;
+}

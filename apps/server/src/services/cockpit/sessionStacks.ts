@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { ConversationCommand, SessionStackLink } from '@relay/shared';
+import type { CardStartStatus, ConversationCommand, SessionStackLink } from '@relay/shared';
 import { z } from 'zod';
 import type { AppDb } from '../../db';
 import type { EventBus } from '../../sync/eventBus';
@@ -98,6 +98,7 @@ export class SessionStacksService {
     link: SessionStackLink;
     sessionId: string | null;
     workspaceId: string;
+    status: CardStartStatus | null;
   }> {
     const { beforeSessionId, ...start } = input;
     const target = (await this.d.sessions.list()).find((s) => s.id === beforeSessionId);
@@ -156,7 +157,12 @@ export class SessionStacksService {
     );
     void this.check();
     const { parentWorkspaceId: _p, updatedAt: _u, ...view } = link;
-    return { link: view, sessionId: res.sessionId, workspaceId: res.workspaceId };
+    return {
+      link: view,
+      sessionId: res.sessionId,
+      workspaceId: res.workspaceId,
+      status: res.status,
+    };
   }
 
   /** Drops a link: the session is free to go on (or to stay on its old base). */

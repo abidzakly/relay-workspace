@@ -111,6 +111,22 @@ export const cockpit: Messages<typeof en> = {
       runningOption: '{{title}} · {{phase}}',
     },
   },
+  startProgress: {
+    label: 'Progres start',
+    checking: 'Memeriksa kartu dan workspace',
+    worktree:
+      'Workspace sedang dipakai: mengambil versi terbaru dan membuat worktree dari {{detail}}',
+    branch: 'Mengambil versi terbaru dan membuat branch dari {{detail}}',
+    card: 'Membaca kartu dari Notion',
+    assets: 'Mengunduh gambar dan berkas kartu',
+    brief: 'Menyiapkan Figma dan berkas Anda',
+    agent: 'Menjalankan {{detail}}',
+    prompt: 'Mengirim brief ke agent',
+    status: 'Memindahkan kartu ke In Progress',
+    done: 'Dimulai',
+    statusFailed: 'Agent sudah jalan, tetapi kartu tidak dipindah ke In Progress: {{error}}',
+    close: 'Tutup',
+  },
   startCard: {
     title: 'Mulai kartu',
     titleResume: 'Lanjutkan kartu',

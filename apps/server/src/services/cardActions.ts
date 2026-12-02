@@ -14,6 +14,7 @@ import {
   type CardStatusRequest,
   type CardStatusResult,
   type CardWritePreview,
+  type CardStartStatus,
   type MrCreateNotion,
   type Fix,
   type SyncFixRequest,
@@ -341,6 +342,56 @@ export class CardActions {
       }
       if (norm(before.name) === norm(to) || norm(before.name) === 'completed') {
         return { outcome: 'already_completed', status: before.name, error: null };
+      }
+      if (this.writing.has(id)) {
+        return {
+          outcome: 'failed',
+          status: before.name,
+          error: 'A change to this card is in progress',
+        };
+      }
+      this.writing.add(id);
+      try {
+        const target = await this.resolveTarget(to);
+        const out = await this.guarded(id, before, target, { action: 'card.status' });
+        return { outcome: 'updated', status: out.after, error: null };
+      } finally {
+        this.writing.delete(id);
+      }
+    } catch (e) {
+      return {
+        outcome: 'failed',
+        status: null,
+        error: e instanceof Error ? e.message : 'Could not update the Notion card',
+      };
+    }
+  }
+
+  /**
+   * A card start already confirmed this write (the user pressed Start), and runs it only once the agent session has
+   * started. Sets the card to In Progress unless it already is. A failure is returned, never thrown: the agent runs.
+   */
+  async markInProgress(rawId: string): Promise<CardStartStatus> {
+    try {
+      const { id } = this.cachedCard(rawId);
+      if (this.d.config.isDryRun()) {
+        return {
+          outcome: 'failed',
+          status: null,
+          error: 'Dry-run is on, so the Notion card was left unchanged.',
+        };
+      }
+      const to = this.canonicalStatus('In Progress');
+      const before = await this.readBefore(id);
+      if (before.archived) {
+        return {
+          outcome: 'failed',
+          status: before.name,
+          error: 'This card is archived or in the trash',
+        };
+      }
+      if (norm(before.name) === norm(to)) {
+        return { outcome: 'unchanged', status: before.name, error: null };
       }
       if (this.writing.has(id)) {
         return {

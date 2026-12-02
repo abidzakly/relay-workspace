@@ -15,7 +15,6 @@ import {
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { ApiError, describeError } from '@/lib/api';
-import { useApplyWrite, usePreviewWrite } from '@/lib/cardApi';
 import { useSettings } from '@/lib/settingsApi';
 import { useStateSnapshot } from '@/lib/stateApi';
 import { GeneratedBy } from '@/components/GeneratedBy';
@@ -25,6 +24,7 @@ import {
   useCardStart,
   useEnqueueCardStart,
   useInsertBefore,
+  useStartProgress,
 } from '@/lib/workflowApi';
 import {
   briefAttachments,
@@ -36,6 +36,7 @@ import {
 } from './CardBrief';
 import { BranchFix } from './BranchFix';
 import { DirtyTreePanel } from './DirtyTreePanel';
+import { StartProgress } from './StartProgress';
 import { branchOverrideFor, readDraft, writeDraft } from './startDraft';
 import { ExistingBranchPrompt } from './ExistingBranchPrompt';
 import { Spinner } from '@/components/loading';
@@ -66,8 +67,6 @@ export function StartCardDialog({
 }) {
   const { t } = useTranslation();
   const state = useStateSnapshot();
-  const preview = usePreviewWrite();
-  const apply = useApplyWrite();
   const direct = useCardStart();
   const enqueue = useEnqueueCardStart();
   const insert = useInsertBefore();
@@ -91,6 +90,11 @@ export function StartCardDialog({
   const [brief, setBrief] = useState<Brief>(EMPTY_BRIEF);
   const [encoding, setEncoding] = useState(false);
   const [encodeError, setEncodeError] = useState<string | null>(null);
+  /** The id of the start in flight, for its live steps. */
+  const [progressId, setProgressId] = useState<string | null>(null);
+  const steps = useStartProgress(progressId);
+  /** Started, but the card could not be moved to In Progress: said here before the dialog closes. */
+  const [statusError, setStatusError] = useState<string | null>(null);
   /** A corrected branch name when the card's own is not a valid git branch name; null = the card's is fine. */
   const [branchOverride, setBranchOverride] = useState<string | null>(null);
   const branchOk = branchOverride === null || isSafeBranchName(branchOverride);
@@ -99,6 +103,8 @@ export function StartCardDialog({
   useEffect(() => {
     setBrief(cardId ? { ...EMPTY_BRIEF, extraPrompt: readDraft(cardId) } : EMPTY_BRIEF);
     setEncodeError(null);
+    setProgressId(null);
+    setStatusError(null);
   }, [cardId, open]);
   useEffect(() => {
     setBranchOverride(branchOverrideFor(card));
@@ -149,7 +155,7 @@ export function StartCardDialog({
       )
       .slice(0, 40);
   }, [allCards, filter, workspace.repoId]);
-  const busy = encoding || preview.isPending || apply.isPending || start.isPending;
+  const busy = encoding || start.isPending;
   const targets = useOrderTargets(cardId, workspace.repoId ?? null);
   const target = targets.find((x) => x.cardId === targetCardId) ?? null;
   const targetOk =
@@ -185,10 +191,19 @@ export function StartCardDialog({
   /** The start for the chosen order. `existing` answers a branch clash; a dirty tree was cleaned before a retry. */
   const launch = (extra: Awaited<ReturnType<typeof withBrief>>, existing?: 'replace' | 'reuse') => {
     if (!card || !extra) return;
-    const done = (sessionId: string | null, ws: string) => {
+    const id = crypto.randomUUID();
+    setProgressId(id);
+    setStatusError(null);
+    const done = (
+      sessionId: string | null,
+      ws: string,
+      status?: { outcome: string; error: string | null } | null,
+    ) => {
       writeDraft(card.id, '');
       onStarted(sessionId, ws);
-      onClose();
+      // The agent runs; a status that did not move is said before closing.
+      if (status?.outcome === 'failed') setStatusError(status.error ?? '');
+      else onClose();
     };
     if (mode === 'after') {
       if (!target || !agent) return;
@@ -211,6 +226,9 @@ export function StartCardDialog({
       workspaceId,
       base,
       agent: agent || null,
+      // A busy workspace (an agent runs there, or it has changes) gives the card a worktree of its own.
+      worktree: 'auto' as const,
+      progressId: id,
       ...(branchOverride ? { branchName: branchOverride } : {}),
       ...(existing ? { existing } : {}),
       ...extra,
@@ -219,11 +237,11 @@ export function StartCardDialog({
       if (!target?.sessionId) return;
       insert.mutate(
         { ...body, beforeSessionId: target.sessionId },
-        { onSuccess: (r) => done(r.sessionId, r.workspaceId) },
+        { onSuccess: (r) => done(r.sessionId, r.workspaceId, r.status) },
       );
       return;
     }
-    direct.mutate(body, { onSuccess: (r) => done(r.sessionId, workspaceId) });
+    direct.mutate(body, { onSuccess: (r) => done(r.sessionId, r.workspaceId, r.status) });
   };
 
   /** After the tree was stashed or discarded: the status write (if any) already ran, so only the start is retried. */
@@ -233,26 +251,13 @@ export function StartCardDialog({
   const startWithExisting = async (existing: 'replace' | 'reuse') =>
     launch(await withBrief(), existing);
 
+  /** The card moves to In Progress on the server, once its agent has started. */
   const go = async () => {
     if (!card || (needsBase && !base) || !targetOk || !branchOk) return;
-    // Files are read before the status write: a bad file must not leave the card In Progress with no agent.
+    // Files are read first: a bad file must not leave a half-started card.
     const extra = await withBrief();
     if (!extra) return;
-    const begin = () => launch(extra);
-    if (/in progress/i.test(card.status ?? '')) return begin();
-    preview.mutate(
-      { kind: 'status', cardId: card.id, to: 'In Progress' },
-      {
-        onSuccess: (p) =>
-          apply.mutate(
-            {
-              request: { kind: 'status', cardId: card.id, to: 'In Progress' },
-              confirmToken: p.confirmToken,
-            },
-            { onSuccess: begin },
-          ),
-      },
-    );
+    launch(extra);
   };
 
   return (
@@ -455,10 +460,19 @@ export function StartCardDialog({
           )}
           {mode === 'after' ? t('cockpit.startCard.queue') : t('cockpit.startCard.start')}
         </Button>
-        {(preview.error || apply.error || (start.error && !treeDirty && !branchExists)) && (
-          <p className="text-sm text-destructive">
-            {describeError(preview.error ?? apply.error ?? start.error)}
-          </p>
+        {(busy || start.isError) && <StartProgress steps={steps} running={busy} />}
+        {statusError !== null && (
+          <div className="grid gap-2">
+            <p role="status" className="text-sm text-muted-foreground">
+              {t('cockpit.startProgress.statusFailed', { error: statusError })}
+            </p>
+            <Button variant="outline" onClick={onClose}>
+              {t('cockpit.startProgress.close')}
+            </Button>
+          </div>
+        )}
+        {start.error && !treeDirty && !branchExists && (
+          <p className="text-sm text-destructive">{describeError(start.error)}</p>
         )}
         {encodeError && <p className="text-sm text-destructive">{encodeError}</p>}
         {treeDirty && (

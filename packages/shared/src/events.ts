@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { EpochMsSchema, NotionIdSchema, RepoIdSchema } from './common';
+import { CardStartStageSchema } from './cockpit';
 import { NotificationEventSchema } from './config';
 import { JobModeSchema, JobStatusSchema, JobStepNameSchema } from './jobs';
 
@@ -35,6 +36,14 @@ export const AppEventSchema = z.discriminatedUnion('type', [
     what: z.enum(['ready', 'sessions', 'workspaces', 'queue']),
     /** Session id for `sessions` (agent finished / waits), when one session is meant. */
     id: z.string().max(64).optional(),
+  }),
+  /** One step of a card start: `startId` is the id the start request carried as `progressId`. */
+  z.object({
+    type: z.literal('card.start.progress'),
+    startId: z.string().uuid(),
+    stage: CardStartStageSchema,
+    /** e.g. the base the worktree is made from. */
+    detail: z.string().max(255).optional(),
   }),
   /** Test Bench state of a branch moved (ticks, findings, a run). `runId` when an AI run reports progress. */
   z.object({
