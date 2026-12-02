@@ -119,6 +119,8 @@ export interface SessionStartOpts {
   execModel?: string | undefined;
   execEffort?: AgentEffort | undefined;
   execSwitch?: 'ask' | 'auto' | undefined;
+  /** `claude`: `allow` allows permission asks while planning too. */
+  planPermissions?: 'ask' | 'allow' | undefined;
   /** Shown in the session list: the card title for a card's agent. */
   title?: string | undefined;
   /** The board card the session works on. */

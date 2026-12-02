@@ -168,6 +168,28 @@ export function AiCard({ settings }: { settings: GlobalConfigPublic }) {
                 <option value="auto">{t('settings.aiSessions.switchAuto')}</option>
               </Select>
             </label>
+            <label className="flex flex-wrap items-center gap-3 text-sm">
+              <span className="w-28 text-muted-foreground">
+                {t('settings.aiSessions.whilePlanning')}
+              </span>
+              <Select
+                aria-label={t('settings.aiSessions.whilePlanningLabel')}
+                className="max-w-56"
+                value={settings.agentModels.planPermissions}
+                disabled={save.isPending}
+                onChange={(e) =>
+                  patchModels({ planPermissions: e.target.value as 'ask' | 'allow' })
+                }
+              >
+                <option value="ask">{t('settings.aiSessions.planAsk')}</option>
+                <option value="allow">{t('settings.aiSessions.planAllow')}</option>
+              </Select>
+            </label>
+            {settings.agentModels.planPermissions === 'allow' && (
+              <p className="text-xs text-muted-foreground">
+                {t('settings.aiSessions.planAllowHint')}
+              </p>
+            )}
           </div>
         )}
         {settings.agentPreference === 'cursor' && (
