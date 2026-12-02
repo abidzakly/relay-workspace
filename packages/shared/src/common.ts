@@ -61,6 +61,36 @@ export function isSafeBranchName(s: string): boolean {
   return refShapeOk(s, false);
 }
 
+/**
+ * The closest valid branch name to `raw`, or null when nothing usable is left. Used when a card's branch name (often a
+ * Notion formula over the title) breaks a git rule, e.g. ends with "." : bad characters become "-", and the parts git
+ * refuses (`..`, `//`, `@{`, a leading "." in a segment, a trailing "." / ".lock" / "/") are dropped.
+ */
+export function suggestBranchName(raw: string): string | null {
+  const replaced = raw
+    .trim()
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000- \u007f~^:?*[\\]+/g, '-')
+    .replace(/@\{/g, '@-')
+    .replace(/\.{2,}/g, '.')
+    .replace(/\/{2,}/g, '/');
+  const segments = replaced
+    .split('/')
+    .map((seg) => {
+      let s = seg.replace(/^\.+/, '');
+      while (s.endsWith('.lock') || s.endsWith('.'))
+        s = s.endsWith('.') ? s.slice(0, -1) : s.slice(0, -5);
+      return s;
+    })
+    .filter((seg) => seg !== '');
+  const out = segments
+    .join('/')
+    .replace(/^[-+]+/, '')
+    .slice(0, 255)
+    .replace(/[./]+$/, '');
+  return out !== '' && isSafeBranchName(out) ? out : null;
+}
+
 /** A branch *prefix* such as `release/v` or `release/` (trailing "/" allowed). */
 export function isSafeBranchPrefix(s: string): boolean {
   return refShapeOk(s, true);

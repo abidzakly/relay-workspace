@@ -97,6 +97,8 @@ const QueueBody = z
     workspaceId: WorkspaceIdSchema,
     agent: AgentKindSchema,
     existing: z.enum(['replace', 'reuse']).optional(),
+    /** Used in place of the card's branch name when that one is not a valid git branch name. */
+    branchName: z.string().min(1).max(255).optional(),
     extraPrompt: z.string().max(8_000).optional(),
     figmaUrl: z.string().max(4_000).optional(),
     /** "Agent may edit Figma": the session also gets the Figma bridge edit tools (each call still asks the user). */
@@ -128,6 +130,8 @@ const CardStartBody = z
     existing: z.enum(['replace', 'reuse']).optional(),
     /** Bulk start: a busy workspace gives the card a git worktree of its own. */
     worktree: z.literal('auto').optional(),
+    /** Used in place of the card's branch name when that one is not a valid git branch name. */
+    branchName: z.string().min(1).max(255).optional(),
     /** The user's own instructions for the agent, on top of the card. */
     extraPrompt: z.string().max(8_000).optional(),
     /** Figma node links for the agent (space or newline separated), on top of the card's own. */

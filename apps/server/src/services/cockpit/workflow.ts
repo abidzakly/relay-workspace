@@ -1,4 +1,4 @@
-import { cardForBranch } from '../cardLinks';
+import { cardForBranch, setCardLink } from '../cardLinks';
 import { createHash } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import {
@@ -1121,6 +1121,11 @@ export class CockpitWorkflowService {
      * (a local branch, or pushed moments ago).
      */
     stackedOn?: { title: string; branch: string };
+    /**
+     * Replaces the card's own branch name, when that one breaks a git rule (a Notion formula ending in ".", say). The
+     * branch is then linked to the card, since the formula no longer matches it.
+     */
+    branchName?: string;
   }): Promise<{
     branch: string;
     sessionId: string | null;
@@ -1129,9 +1134,13 @@ export class CockpitWorkflowService {
   }> {
     const card = listCards(this.d.store).find((c) => c.id === input.cardId);
     if (!card) throw new ActionError(404, 'card_not_found', 'Card not found.');
-    const branch = card.branchName?.trim();
+    const override = input.branchName?.trim() || undefined;
+    const branch = override ?? card.branchName?.trim();
     if (!branch)
       throw new ActionError(409, 'no_branch_formula', 'This card has no Branch formula.');
+    if (override && !isSafeBranchName(override)) {
+      throw new ActionError(422, 'invalid_branch', 'invalid branch name');
+    }
     if (!input.stackedOn && !this.bases(input.workspaceId).some((b) => b.name === input.base)) {
       throw new ActionError(422, 'invalid_base', 'Pick one of the offered base branches.');
     }
@@ -1160,6 +1169,10 @@ export class CockpitWorkflowService {
       );
     }
     const done = { branch, workspaceId, worktree: isolate };
+    if (override && override !== card.branchName?.trim()) {
+      const repoId = this.d.workspaces.get(input.workspaceId).repoId;
+      if (repoId) setCardLink(this.d.config, repoId, branch, card.id);
+    }
     if (!input.agent) return { ...done, sessionId: null };
 
     // The card body: a Notion failure never blocks the start, the agent is told and can ask.

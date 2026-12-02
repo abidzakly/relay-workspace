@@ -97,6 +97,11 @@ export const cockpit: Messages<typeof en> = {
     row: {
       startsAfter: 'Mulai setelah {{title}}',
       startsAfterLabel: 'Mulai setelah, untuk {{title}}',
+      badBranch:
+        'Nama branch kartu ini bukan nama branch git yang valid. Relay memulai kartu dengan nama ini:',
+      branchLabel: 'Nama branch untuk {{title}}',
+      branchStillBad: 'Masih bukan nama branch git yang valid.',
+      retry: 'Coba lagi',
       now: 'Tidak ada, mulai sekarang',
       baseLabel: 'Base branch untuk {{title}}',
       fromParent: 'Branch kartu lain',
