@@ -7,6 +7,8 @@
  * keyframes, so the animation itself runs linear.
  */
 
+import { prefersStill } from './lightweight';
+
 type Point = { x: number; y: number };
 
 const DURATION_MS = 1100;
@@ -118,7 +120,7 @@ export function buildInkKeyframes(origin: Point, seed: number, w: number, h: num
 
 /** Runs `apply` (the DOM theme flip) behind an ink bleed, or instantly when motion is off. */
 export function inkBleed(apply: () => void): void {
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduced = prefersStill();
   if (running) {
     // A second switch mid-bleed: finish the first at once and flip straight away.
     running.skipTransition();

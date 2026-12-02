@@ -198,6 +198,17 @@ function PaletteBody({ confirmWrite, bulkReady }: WriteOpeners) {
       );
     }
 
+    out.push(
+      item({
+        id: 'lightweight',
+        kind: 'action',
+        label: ui.lightweight ? t('palette.liteOff') : t('palette.liteOn'),
+        hint: ui.lightweight ? t('palette.liteIsOn') : t('palette.liteIsOff'),
+        keywords: 'lightweight lite performance animation motion blur 3d ringan',
+        keepOpen: true,
+        run: () => ui.setLightweight(!ui.lightweight),
+      }),
+    );
     for (const value of THEMES) {
       out.push(
         item({

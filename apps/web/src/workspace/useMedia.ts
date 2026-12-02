@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { useLightweight } from '@/lib/lightweight';
 
 function useMedia(query: string): boolean {
   return useSyncExternalStore(
@@ -11,7 +12,12 @@ function useMedia(query: string): boolean {
   );
 }
 
-export const useReducedMotion = () => useMedia('(prefers-reduced-motion: reduce)');
+/** The OS asks for less motion, or Lightweight mode is on (Settings → Appearance). */
+export function useReducedMotion(): boolean {
+  const os = useMedia('(prefers-reduced-motion: reduce)');
+  const lite = useLightweight();
+  return os || lite;
+}
 /** Phones and narrow windows: lighter rendering, a stepped-back camera, pages full screen. */
 export const useNarrow = () => useMedia('(max-width: 767px)');
 export const useCoarsePointer = () => useMedia('(pointer: coarse)');

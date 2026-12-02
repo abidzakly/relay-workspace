@@ -259,6 +259,11 @@ export const settings: Messages<typeof en> = {
     conflictShortcut: '{{combo}} sudah dipakai oleh “{{name}}”.',
   },
   appearance: {
+    lightweight: 'Mode ringan',
+    lightweightHint:
+      'Tanpa animasi, transisi, blur, maupun 3D di seluruh aplikasi. Untuk perangkat yang lebih lambat, atau saat kamu ingin layar diam.',
+    lightweightVisuals:
+      'Mati selama Mode ringan aktif (Tampilan). Pilihanmu kembali saat mode itu dimatikan.',
     language: 'Bahasa',
     landing: 'Halaman awal',
     landingScene: 'Living Workspace — dunia 3D (default)',

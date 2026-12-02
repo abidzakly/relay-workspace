@@ -27,6 +27,7 @@ import { Button } from '@/components/ui/button';
 import { SPRING } from '@/lib/motion/presets';
 import { useWallClock } from '@/lib/useWallClock';
 import { cn } from '@/lib/utils';
+import { useLightweight } from '@/lib/lightweight';
 import { detectWebgl } from '@/lib/webgl';
 import { useNeedsActionGroups } from '@/overview/useNeedsActionGroups';
 import { DEFAULT_ENV, isStowed, type EnvId } from './envFor';
@@ -151,7 +152,10 @@ function HeaderClock() {
 export function WorkspaceShell({ children }: { children: ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const [webgl] = useState(detectWebgl);
+  const [hasWebgl] = useState(detectWebgl);
+  const lite = useLightweight();
+  // Lightweight mode never mounts the world: the menu below stands in for it, as it does without WebGL.
+  const webgl = hasWebgl && !lite;
   const reducedMotion = useReducedMotion();
   const narrow = useNarrow();
   const coarse = useCoarsePointer();
@@ -251,7 +255,9 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
 
   const fallback = (
     <div className="absolute inset-0 overflow-y-auto bg-background p-4 pt-24 md:p-10 md:pt-32">
-      <p className="mb-6 type-micro text-muted-foreground">{t('shell.workspace.noWebgl')}</p>
+      <p className="mb-6 type-micro text-muted-foreground">
+        {t(lite ? 'shell.workspace.lite' : 'shell.workspace.noWebgl')}
+      </p>
       <SceneMenu data={data} env={env} layout="grid" />
     </div>
   );

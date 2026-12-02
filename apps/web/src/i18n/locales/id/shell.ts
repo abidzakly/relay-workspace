@@ -107,6 +107,11 @@ export const shell: Messages<typeof en> = {
   workspace: {
     waking: 'Membangunkan <0>ruangan</0>',
     noWebgl: 'Dunia 3D mati di browser ini. Semua tab ada di sini sebagai gantinya.',
+    lite: 'Mode ringan aktif, jadi dunia 3D dimatikan. Semua tab ada di sini.',
+    liteCore:
+      'Mode ringan aktif, jadi inti 3D dimatikan. Tidak ada fitur lain yang bergantung padanya.',
+    noWebglCore:
+      'Browser ini tidak mendukung WebGL, jadi inti 3D dimatikan. Tidak ada fitur lain yang bergantung padanya.',
     tapAgain: 'Ketuk lagi untuk membuka',
     living: '<0>Ruang kerja</0> hidup',
     hint: 'Seret untuk melihat · gulir untuk zoom · klik dua kali untuk reset',

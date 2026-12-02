@@ -44,8 +44,19 @@ export function VisualsCard() {
   const otherVisuals = useUiStore((s) => s.otherVisuals);
   const setVisual = useUiStore((s) => s.setVisual);
   const setOtherVisuals = useUiStore((s) => s.setOtherVisuals);
+  // Lightweight mode hides every visual; the switches keep their choice for when it is off again.
+  const lite = useUiStore((s) => s.lightweight);
   return (
-    <SectionCard id="visuals" title="Page visuals" description={t('settings.descriptions.visuals')}>
+    <SectionCard
+      id="visuals"
+      title={t('settings.sections.visuals')}
+      description={t('settings.descriptions.visuals')}
+    >
+      {lite && (
+        <p className="text-xs text-muted-foreground">
+          {t('settings.appearance.lightweightVisuals')}
+        </p>
+      )}
       <div className="flex items-center justify-between gap-3 rule-row pt-4 first:border-0 first:pt-0">
         <div className="grid gap-0.5">
           <Label htmlFor="vis-other">Visuals on other pages</Label>
@@ -54,7 +65,12 @@ export function VisualsCard() {
             later.
           </p>
         </div>
-        <Switch id="vis-other" checked={otherVisuals} onCheckedChange={setOtherVisuals} />
+        <Switch
+          id="vis-other"
+          checked={otherVisuals && !lite}
+          disabled={lite}
+          onCheckedChange={setOtherVisuals}
+        />
       </div>
       {PAGES.map(({ page, name, what, other }) => {
         const blocked = other && !otherVisuals;
@@ -69,8 +85,8 @@ export function VisualsCard() {
             </div>
             <Switch
               id={`vis-${page}`}
-              checked={visuals[page] && !blocked}
-              disabled={blocked}
+              checked={visuals[page] && !blocked && !lite}
+              disabled={blocked || lite}
               onCheckedChange={(on) => setVisual(page, on)}
             />
           </div>

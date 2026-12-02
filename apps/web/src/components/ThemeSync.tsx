@@ -1,12 +1,14 @@
 import { useEffect, useRef } from 'react';
 import { inkBleed, rememberInkOrigin } from '@/lib/inkBleed';
+import { applyLiteAttr } from '@/lib/lightweight';
 import { skyPhase } from '@/lib/daypart';
 import { useWallClock } from '@/lib/useWallClock';
 import { resolveDark, UI_STORAGE_KEY, useUiStore } from '@/store/ui';
 
-/** Keeps `<html class="dark" data-daypart>` in sync with the stored theme (and the OS when theme = system) and the clock. */
+/** Keeps `<html class="dark" data-daypart data-lite>` in sync with the stored theme (and the OS when theme = system) and the clock. */
 export function ThemeSync() {
   const theme = useUiStore((s) => s.theme);
+  const lite = useUiStore((s) => s.lightweight);
   // The theme on screen. Null until the first paint, which is never animated.
   const shown = useRef<boolean | null>(null);
   useEffect(() => rememberInkOrigin(), []);
@@ -26,6 +28,8 @@ export function ThemeSync() {
     mq.addEventListener('change', apply);
     return () => mq.removeEventListener('change', apply);
   }, [theme]);
+  // Lightweight mode: `public/theme-init.js` set it before paint; this keeps it in step after a toggle.
+  useEffect(() => applyLiteAttr(lite), [lite]);
   // Same wall clock as the header and the world's daylight. Dev only: `?hour=21` previews a day part.
   const now = useWallClock();
   const previewHour = import.meta.env.DEV

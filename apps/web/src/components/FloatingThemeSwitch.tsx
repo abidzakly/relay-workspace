@@ -1,4 +1,5 @@
-import { motion, useReducedMotion } from 'motion/react';
+import { motion } from 'motion/react';
+import { useReducedMotion } from '@/workspace/useMedia';
 import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 import { WakeDreamSwitch } from '@/components/ThemeToggle';

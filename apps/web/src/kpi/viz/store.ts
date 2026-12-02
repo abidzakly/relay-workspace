@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { SlaState } from '@relay/shared';
+import { prefersStill } from '@/lib/lightweight';
 import type { SkyTheme } from '../sky/model';
 
 /** What the SLA table is narrowed to by a click on a chart. Not persisted: a filter is for this visit. */
@@ -46,6 +47,6 @@ export const useKpiView = create<KpiViewState>()(
 export function scrollToSection(id: string) {
   const el = document.getElementById(id);
   if (!el) return;
-  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduced = prefersStill();
   el.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
 }

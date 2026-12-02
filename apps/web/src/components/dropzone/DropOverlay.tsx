@@ -1,5 +1,6 @@
 import { ArrowDownToLine, Ban, Check, X } from 'lucide-react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
+import { useReducedMotion } from '@/workspace/useMedia';
 import { useTranslation } from 'react-i18next';
 import { SPRING } from '@/lib/motion/presets';
 import { cn } from '@/lib/utils';
