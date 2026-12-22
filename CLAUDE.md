@@ -7,7 +7,8 @@ Project rules for Claude Code in this repository. See also [CONTRIBUTING.md](CON
 Never commit straight to `main`. For each new piece of work (feature, fix, docs, chore):
 
 1. Start from an up-to-date `main`: `git checkout main && git pull --ff-only`.
-2. Create a branch named for the change: `feat/<topic>`, `fix/<topic>`, `docs/<topic>`, `chore/<topic>`.
+2. Create a branch named for the change: `feat/<topic>`, `fix/<topic>`, `docs/<topic>`, `chore/<topic>`. A fix for a
+   reported bug uses `fix/<issue-number>-<topic>` (see below).
 3. Commit with a sign-off (DCO, required by CONTRIBUTING.md): `git commit -s`. Use Conventional Commits
    (`feat(scope): summary`). One topic per commit and per PR; split unrelated changes into separate branches.
 4. Push: `git push -u origin <branch>`.
@@ -17,6 +18,23 @@ Never commit straight to `main`. For each new piece of work (feature, fix, docs,
 7. Return to `main` and pull before starting the next piece of work.
 
 `main` is protected by a ruleset (pull requests only): no direct pushes and no force-pushes.
+
+## Reported bugs: file a GitHub Issue first
+
+When someone reports a bug, do not go straight to a fix. Record it as a GitHub Issue first, so the bug, its fix and
+the commit stay linked in the repo's history. Then fix it right away.
+
+1. Search for an existing Issue: `gh issue list --state open --search "<keywords>"`. If an open Issue already covers
+   the bug, add the new details as a comment (`gh issue comment <n>`) and use that Issue.
+2. Otherwise open one Issue per bug: `gh issue create --label bug`. Write it in English, following
+   `.github/ISSUE_TEMPLATE/bug_report.md`: **What happens**, **Expected**, **Steps to reproduce**, **Where** (page,
+   file) and **Cause** (if known). Give the user the Issue link.
+3. Fix it on a branch `fix/<issue-number>-<topic>` (e.g. `fix/42-mr-push-stale-branch`) and follow the Git workflow
+   above. Commit as `fix(scope): summary (#42)`.
+4. Put `Fixes #<issue-number>` in the PR body. Merging the PR closes the Issue and links it to the commit.
+
+Several bugs in one report get one Issue and one PR each. This applies to bugs only: features, docs and chores keep
+the normal flow, with no Issue needed.
 
 ## UI text: English and Indonesian
 
