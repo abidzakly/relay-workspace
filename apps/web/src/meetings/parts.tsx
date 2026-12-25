@@ -6,17 +6,30 @@ import {
   Flag,
   Headset,
   MapPin,
+  Pencil,
   Undo2,
+  Users,
   Video,
   X,
   type LucideIcon,
 } from 'lucide-react';
+import { useState } from 'react';
 import type { Meeting, MeetingPresence } from '@relay/shared';
 import { Button } from '@/components/ui/button';
-import { useDismissMeeting, useSetMeetingPresence } from '@/lib/calendarApi';
+import {
+  useDismissMeeting,
+  useLocalMeetings,
+  useMeetings,
+  useSetMeetingPresence,
+} from '@/lib/calendarApi';
+import { MeetingDialog } from './MeetingDialog';
+import { MessageAction } from './MessageDialog';
+import { BriefAction } from './BriefDialog';
+import { FollowupAction } from './FollowupDialog';
 import { SPRING } from '@/lib/motion/presets';
 import { cn } from '@/lib/utils';
 import { timeFmt, type Row } from './meetingView';
+import { useTranslation } from 'react-i18next';
 
 /** Small pieces shared by the Next-up hero, the Horizon lens and the List rows. */
 
@@ -153,6 +166,31 @@ export function ModeChip({
   );
 }
 
+/**
+ * Who else is invited: a count, the names on hover with each one's answer. Nothing when the calendar lists nobody.
+ */
+export function GuestsChip({ m }: { m: Pick<Meeting, 'guests' | 'guestCount'> }) {
+  const { t } = useTranslation();
+  if (!m.guests?.length) return null;
+  const yes = m.guests.filter((g) => g.response === 'accepted').length;
+  const list = m.guests
+    .map(
+      (g) =>
+        `${g.name ?? g.email}${g.response !== 'none' ? ` · ${t(`meetings.guestResponse.${g.response}`)}` : ''}`,
+    )
+    .join('\n');
+  return (
+    <span
+      className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground"
+      title={list}
+    >
+      <Users className="size-3" aria-hidden />
+      {t('meetings.guestCount', { count: m.guestCount })}
+      {yes > 0 ? <span>· {t('meetings.guestYes', { count: yes })}</span> : null}
+    </span>
+  );
+}
+
 // ───────────────────────────── what happened: joined / here / ended ─────────────────────────────
 
 const PRESENCE: Record<MeetingPresence, { label: string; done: string; icon: LucideIcon }> = {
@@ -259,7 +297,7 @@ export function PresenceBadge({
           initial={{ opacity: 0, scale: 0.6, filter: 'blur(3px)' }}
           animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
           exit={{ opacity: 0, scale: 0.8 }}
-          transition={SPRING.wobble}
+          transition={SPRING.settle}
           className={cn(
             'inline-flex shrink-0 items-center gap-1 text-xs font-medium',
             m.presence.status === 'ended' ? 'text-muted-foreground' : 'text-success',
@@ -311,19 +349,103 @@ export function JoinButton({
   );
 }
 
-/** Open in Google Calendar + dismiss/undo the floating alert. */
-export function IconActions({ m }: { m: Row }) {
-  const dismiss = useDismissMeeting();
+/**
+ * Where a meeting came from, when that is worth saying: a feed's name and colour, or a Google calendar other than your
+ * own. Nothing for your primary Google calendar.
+ */
+export function SourceChip({ m }: { m: Pick<Meeting, 'sourceId' | 'sourceKind' | 'calendarId'> }) {
+  const { t } = useTranslation();
+  const sources = useMeetings().data?.sources;
+  if (m.sourceKind === 'google') {
+    return m.calendarId !== 'primary' ? <span className="truncate">{m.calendarId}</span> : null;
+  }
+  if (m.sourceKind === 'local') return <span className="truncate">{t('meetings.add.added')}</span>;
+  const src = sources?.find((x) => x.id === m.sourceId);
+  if (!src) return null;
+  const name = src.label ?? src.account ?? '';
   return (
-    <>
-      {m.htmlLink ? (
+    <span
+      className="inline-flex min-w-0 items-center gap-1"
+      title={t('meetings.source.from', { name })}
+    >
+      <span
+        className="size-2 shrink-0 rounded-full border border-hairline"
+        style={src.color ? { backgroundColor: src.color } : undefined}
+        aria-hidden
+      />
+      <span className="truncate">{name}</span>
+    </span>
+  );
+}
+
+/** `local|<id>|<start>` -> the id of the meeting added in Relay, or null. */
+const localIdOf = (meetingId: string) =>
+  /^local\|([0-9a-f]{16})\|\d+$/.exec(meetingId)?.[1] ?? null;
+
+/**
+ * Edit (or delete) a meeting added in Relay, or change / cancel one you organise on an account Relay may save to.
+ * Nothing for other meetings from a calendar.
+ */
+function EditLocal({ m }: { m: Row }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const id = m.sourceKind === 'local' ? localIdOf(m.id) : null;
+  const defs = useLocalMeetings(id !== null);
+  const targets = useMeetings().data?.targets ?? [];
+  const def = defs.data?.find((d) => d.id === id);
+  if (!id && !m.editable) return null;
+  if (!id) {
+    return (
+      <>
         <Button
           size="icon"
           variant="ghost"
-          asChild
-          aria-label="Open in Google Calendar"
-          title="Open in Google Calendar"
+          aria-label={t('meetings.add.edit', { name: m.title })}
+          title={t('meetings.add.edit', { name: m.title })}
+          onClick={() => setOpen(true)}
         >
+          <Pencil className="size-4" aria-hidden />
+        </Button>
+        <MeetingDialog open={open} onOpenChange={setOpen} targets={targets} account={m} />
+      </>
+    );
+  }
+  return (
+    <>
+      <Button
+        size="icon"
+        variant="ghost"
+        disabled={!def}
+        aria-label={t('meetings.add.edit', { name: m.title })}
+        title={t('meetings.add.edit', { name: m.title })}
+        onClick={() => setOpen(true)}
+      >
+        <Pencil className="size-4" aria-hidden />
+      </Button>
+      <MeetingDialog
+        open={open && !!def}
+        onOpenChange={setOpen}
+        targets={targets}
+        edit={def ? { meeting: def, occurrence: m.start } : null}
+      />
+    </>
+  );
+}
+
+/** Open the event where it lives + dismiss/undo the floating alert. */
+export function IconActions({ m }: { m: Row }) {
+  const { t } = useTranslation();
+  const dismiss = useDismissMeeting();
+  const openLabel =
+    m.sourceKind === 'google' ? t('meetings.source.openGoogle') : t('meetings.source.openEvent');
+  return (
+    <>
+      <EditLocal m={m} />
+      {m.end > Date.now() ? <BriefAction m={m} /> : null}
+      {m.start <= Date.now() ? <FollowupAction m={m} /> : null}
+      {m.end > Date.now() ? <MessageAction m={m} /> : null}
+      {m.htmlLink ? (
+        <Button size="icon" variant="ghost" asChild aria-label={openLabel} title={openLabel}>
           <a href={m.htmlLink} target="_blank" rel="noopener noreferrer">
             <ExternalLink className="size-4" aria-hidden />
           </a>

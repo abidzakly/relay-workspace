@@ -1,4 +1,5 @@
 import { PartyPopper } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import type { Holiday } from '@relay/shared';
 import { cn } from '@/lib/utils';
 import { dayLabel, dayStart, DAY_MS, monthDay, shortWeekday } from './meetingView';
@@ -20,15 +21,16 @@ function when(at: number, now: number): string {
  * page title: a holiday is a day, not a meeting, so it never alerts.
  */
 export function HolidayStrip({ holidays, now }: { holidays: Holiday[]; now: number }) {
+  const { t } = useTranslation();
   if (holidays.length === 0) return null;
   return (
     <ul
-      aria-label="Public holidays"
+      aria-label={t('meetings.page.holidaysLabel')}
       className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground"
     >
       <li className="inline-flex items-center gap-1 type-micro text-foreground">
         <PartyPopper className="size-3.5" aria-hidden />
-        Holidays
+        {t('meetings.page.holidays')}
       </li>
       {holidays.map((h) => {
         const at = localDay(h.date);

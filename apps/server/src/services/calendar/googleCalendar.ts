@@ -1,5 +1,11 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { isHolidayCalendar, safeExternalUrl, type Holiday, type Meeting } from '@relay/shared';
+import {
+  isHolidayCalendar,
+  MEETING_GUESTS_MAX,
+  safeExternalUrl,
+  type Holiday,
+  type Meeting,
+} from '@relay/shared';
 import type { HttpClient } from '../httpClient';
 import { CALENDAR_LIST_SCOPE } from '../oauth/providers';
 
@@ -180,16 +186,48 @@ export async function revoke(http: HttpClient, token: string): Promise<void> {
   }
 }
 
+/** The Google account's `CalendarSource` id. */
+export const GOOGLE_SOURCE_ID = 'google';
+
 /** A meeting as Google has it: no local state (dismissed, priority) yet. */
 export type RawMeeting = Omit<
   Meeting,
-  'dismissed' | 'presence' | 'priority' | 'priorityReason' | 'prioritySource'
+  'dismissed' | 'presence' | 'priority' | 'priorityReason' | 'prioritySource' | 'editable'
 >;
+
+/** Guests of a Calendar v3 event, yourself and rooms left out. Pure. */
+export function googleGuests(attendees: unknown): Pick<Meeting, 'guests' | 'guestCount'> {
+  if (!Array.isArray(attendees)) return { guests: [], guestCount: 0 };
+  const people = attendees
+    .map(rec)
+    .filter((a) => a.self !== true && a.resource !== true && typeof a.email === 'string');
+  const guests = people.slice(0, MEETING_GUESTS_MAX).map((a) => {
+    const r = a.responseStatus;
+    return {
+      email: String(a.email).toLowerCase().slice(0, 254),
+      name: str(a.displayName)?.slice(0, 200) ?? null,
+      response: (r === 'accepted' || r === 'tentative' || r === 'declined' || r === 'needsAction'
+        ? r
+        : 'none') as Meeting['guests'][number]['response'],
+    };
+  });
+  return { guests, guestCount: people.length };
+}
 
 /** Event types that are not meetings. */
 const SKIP_TYPES = new Set(['workingLocation', 'outOfOffice', 'focusTime', 'birthday']);
 const MEETING_LINK =
-  /https:\/\/(?:meet\.google\.com\/[a-z0-9-]+|[\w-]+\.zoom\.us\/[^\s"'<>]+|teams\.microsoft\.com\/l\/meetup-join\/[^\s"'<>]+)/i;
+  /https:\/\/(?:meet\.google\.com\/[a-z0-9-]+|[\w-]+\.zoom\.us\/[^\s"'<>]+|teams\.microsoft\.com\/(?:l\/meetup-join|meet)\/[^\s"'<>]+|teams\.live\.com\/meet\/[^\s"'<>]+)/i;
+
+/** The first call link (Meet, Zoom, Teams) in free text such as a location or a description. Pure. */
+export function meetingLinkIn(...fields: unknown[]): string | null {
+  for (const field of fields) {
+    const m = typeof field === 'string' ? MEETING_LINK.exec(field) : null;
+    const u = m ? safeExternalUrl(m[0]) : null;
+    if (u) return u;
+  }
+  return null;
+}
 
 function joinUrlOf(ev: Record<string, unknown>): string | null {
   const hangout = safeExternalUrl(ev.hangoutLink);
@@ -204,12 +242,7 @@ function joinUrlOf(ev: Record<string, unknown>): string | null {
       }
     }
   }
-  for (const field of [ev.location, ev.description]) {
-    const m = typeof field === 'string' ? MEETING_LINK.exec(field) : null;
-    const u = m ? safeExternalUrl(m[0]) : null;
-    if (u) return u;
-  }
-  return null;
+  return meetingLinkIn(ev.location, ev.description);
 }
 
 /** Any link, and the dial-in noise invitations put in the location ("Zoom Meeting", "Microsoft Teams Meeting"). */
@@ -267,6 +300,8 @@ export function toMeeting(calendarId: string, raw: unknown): RawMeeting | null {
   const place = placeOf(ev.location);
   return {
     id: `${calendarId}|${id}`.slice(0, 600),
+    sourceId: GOOGLE_SOURCE_ID,
+    sourceKind: 'google',
     title: (str(ev.summary) ?? '(No title)').slice(0, 300),
     start,
     end,
@@ -274,6 +309,9 @@ export function toMeeting(calendarId: string, raw: unknown): RawMeeting | null {
     mode: modeOf(joinUrl, place),
     place,
     provider: providerOf(joinUrl),
+    ...googleGuests(ev.attendees),
+    // No organizer block: an event on your own calendar that only you see.
+    organizer: ev.organizer === undefined || rec(ev.organizer).self === true,
     htmlLink: safeExternalUrl(ev.htmlLink),
     calendarId,
     seriesId: str(ev.recurringEventId)?.slice(0, 400) ?? null,

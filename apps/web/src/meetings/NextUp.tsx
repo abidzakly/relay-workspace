@@ -17,8 +17,10 @@ import {
 import {
   canMark,
   IconActions,
+  SourceChip,
   JoinButton,
   LiveDot,
+  GuestsChip,
   ModeChip,
   PresenceActions,
   PresenceBadge,
@@ -158,11 +160,12 @@ export function NextUp({
               <span>{live ? left(m, now) : duration(m)}</span>
               {m.response === 'needsAction' ? <span>Not answered yet</span> : null}
               {m.response === 'tentative' ? <span>You said maybe</span> : null}
-              {m.calendarId !== 'primary' ? <span className="truncate">{m.calendarId}</span> : null}
+              <SourceChip m={m} />
             </p>
-            {m.mode !== 'unknown' || m.presence ? (
+            {m.mode !== 'unknown' || m.presence || m.guests.length > 0 ? (
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <ModeChip m={m} className="max-w-full" />
+                <GuestsChip m={m} />
                 <PresenceBadge m={m} />
               </div>
             ) : null}

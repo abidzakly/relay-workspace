@@ -22,10 +22,12 @@ import {
   IconActions,
   JoinButton,
   LiveDot,
+  GuestsChip,
   ModeChip,
   PresenceActions,
   PresenceBadge,
   PriorityChip,
+  SourceChip,
   TagChip,
 } from './parts';
 import { PriorityMenu } from './PriorityMenu';
@@ -313,6 +315,7 @@ function MeetingRow({
               {live ? left(m, now) : until(m.start - now)}
             </span>
             <ModeChip m={m} className="max-w-full sm:max-w-[24rem]" />
+            <GuestsChip m={m} />
             <PresenceBadge m={m} />
             <span className="inline-flex items-center gap-1.5">
               <span
@@ -336,7 +339,7 @@ function MeetingRow({
               </span>
             ) : null}
             {m.response === 'tentative' ? <span>Maybe</span> : null}
-            {m.calendarId !== 'primary' ? <span className="truncate">{m.calendarId}</span> : null}
+            <SourceChip m={m} />
             {quiet ? <PriorityChip meeting={m} /> : null}
             {m.priorityReason && key ? (
               <span className="truncate text-emphasis/80">{m.priorityReason}</span>
