@@ -1,5 +1,6 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { existsSync } from 'node:fs';
+import { cp, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import { git, guardFile } from './workspaceFs';
 
 /**
@@ -17,6 +18,12 @@ Until the user says otherwise:
 - Typecheck, lint, and running the app are still allowed when the task needs them.
 - In reports and PR descriptions, say plainly that tests were not run. Never imply they passed.
 `;
+
+/**
+ * Project folders the user keeps untracked in their main checkout (the agent prompt points at `ruleset/`, see
+ * threadPrompt RULESET_FILES). A worktree does not get them from git, so they are mirrored in from the main checkout.
+ */
+const LOCAL_DIRS = ['ruleset', 'docs'];
 
 const CLAUDE_FILE = 'CLAUDE.local.md';
 const GEMINI_FILE = 'GEMINI.md';
@@ -60,6 +67,42 @@ async function writeIfChanged(abs: string, content: string): Promise<void> {
   await rename(tmp, abs);
 }
 
+/** The repository's main checkout (the first entry of `git worktree list`), or null when it cannot be read. */
+async function mainCheckout(cwd: string): Promise<string | null> {
+  const out = await git(cwd, ['worktree', 'list', '--porcelain']);
+  const first = out.split('\n').find((l) => l.startsWith('worktree '));
+  return first ? realpath(first.slice('worktree '.length)).catch(() => null) : null;
+}
+
+/**
+ * Mirrors LOCAL_DIRS from the main checkout into a worktree on every call, so edits to the ruleset reach agents already
+ * working there. A folder the repository tracks is left alone: the checkout has it. Best effort per folder: a failed
+ * copy never blocks a session. Returns the folders now present as copies, to be excluded from git.
+ */
+async function syncLocalDirs(cwd: string): Promise<string[]> {
+  const source = await mainCheckout(cwd).catch(() => null);
+  if (!source || source === (await realpath(cwd))) return [];
+  const copied: string[] = [];
+  for (const dir of LOCAL_DIRS) {
+    const src = join(source, dir);
+    if (!existsSync(src)) continue;
+    if ((await git(cwd, ['ls-files', '--', dir])).trim().length > 0) continue;
+    const dest = join(cwd, dir);
+    const tmp = `${dest}.relay-tmp-${process.pid}`;
+    try {
+      await rm(tmp, { recursive: true, force: true });
+      await cp(src, tmp, { recursive: true });
+      await rm(dest, { recursive: true, force: true });
+      await rename(tmp, dest);
+      copied.push(dir);
+    } catch {
+      await rm(tmp, { recursive: true, force: true }).catch(() => undefined);
+      if (existsSync(dest)) copied.push(dir);
+    }
+  }
+  return copied;
+}
+
 /** Puts the rules into the workspace. A file the repository already tracks is left alone: editing it could be committed. */
 export async function ensureAgentRules(cwd: string): Promise<void> {
   // Excluded first, so the files never show up as untracked in a checkpoint or `git status`.
@@ -69,9 +112,15 @@ export async function ensureAgentRules(cwd: string): Promise<void> {
   );
   await mkdir(dirname(excludePath), { recursive: true });
   const exclude = await readFile(excludePath, 'utf8').catch(() => '');
+  const copied = await syncLocalDirs(cwd);
   await writeIfChanged(
     excludePath,
-    withExcludes(exclude, [`/${CLAUDE_FILE}`, `/${CURSOR_FILE}`, `/${GEMINI_FILE}`]),
+    withExcludes(exclude, [
+      `/${CLAUDE_FILE}`,
+      `/${CURSOR_FILE}`,
+      `/${GEMINI_FILE}`,
+      ...copied.map((d) => `/${d}/`),
+    ]),
   );
 
   const tracked = (rel: string) =>

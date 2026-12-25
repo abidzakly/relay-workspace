@@ -27,7 +27,11 @@ const STARTED_LINGER_MS = 8000;
  * Start one by hand (from the parent's branch as it is now), retry a failed one, or drop it. Also lists sessions that
  * wait for a card started before them (Start card, "Before a session").
  */
-export function StartQueueTile() {
+/** `align`: which edge the list opens from (`start` in the Focus rail, at the window's left). */
+export function StartQueueTile({
+  align = 'end',
+  className,
+}: { align?: 'start' | 'end'; className?: string } = {}) {
   const { t } = useTranslation();
   const reduced = useReducedMotion();
   const q = useStartQueue();
@@ -75,7 +79,7 @@ export function StartQueueTile() {
         : t('cockpit.queue.started', { count: total });
 
   return (
-    <div ref={root} className="relative flex shrink-0">
+    <div ref={root} className={cn('relative flex shrink-0', className)}>
       <button
         type="button"
         aria-expanded={open}
@@ -84,7 +88,9 @@ export function StartQueueTile() {
         title={t('cockpit.queue.title')}
         onClick={() => setOpen((v) => !v)}
         className={cn(
-          'relative grid w-20 place-items-center content-center gap-1 rounded-surface px-1.5 text-center sm:w-24',
+          'relative grid place-items-center content-center gap-1 rounded-surface px-1.5 text-center',
+          !className && 'w-20 sm:w-24',
+          className && 'w-full py-1.5',
           'focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
           open
             ? 'bg-card text-foreground shadow-rest'
@@ -121,7 +127,10 @@ export function StartQueueTile() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={reduced ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.98 }}
             transition={reduced ? { duration: 0.12 } : SPRING.settle}
-            className="absolute right-0 bottom-full z-30 mb-3 grid max-h-[min(28rem,60dvh)] w-[min(22rem,calc(100vw-2rem))] origin-bottom-right grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-surface border bg-popover shadow-float"
+            className={cn(
+              'absolute bottom-full z-30 mb-3 grid max-h-[min(28rem,60dvh)] w-[min(22rem,calc(100vw-2rem))] grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-surface border bg-popover shadow-float',
+              align === 'start' ? 'left-0 origin-bottom-left' : 'right-0 origin-bottom-right',
+            )}
           >
             <p className="px-3.5 pt-3 pb-1.5 type-micro text-muted-foreground">
               {t('cockpit.queue.title')}

@@ -5,13 +5,23 @@ import {
   type ConversationCommand,
   type ConversationEvent,
   type ConversationMode,
+  relayShipInstruction,
+  relayActionsInstruction,
+  relayCalloutsInstruction,
+  relayTasksInstruction,
+  type TaskItem,
+  taskStatus,
 } from '@relay/shared';
+import { eventLine } from './eventLine';
 import type { NodePtyProcess } from '../ptyBackend';
-import { launchSpec, signalTree } from '../../util/platform';
+import { launchSpec, stopTree } from '../../util/platform';
 import { isModelUnavailable, modelUnavailableReason } from '../ai/modelFallback';
 import { isBenignExit } from './benignExit';
 import { toolSummary, type ConversationStatus } from './claudeConversation';
 import { CockpitHostError } from './host';
+import { discussNote } from './discuss';
+import { BlockQuestions } from './blockQuestions';
+import { BlockTasks } from './blockTasks';
 
 /**
  * A Cursor session as a document, like `ClaudeConversation`. `cursor-agent` has no stdin protocol, so every turn is one
@@ -90,6 +100,26 @@ export function cursorTool(
   return { key, name: mapped, summary };
 }
 
+/**
+ * Cursor's own todo list from an `updateTodosToolCall`: `merge` = the items update the list by id, else they replace it.
+ * Null when the call is not one. Pure; exported for tests.
+ */
+export function cursorTodos(
+  call: Json,
+): { merge: boolean; todos: { id: string; text: string; status: TaskItem['status'] }[] } | null {
+  const raw = call.updateTodosToolCall ?? call.todoToolCall;
+  if (raw === undefined) return null;
+  const args = rec(rec(raw).args);
+  const list = Array.isArray(args.todos) ? args.todos : [];
+  const todos = list.flatMap((t, i) => {
+    const o = rec(t);
+    const text = str(o.content) ?? str(o.text);
+    const id = str(o.id) ?? String(i);
+    return text ? [{ id, text: text.slice(0, 500), status: taskStatus(str(o.status)) }] : [];
+  });
+  return { merge: args.merge === true, todos };
+}
+
 /** A tool call's outcome: ok, plus a short output for the expanded row. */
 function toolResult(call: Json, key: string): { ok: boolean; output: string } {
   const result = rec(rec(call[key]).result);
@@ -150,6 +180,11 @@ export class CursorConversation implements NodePtyProcess {
   private exited = false;
   /** The plan waiting for the user, by ask id. */
   private pendingPlan: string | null = null;
+  /** Cards from the agent's ` ```relay-questions ` blocks. */
+  private readonly questions = new BlockQuestions('cursor', (e) => this.emit(e));
+  /** The task checklist: Cursor's own todo tool, else ` ```relay-tasks ` blocks. */
+  private readonly tasks = new BlockTasks((e) => this.emit(e));
+  private readonly todos = new Map<string, TaskItem>();
   private plans = 0;
   // Per turn:
   private turnMode: ConversationMode = 'plan';
@@ -229,7 +264,9 @@ export class CursorConversation implements NodePtyProcess {
 
   private emit(e: ConversationEvent): void {
     if (e.k !== 'text_delta') this.flushDelta();
-    const line = `${JSON.stringify(e)}\n`;
+    this.questions.see(e);
+    this.tasks.see(e);
+    const line = eventLine(e);
     if (this.dataListener) this.dataListener(line);
     else this.backlog.push(line);
   }
@@ -246,11 +283,12 @@ export class CursorConversation implements NodePtyProcess {
   }
 
   private status(): void {
-    const needsUser = this.pendingPlan !== null;
+    const needsUser = this.pendingPlan !== null || this.questions.pending;
     const working = this.child !== null || this.queue.length > 0;
     this.statusListener?.({
       working: working && !needsUser,
       waiting: needsUser || (this.turnEnded && !working),
+      asking: needsUser,
     });
   }
 
@@ -289,6 +327,11 @@ export class CursorConversation implements NodePtyProcess {
   }
 
   private answer(cmd: Extract<ConversationCommand, { type: 'answer' }>): void {
+    const reply = this.questions.answer(cmd);
+    if (reply !== undefined) {
+      if (reply) this.enqueue(reply, this.mode);
+      return;
+    }
     if (cmd.id !== this.pendingPlan) {
       throw new CockpitHostError(
         'ask_gone',
@@ -311,6 +354,11 @@ export class CursorConversation implements NodePtyProcess {
     const note = cmd.message?.trim();
     if (!note) {
       this.emit({ k: 'ask_done', id: cmd.id, outcome: 'rejected' });
+      return;
+    }
+    if (cmd.discuss) {
+      this.emit({ k: 'ask_done', id: cmd.id, outcome: 'discussed' });
+      this.enqueue(discussNote('plan', note), 'plan');
       return;
     }
     this.emit({ k: 'ask_done', id: cmd.id, outcome: 'revised' });
@@ -347,7 +395,12 @@ export class CursorConversation implements NodePtyProcess {
       '--stream-partial-output',
       '--trust',
       ...this.args,
-      ...(mode === 'plan' ? ['--mode', 'plan'] : this.o.forceAfterPlan ? ['--force'] : []),
+      // Chat (`ask`): Cursor's own read-only Q&A mode.
+      ...(mode === 'plan' || mode === 'ask'
+        ? ['--mode', mode]
+        : this.o.forceAfterPlan
+          ? ['--force']
+          : []),
       ...(this.chatId ? ['--resume', this.chatId] : []),
     ];
     const start =
@@ -391,7 +444,12 @@ export class CursorConversation implements NodePtyProcess {
     child.on('close', (code) => {
       if (this.child === child) this.onTurnExit(code ?? 0);
     });
-    child.stdin.end(text);
+    // The standing checklist note rides on the chat's first prompt; a resumed chat already has it.
+    child.stdin.end(
+      this.chatId
+        ? text
+        : `${relayTasksInstruction()}\n${relayShipInstruction()}\n${relayActionsInstruction()}\n${relayCalloutsInstruction()}\n\n${text}`,
+    );
     this.status();
   }
 
@@ -399,7 +457,7 @@ export class CursorConversation implements NodePtyProcess {
     const child = this.child;
     if (!child?.pid) return;
     this.stopReason = reason;
-    signalTree(child.pid, 'SIGTERM', () => child.kill('SIGTERM'));
+    stopTree(child);
   }
 
   private onLine(line: string): void {
@@ -459,6 +517,13 @@ export class CursorConversation implements NodePtyProcess {
         this.stopTurn('plan_escape');
         return;
       }
+      const todos = cursorTodos(call);
+      if (todos) {
+        if (!todos.merge) this.todos.clear();
+        for (const t of todos.todos) this.todos.set(t.id, { text: t.text, status: t.status });
+        this.tasks.native([...this.todos.values()]);
+        return;
+      }
       const t = cursorTool(call, this.o.cwd);
       if (!t) return;
       this.shownTools.set(id, t.key);
@@ -516,6 +581,8 @@ export class CursorConversation implements NodePtyProcess {
       const message = str(e.result);
       this.emit({ k: 'turn', outcome: 'failed', ...(message ? { message } : {}) });
     } else this.emit({ k: 'turn', outcome: 'done' });
+    // A turn that asks questions is not a plan.
+    if (e.is_error !== true && this.questions.turnDone()) return;
     if (this.turnMode === 'plan' && this.planText) {
       const id = `cursor-plan-${++this.plans}`;
       this.pendingPlan = id;

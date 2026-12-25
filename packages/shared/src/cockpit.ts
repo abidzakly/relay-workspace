@@ -1,5 +1,8 @@
 import { z } from 'zod';
-import { AGENT_KINDS, AgentEffortSchema, type AgentKind } from './ai';
+import { AGENT_KINDS, AgentEffortSchema, AgentKindSchema, type AgentKind } from './ai';
+import { AccountRunSchema, AutoSwitchSchema, type AutoSwitch } from './agentAccounts';
+import { ChatMetaSchema } from './chat';
+import { ChatShipSchema } from './chatShip';
 import { EpochMsSchema, FlavorSchema, RepoIdSchema } from './common';
 
 /** Mobile Dev Cockpit shared shapes. */
@@ -65,6 +68,20 @@ export const WsStatusSchema = z.object({
 });
 export type WsStatusView = z.infer<typeof WsStatusSchema>;
 
+/** A shell command the user runs by hand in a workspace (Cockpit run bar), e.g. a push the agent could not do. */
+export const WsRunBodySchema = z.object({ command: z.string().trim().min(1).max(4000) });
+export const WsRunResultSchema = z.object({
+  command: z.string(),
+  /** null when the process was killed (timeout). */
+  exitCode: z.number().int().nullable(),
+  /** stdout and stderr, interleaved as they came. */
+  output: z.string(),
+  timedOut: z.boolean(),
+  truncated: z.boolean(),
+  ms: z.number().int(),
+});
+export type WsRunResult = z.infer<typeof WsRunResultSchema>;
+
 export const WsFileSchema = z.object({
   path: z.string(),
   content: z.string(),
@@ -101,10 +118,18 @@ export const isConversationKind = (kind: SessionKind): kind is AgentKind =>
  * An agent session (any `AGENT_KINDS` entry) is a document, not a terminal (`-p` over stream-json). Output: one `ConversationEvent` JSON per
  * line on the session stream. Input: one `ConversationCommand` JSON per session input.
  */
-export const CONVERSATION_MODES = ['plan', 'acceptEdits'] as const;
+/**
+ * `ask` (shown as "Chat"): read-only, the agent reads, searches and answers, and a change it tries is refused (a
+ * `refused` event). `plan` ("Plan first"): a plan to approve before anything changes. `acceptEdits` ("Allow
+ * everything"): every tool runs without asking.
+ */
+export const CONVERSATION_MODES = ['ask', 'plan', 'acceptEdits'] as const;
 export type ConversationMode = (typeof CONVERSATION_MODES)[number];
 
-export type ConversationEvent =
+/** `at`: when the server wrote the line (epoch ms); absent on lines saved before stamps existed. */
+export type ConversationEvent = ConversationEventBody & { at?: number };
+
+type ConversationEventBody =
   | { k: 'user'; text: string }
   | { k: 'text'; text: string }
   /** Streamed text (Cursor): appended to the text block in progress. */
@@ -124,7 +149,8 @@ export type ConversationEvent =
       questions: {
         question: string;
         multiSelect: boolean;
-        options: { label: string; description: string | null }[];
+        /** `recommended`: the agent's suggested answer ("Accept all recommended" picks it). */
+        options: { label: string; description: string | null; recommended?: boolean }[];
       }[];
       /** A permission can be remembered for this session. */
       canRemember: boolean;
@@ -135,24 +161,130 @@ export type ConversationEvent =
       k: 'ask_done';
       id: string;
       outcome:
-        'approved' | 'revised' | 'rejected' | 'allowed' | 'denied' | 'answered' | 'cancelled';
+        | 'approved'
+        | 'revised'
+        | 'rejected'
+        | 'allowed'
+        | 'denied'
+        | 'answered'
+        | 'cancelled'
+        /** The user chose "Chat about this": the ask closed with their message, to be asked again later. */
+        | 'discussed';
+      /** A question's answers, by question text: the answered card shows them. */
+      answers?: Record<string, string>;
     }
-  | { k: 'turn'; outcome: 'done' | 'stopped' | 'failed'; message?: string }
+  /** `msg`: Claude's id of the turn's last assistant message, where an edit of the next prompt forks from. */
+  | { k: 'turn'; outcome: 'done' | 'stopped' | 'failed'; message?: string; msg?: string }
+  /**
+   * Prompt versions (`promptBranches.ts`): the prompt at `turn` (1-based, on the path shown) runs as `version` of `of`.
+   * `version === of` after an edit is a new version; a lower one is the user switching back to it.
+   */
+  | { k: 'branch'; turn: number; version: number; of: number }
+  /** The agent's own thread id (what `--resume` takes), each time it changes. */
+  | { k: 'thread'; kind: AgentKind; id: string }
+  /**
+   * The working copy as a workspace checkpoint (`refs/cockpit/<ws>/<n>`) and the commit checked out. Without `end`: taken
+   * before the next prompt. With `end`: how the version shown was left when the user moved to another one.
+   */
+  | { k: 'checkpoint'; n: number; head: string | null; end?: boolean }
   | { k: 'mode'; mode: ConversationMode }
+  /**
+   * Chat mode (`ask`) refused a change the agent tried (an edit, a command that changes things). The composer offers
+   * "Allow everything" from it, until the mode changes or the next prompt.
+   */
+  | { k: 'refused'; tool: string; summary: string }
+  /**
+   * The agent's task checklist, whole (each event replaces the last): Claude's TodoWrite, Codex's todo_list, or a
+   * ` ```relay-tasks ` block (`relayTasks.ts`). An empty list clears it.
+   */
+  | {
+      k: 'tasks';
+      items: { text: string; status: 'pending' | 'in_progress' | 'done' }[];
+      source: 'todo' | 'block';
+    }
   /** The model the session runs on: the start model, a picker change, or the exec switch after plan approval. */
-  | { k: 'model'; model: string }
+  | { k: 'model'; model: string; effort?: string }
   /** The chosen model was refused (not in the plan, unknown id): the session moved to `to` and retried the turn. */
   | { k: 'model_fallback'; engine: AgentKind; from: string; to: string; reason: string }
-  | { k: 'notice'; level: 'info' | 'error'; text: string };
+  | { k: 'notice'; level: 'info' | 'error'; text: string }
+  /** The account answering hit its plan limit. `next`: who takes over (auto), null = nobody left / ask / off. */
+  | {
+      k: 'limit';
+      from: SessionAgentRef;
+      resetsAt?: number;
+      next: SessionAgentRef | null;
+      mode: AutoSwitch;
+      message?: string;
+    }
+  /** The session moved to another account or agent; `brief`: what the new one was told about the work so far. */
+  | {
+      k: 'handoff';
+      from: SessionAgentRef;
+      to: SessionAgentRef;
+      reason: 'limit' | 'manual';
+      resetsAt?: number;
+      brief?: string;
+      /** The same conversation continues (transcript carried over), instead of a fresh one with the brief. */
+      resumed: boolean;
+    }
+  /**
+   * How full the agent's context window is, in tokens. `estimated`: the engine reports no tokens, so it is counted
+   * from the conversation's text.
+   */
+  | { k: 'context'; used: number; window: number; estimated: boolean };
+
+/** An agent and account as a session names them. */
+export interface SessionAgentRef {
+  kind: AgentKind;
+  /** Account id; unset = the CLI's own login. */
+  id?: string;
+  label: string;
+}
+
+/** One rung of a session's ladder: an agent, and the account to run it as. */
+export const SessionLadderStepSchema = z.object({
+  kind: AgentKindSchema,
+  account: AccountRunSchema.optional(),
+  label: z.string().max(80),
+});
+export type SessionLadderStep = z.infer<typeof SessionLadderStepSchema>;
+
+/**
+ * Which account a session runs as, and who takes over when it hits its limit: the same agent's other accounts first,
+ * then the next agents in the chain. Set by the server (it owns the accounts); the host follows it on its own.
+ */
+export const SessionAccountPlanSchema = z.object({
+  current: SessionLadderStepSchema,
+  ladder: z.array(SessionLadderStepSchema).max(40),
+  autoSwitch: AutoSwitchSchema,
+});
+export type SessionAccountPlan = z.infer<typeof SessionAccountPlanSchema>;
+
+/** The workspace checkpoint taken before a prompt: recorded with it, so an edit can bring those files back. */
+export const PromptCheckpointSchema = z.object({
+  n: z.number().int().positive(),
+  head: z
+    .string()
+    .regex(/^[0-9a-f]{40,64}$/)
+    .nullable(),
+});
 
 export const ConversationCommandSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('prompt'), text: z.string().min(1) }),
+  z.object({
+    type: z.literal('prompt'),
+    text: z.string().min(1),
+    checkpoint: PromptCheckpointSchema.optional(),
+  }),
   z.object({
     type: z.literal('answer'),
     id: z.string().min(1).max(100),
     allow: z.boolean(),
     /** With `allow: false`: tells the agent why, or what to change in a plan. */
     message: z.string().max(20_000).optional(),
+    /** With `allow: false`: "Chat about this". `message` is the user's text; the agent talks it over, then asks again. */
+    discuss: z.boolean().optional(),
+    /** With `allow: false`: close a Relay question card without telling the agent ("Dismiss"). */
+    dismiss: z.boolean().optional(),
     /** With `allow: true`: also allow this for the rest of the session. */
     remember: z.boolean().optional(),
     /** Approving a plan: true = run it on the execution model, false = keep the planning model. */
@@ -166,6 +298,63 @@ export const ConversationCommandSchema = z.discriminatedUnion('type', [
 ]);
 export type ConversationCommand = z.infer<typeof ConversationCommandSchema>;
 
+/**
+ * What happens to the working copy when the conversation goes back to an earlier point: nothing, the files as they
+ * were (commits stay), or the branch too (`git reset --hard` to the commit checked out then, and those files).
+ */
+export const BranchFilesSchema = z.enum(['keep', 'restore', 'reset']);
+export type BranchFiles = z.infer<typeof BranchFilesSchema>;
+
+/**
+ * A prompt version change on the host. `edit`: the prompt at `turn` gets a new version (its prompt follows as a normal
+ * message). `switch`: show and continue `version` of it. `files`: only the working copy, to how the version now shown
+ * left it (the first message after a switch).
+ */
+export const SessionBranchRequestSchema = z.discriminatedUnion('op', [
+  z.object({
+    op: z.literal('edit'),
+    turn: z.number().int().positive(),
+    files: BranchFilesSchema.default('keep'),
+  }),
+  z.object({
+    op: z.literal('switch'),
+    turn: z.number().int().positive(),
+    version: z.number().int().positive(),
+  }),
+  z.object({ op: z.literal('files'), files: BranchFilesSchema }),
+]);
+export type SessionBranchRequest = z.infer<typeof SessionBranchRequestSchema>;
+
+/** `turn`: before an edit of that prompt. Unset: before the first message after a switch. */
+export const SessionBranchCheckSchema = z.object({ turn: z.number().int().positive().optional() });
+export type SessionBranchCheck = z.infer<typeof SessionBranchCheckSchema>;
+
+/** How the working copy compares with the point the conversation goes back to: what the files dialog offers. */
+export interface BranchFilesCheck {
+  /** A snapshot of that point exists (a workspace session, taken by this Relay, not yet pruned). */
+  available: boolean;
+  /** The files differ from the snapshot. */
+  dirty: boolean;
+  /** Commits on the branch now that were made after that point (a reset drops them). */
+  dropped: number;
+  /** Commits of that point the branch no longer has (a reset brings them back). */
+  restored: number;
+  /** Some of `dropped` are pushed already: after a reset the next push needs force. */
+  pushed: boolean;
+  /** The branch may move there: a named branch, not the default one, and that commit still exists. */
+  canReset: boolean;
+  branch: string | null;
+}
+
+/** An agent's task checklist in short: what a session row and the chat header count. */
+export const SessionTasksSchema = z.object({
+  done: z.number().int().nonnegative(),
+  total: z.number().int().positive(),
+  /** The item in progress (or the next pending one). */
+  current: z.string().max(200).nullable(),
+});
+export type SessionTasks = z.infer<typeof SessionTasksSchema>;
+
 export const CockpitSessionSchema = z.object({
   id: z.string().regex(/^[a-z0-9-]{8,64}$/),
   workspaceId: WorkspaceIdSchema,
@@ -174,6 +363,15 @@ export const CockpitSessionSchema = z.object({
   state: z.enum(SESSION_STATES),
   /** Agent waits for input / finished its turn (output idle + prompt marker). */
   waiting: z.boolean(),
+  /**
+   * Why a conversation is `waiting`: true = it asked you something (a question, a permission, a plan to approve);
+   * false = its turn simply ended. Unset (a terminal agent, an older host) reads as asking.
+   */
+  asking: z.boolean().optional(),
+  /** A finished turn you have looked at (the session was open in the Cockpit). Cleared when the next turn starts. */
+  seen: z.boolean().optional(),
+  /** An agent session's name: `draft` = the start of its first message while AI names it, `auto` = named by AI from its first message, `user` = renamed by hand. Chats keep theirs in `chat`. */
+  titleSource: z.enum(['draft', 'auto', 'user']).optional(),
   exitCode: z.number().int().nullable(),
   startedAt: EpochMsSchema,
   lastOutputAt: EpochMsSchema.nullable(),
@@ -181,8 +379,30 @@ export const CockpitSessionSchema = z.object({
   rows: z.number().int(),
   /** The board card this session works on (started from a card). */
   cardId: z.string().max(64).optional(),
+  /** A chat: not tied to a workspace (`workspaceId` is `CHAT_WORKSPACE_ID`), run in this folder. */
+  chat: ChatMetaSchema.optional(),
   /** An agent that still plans: its plan is not approved yet, so it has not changed files. */
   planning: z.boolean().optional(),
+  /** Agent sessions: the latest task checklist, until a new one replaces it. */
+  tasks: SessionTasksSchema.optional(),
+  /** Chats: PR/MR links, unshipped git state, dismiss timestamp. */
+  ship: ChatShipSchema.optional(),
+  /** Agent sessions: how full the context window was after the last turn (`estimated`: counted from the text). */
+  context: z
+    .object({
+      used: z.number().int().nonnegative(),
+      window: z.number().int().positive(),
+      estimated: z.boolean(),
+    })
+    .optional(),
+  /** The work moved on to this session (an approved plan runs there, or a full context continues there). */
+  continuedIn: z.object({ id: z.string().max(64), title: z.string().max(300) }).optional(),
+  /** The session this one continues. */
+  continuedFrom: z.object({ id: z.string().max(64), title: z.string().max(300) }).optional(),
+  /** The user went back from this session to `continuedIn`, the one it had continued: kept to read. */
+  wentBack: z.boolean().optional(),
+  /** The work came back here from that session ("Go back"): this one takes messages again. */
+  cameBackFrom: z.object({ id: z.string().max(64), title: z.string().max(300) }).optional(),
   /**
    * Its process is gone (host restart) but its chat is kept: the next message starts the agent again and resumes the
    * same conversation. Kept until the user ends the session.
@@ -190,6 +410,19 @@ export const CockpitSessionSchema = z.object({
   restorable: z.boolean().optional(),
   /** `web`: the dev server's address once its output named it. `frameBlocked` = its headers refuse an iframe. */
   preview: z.object({ url: z.string(), frameBlocked: z.boolean() }).optional(),
+  /** Agent sessions: the account (pass) it runs as. */
+  account: z.object({ id: z.string().max(64), label: z.string().max(80) }).optional(),
+  /** Limits this session ran into, newest last (the server marks those accounts as resting). */
+  limits: z
+    .array(
+      z.object({
+        id: z.string().max(64),
+        resetsAt: EpochMsSchema.optional(),
+        at: EpochMsSchema,
+      }),
+    )
+    .max(20)
+    .optional(),
 });
 export type CockpitSession = z.infer<typeof CockpitSessionSchema>;
 
@@ -200,6 +433,16 @@ export const SessionMrLinkSchema = z.object({
   /** The reviewer thread last handed to this session. */
   discussionId: z.string().max(64).optional(),
   title: z.string().max(300).optional(),
+  /**
+   * A restack session: the branch's tip on GitLab when the restack started. The push button force pushes with this
+   * lease, so a push someone made meanwhile is refused instead of overwritten.
+   */
+  restackLease: z
+    .object({
+      branch: z.string().min(1).max(255),
+      tip: z.string().regex(/^[0-9a-f]{7,64}$/),
+    })
+    .optional(),
 });
 export type SessionMrLink = z.infer<typeof SessionMrLinkSchema>;
 
@@ -306,6 +549,8 @@ export const SessionStartSchema = z
     execSwitch: z.enum(['ask', 'auto']).optional(),
     /** `claude`: `allow` allows permission asks while planning too. */
     planPermissions: z.enum(['ask', 'allow']).optional(),
+    /** Agent sessions: the account (pass) to run as. Unset = whichever holds the baton. */
+    accountId: z.string().max(64).optional(),
     /**
      * `claude`: the Figma bridge tools. Omitted = read-only tools; `false` = none; `{ write: true }` also offers the
      * tools that edit the Figma file (each call still asks the user).
@@ -313,6 +558,8 @@ export const SessionStartSchema = z
     figma: z
       .union([z.literal(false), z.object({ write: z.boolean().default(false) }).strict()])
       .optional(),
+    /** `claude`: the voice assistant's chat gets Relay's own tools (`relayTools.ts`). */
+    relay: z.boolean().optional(),
   })
   .strict();
 export type SessionStart = z.infer<typeof SessionStartSchema>;
@@ -358,6 +605,48 @@ export interface CardContentPreview {
 export interface CardStartAttachment {
   name: string;
   dataBase64: string;
+}
+
+/** One uploaded file (base64, 5 MB once decoded): Start, chat, Propose changes, plan answers. */
+export const UploadAttachmentSchema = z
+  .object({
+    name: z.string().min(1).max(255),
+    dataBase64: z.string().min(1).max(7_000_000),
+  })
+  .strict();
+
+/** `POST /api/cockpit/workspaces/:id/attachments` and `POST /api/deck/:id/attachments`. */
+export const SaveAttachmentsBodySchema = z
+  .object({ attachments: z.array(UploadAttachmentSchema).min(1).max(10) })
+  .strict();
+export type SaveAttachmentsBody = z.infer<typeof SaveAttachmentsBodySchema>;
+export interface SaveAttachmentsResult {
+  /** Absolute paths on the host, in the order sent. */
+  paths: string[];
+}
+
+/** The message plus where the files are, so the agent opens them (Claude and Cursor both read paths). */
+export function withAttachmentPaths(text: string, paths: readonly string[]): string {
+  if (paths.length === 0) return text;
+  return `${text}
+
+Attachments saved on this machine. Open every one before you answer (images included). \`@<file name>\` in my message means the attached file of that name (spaces and symbols in the name may be written as \`-\`):
+${paths.map((p) => `- ${p}`).join('\n')}`;
+}
+
+const ATTACHMENT_NOTE = '\n\nAttachments saved on this machine.';
+
+/** `withAttachmentPaths` undone: what the user wrote, and the files that went with it (for the chat to show them). */
+export function splitAttachmentPaths(text: string): { text: string; paths: string[] } {
+  const at = text.lastIndexOf(ATTACHMENT_NOTE);
+  if (at < 0) return { text, paths: [] };
+  const paths = text
+    .slice(at + ATTACHMENT_NOTE.length)
+    .split('\n')
+    .filter((l) => l.startsWith('- '))
+    .map((l) => l.slice(2).trim())
+    .filter(Boolean);
+  return paths.length > 0 ? { text: text.slice(0, at), paths } : { text, paths: [] };
 }
 
 /** A stacked card start waiting for its parent card's branch to be pushed (bulk start, "after another card"). */

@@ -10,6 +10,7 @@ import {
   type StateCard,
   type Workspace,
 } from '@relay/shared';
+import { AiInfo } from '@/components/AiInfo';
 import { useInstalledAgents } from '@/lib/agentPicker';
 import { Button } from '@/components/ui/button';
 import {
@@ -35,20 +36,33 @@ import {
 } from '@/lib/workflowApi';
 import {
   BRIEF_FILES_MAX,
-  BRIEF_PROMPT_MAX,
   briefAttachments,
   briefIsEmpty,
   BriefFields,
   CardBrief,
   EMPTY_BRIEF,
-  figmaLinkProblem,
+  briefFigmaProblem,
+  figmaRequest,
   figmaWriteRequest,
+  notionRequest,
   mergeBriefs,
   type Brief,
 } from './CardBrief';
 import { BranchFix } from './BranchFix';
 import { StartProgress } from './StartProgress';
-import { branchOverrideFor, readDraft, writeDraft } from './startDraft';
+import {
+  branchOverrideFor,
+  clearOrderDraft,
+  clearStartDraft,
+  draftBriefIsEmpty,
+  loadCardDraftFiles,
+  loadOrderDraftFiles,
+  readOrderDraft,
+  readStartDraft,
+  toDraftBrief,
+  writeOrderDraft,
+  writeStartDraft,
+} from './startDraft';
 import {
   RunningSessionPrompt,
   runningCardSession,
@@ -56,11 +70,13 @@ import {
   type RunningCardSession,
 } from './RunningSessionPrompt';
 import { ExistingBranchPrompt, type ExistingBranchChoice } from './ExistingBranchPrompt';
+import { GrillToggle } from './GrillToggle';
 import { Spinner } from '@/components/loading';
 import { useReducedMotion } from '@/workspace/useMedia';
 import type { StackSuggestLink } from '@relay/shared';
 import { StackMap, type MapRow } from './StackMap';
 import { StackProposals } from './StackProposals';
+import { useNotionProblems } from '@/components/notion/NotionDocsField';
 import { useOrderTargets, type OrderTarget } from './RunningOrder';
 import { planOrder, stackOn, stackProblem } from './stackPlan';
 
@@ -182,6 +198,8 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
   const [rows, setRows] = useState<Row[]>([]);
   const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({});
   const [running, setRunning] = useState(false);
+  /** "Grill me first", for every card of the batch. */
+  const [grill, setGrill] = useState(false);
   const start = useCardStart();
   const enqueue = useEnqueueCardStart();
   /** Resolves the pending "branch already exists" question, per card. */
@@ -199,22 +217,63 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
     resolve?.(a);
   };
 
-  // Rows are set once the workspaces are known: each card opens in the workspace of its repo.
+  /** The workspace a card opens in: the one of its repo. */
+  const fitWorkspace = (card: StateCard) =>
+    workspaces.find((w) => w.repoId && card.domainRepoIds.includes(w.repoId))?.id ??
+    workspaces[0]!.id;
+  /** Cards that arrived with a saved draft: theirs is kept until they start. */
+  const hadDraft = useRef(new Set<string>());
+  /** Saving waits until the drafts' files are back, or it would save them away. */
+  const [restored, setRestored] = useState(false);
+
+  // Rows are set once the workspaces are known: each card opens in the workspace of its repo, or as its draft left it.
   useEffect(() => {
     if (rows.length > 0 || workspaces.length === 0) return;
-    setRows(
-      cards.slice(0, bulkStartMax).map((card) => ({
+    const picked = cards.slice(0, bulkStartMax);
+    const ids = new Set(picked.map((c) => c.id));
+    const drafts = new Map(picked.map((c) => [c.id, readStartDraft(c.id)] as const));
+    hadDraft.current = new Set(picked.filter((c) => drafts.get(c.id)).map((c) => c.id));
+    const next: Row[] = picked.map((card) => {
+      const d = drafts.get(card.id) ?? null;
+      const saved = d?.workspaceId && workspaces.some((w) => w.id === d.workspaceId);
+      const workspaceId = saved ? d.workspaceId! : fitWorkspace(card);
+      const auto = branchOverrideFor(card);
+      return {
         card,
-        workspaceId:
-          workspaces.find((w) => w.repoId && card.domainRepoIds.includes(w.repoId))?.id ??
-          workspaces[0]!.id,
-        agent: preferred,
-        base: '',
-        parentCardId: null,
-        brief: { ...EMPTY_BRIEF, extraPrompt: readDraft(card.id) },
-        branchOverride: branchOverrideFor(card),
-      })),
+        workspaceId,
+        agent: d?.agent || preferred,
+        base: saved ? (d.base ?? '') : '',
+        parentCardId: d?.parentCardId && ids.has(d.parentCardId) ? d.parentCardId : null,
+        brief: d ? { ...EMPTY_BRIEF, ...d.brief, files: [] } : EMPTY_BRIEF,
+        branchOverride: auto !== null && d?.branchOverride != null ? d.branchOverride : auto,
+      };
+    });
+    // A stack on a card in another workspace no longer fits.
+    const ws = new Map(next.map((r) => [r.card.id, r.workspaceId]));
+    for (const r of next)
+      if (r.parentCardId && ws.get(r.parentCardId) !== r.workspaceId) r.parentCardId = null;
+    setRows(next);
+    const orders = picked.flatMap((c) => {
+      const d = readOrderDraft(c.id);
+      return d ? [[c.id, d] as const] : [];
+    });
+    setOrderBriefs(
+      Object.fromEntries(orders.map(([id, d]) => [id, { ...EMPTY_BRIEF, ...d.brief, files: [] }])),
     );
+    void Promise.all([
+      ...picked.map(async (c) => {
+        const files = await loadCardDraftFiles(c.id, drafts.get(c.id) ?? null);
+        if (files.length === 0) return;
+        setRows((rs) =>
+          rs.map((r) => (r.card.id === c.id ? { ...r, brief: { ...r.brief, files } } : r)),
+        );
+      }),
+      ...orders.map(async ([id, d]) => {
+        const files = await loadOrderDraftFiles(id, d);
+        if (files.length === 0) return;
+        setOrderBriefs((m) => (m[id] ? { ...m, [id]: { ...m[id], files } } : m));
+      }),
+    ]).then(() => setRestored(true));
   }, [cards, workspaces, preferred, rows.length, bulkStartMax]);
 
   const setRow = (cardId: string, patch: Partial<Row>) =>
@@ -232,15 +291,6 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
         return r;
       }),
     );
-
-  // Typed instructions are saved as they change, and dropped once the card has started.
-  useEffect(() => {
-    for (const r of rows) {
-      const o = outcomes[r.card.id]?.state;
-      if (o === 'started' || o === 'queued') writeDraft(r.card.id, '');
-      else writeDraft(r.card.id, r.brief.extraPrompt);
-    }
-  }, [rows, outcomes]);
 
   const allAgents = (agent: Agent) => setRows((rs) => rs.map((r) => ({ ...r, agent })));
 
@@ -355,6 +405,55 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
   // ── Order briefs: one per stack, keyed by its first card; every card of the stack gets it on top of its own ──
   const [orderBriefs, setOrderBriefs] = useState<Record<string, Brief>>({});
   const [openOrder, setOpenOrder] = useState<string | null>(null);
+
+  // Each card's start is saved as a draft as it changes (debounced), and forgotten once the card has started.
+  const pendingSave = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (!restored) return;
+    const save = () => {
+      pendingSave.current = null;
+      const started = (id: string) => {
+        const o = outcomes[id]?.state;
+        return o === 'started' || o === 'queued';
+      };
+      for (const r of rows) {
+        if (started(r.card.id)) {
+          clearStartDraft(r.card.id);
+          continue;
+        }
+        const keep =
+          hadDraft.current.has(r.card.id) ||
+          !draftBriefIsEmpty(r.brief, r.brief.files) ||
+          r.parentCardId !== null ||
+          r.agent !== preferred ||
+          r.workspaceId !== fitWorkspace(r.card) ||
+          r.branchOverride !== branchOverrideFor(r.card);
+        if (!keep) continue;
+        writeStartDraft(
+          r.card.id,
+          {
+            workspaceId: r.workspaceId,
+            agent: r.agent,
+            base: r.base,
+            parentCardId: r.parentCardId,
+            branchOverride: r.branchOverride,
+            brief: toDraftBrief(r.brief),
+          },
+          r.brief.files,
+        );
+        hadDraft.current.add(r.card.id);
+      }
+      for (const [root, b] of Object.entries(orderBriefs)) {
+        if (started(root)) clearOrderDraft(root);
+        else writeOrderDraft(root, toDraftBrief(b), b.files);
+      }
+    };
+    pendingSave.current = save;
+    const id = setTimeout(save, 400);
+    return () => clearTimeout(id);
+  }, [restored, rows, outcomes, orderBriefs]);
+  // Closing the dialog writes what the debounce still held.
+  useEffect(() => () => pendingSave.current?.(), []);
   /** The first card of the order `r` belongs to; null when `r` is a card on its own. */
   const orderRootOf = (r: Row): string | null => {
     let cur: Row = r;
@@ -390,14 +489,15 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
       o.state === 'skipped' ||
       o.state === 'queued',
   );
-  const rowReady = (r: Row) => {
+  const notionProblems = useNotionProblems(rows.map((r) => briefFor(r).notion ?? []));
+  const rowReady = (r: Row, i: number) => {
     const merged = briefFor(r);
     return (
       r.base !== '' &&
       branchOk(r) &&
-      !figmaLinkProblem(merged.figmaUrl) &&
-      !merged.filesOver &&
-      !merged.promptOver
+      !briefFigmaProblem(merged) &&
+      !notionProblems[i] &&
+      !merged.filesOver
     );
   };
   const ready = rows.length > 0 && rows.every(rowReady);
@@ -449,7 +549,6 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
           throw new Error(`Could not read a file: ${(e as Error).message}`, { cause: e });
         }
         const extraPrompt = brief.extraPrompt.trim();
-        const figmaUrl = brief.figmaUrl.trim();
         if (!branchOk(r)) throw new Error(t('cockpit.bulkStart.row.branchStillBad'));
         const branchName = r.branchOverride ?? undefined;
         // The card moves to In Progress on the server once its agent has started (a queued card: when the queue starts
@@ -464,9 +563,11 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
             agent: r.agent,
             ...(branchName ? { branchName } : {}),
             ...(extraPrompt ? { extraPrompt } : {}),
-            ...(figmaUrl ? { figmaUrl } : {}),
+            ...figmaRequest(brief),
+            ...notionRequest(brief),
             ...(attachments.length > 0 ? { attachments } : {}),
             ...figmaWriteRequest(brief, r.agent),
+            ...(grill ? { grill: true } : {}),
           });
           mark(r.card.id, {
             state: 'queued',
@@ -486,9 +587,11 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
             ...(existing ? { existing } : {}),
             ...(replaceSession ? { replaceSession } : {}),
             ...(extraPrompt ? { extraPrompt } : {}),
-            ...(figmaUrl ? { figmaUrl } : {}),
+            ...figmaRequest(brief),
+            ...notionRequest(brief),
             ...(attachments.length > 0 ? { attachments } : {}),
             ...figmaWriteRequest(brief, r.agent),
+            ...(grill ? { grill: true } : {}),
           });
         // Nothing was started when the server asks back: the start is retried with the user's choice.
         let res: Awaited<ReturnType<typeof startRow>> | null = null;
@@ -592,6 +695,7 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
                 <p className="min-w-0 flex-1 text-xs text-muted-foreground">
                   {t('cockpit.bulkStart.order.hint')}
                 </p>
+                <AiInfo feature="stack-suggest" />
                 {!finished && !running && (
                   <Button
                     size="sm"
@@ -678,7 +782,9 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
                   outcome={outcomes[r.card.id]}
                   locked={running || (finished && outcomes[r.card.id]?.state !== 'failed')}
                   onRetry={
-                    outcomes[r.card.id]?.state === 'failed' && !running && rowReady(r)
+                    outcomes[r.card.id]?.state === 'failed' &&
+                    !running &&
+                    rowReady(r, rows.indexOf(r))
                       ? () => void go([r.card.id])
                       : undefined
                   }
@@ -694,10 +800,6 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
                     const m = briefFor(r);
                     if (m.filesOver)
                       return t('cockpit.bulkStart.orderBrief.filesOver', { max: BRIEF_FILES_MAX });
-                    if (m.promptOver)
-                      return t('cockpit.bulkStart.orderBrief.promptOver', {
-                        max: BRIEF_PROMPT_MAX,
-                      });
                     return null;
                   })()}
                 />
@@ -707,6 +809,9 @@ function Body({ cards, onClose }: { cards: StateCard[]; onClose: () => void }) {
         </>
       )}
 
+      {rows.length > 0 && !finished && (
+        <GrillToggle checked={grill} onChange={setGrill} disabled={running} bulk />
+      )}
       <DialogFooter>
         {finished && !running ? (
           <Button onClick={onClose}>Close</Button>
@@ -772,7 +877,8 @@ function BulkRow({
   );
   const bases = useBases(row.workspaceId);
   const ws = workspaces.find((w) => w.id === row.workspaceId);
-  const figmaProblem = figmaLinkProblem(row.brief.figmaUrl);
+  const figmaProblem = briefFigmaProblem(row.brief);
+  const [notionProblem] = useNotionProblems([row.brief.notion ?? []]);
   // Any other card with a branch that does not already wait on this one. Another workspace's card moves this one there.
   const stackable = rows.filter(
     (r) =>
@@ -788,7 +894,9 @@ function BulkRow({
     : undefined;
   // The workspace's own base branch is the default, as in the single start.
   useEffect(() => {
-    if (row.base === '' && bases.data?.[0]) onChange({ base: bases.data[0].name });
+    // A base saved in a draft that the workspace no longer has is replaced too.
+    if (bases.data?.[0] && (row.base === '' || !bases.data.some((b) => b.name === row.base)))
+      onChange({ base: bases.data[0].name });
   }, [bases.data, row.base, onChange]);
 
   return (
@@ -985,7 +1093,10 @@ function BulkRow({
               {t('cockpit.bulkStart.order.movedTo', { name: movedTo })}
             </p>
           )}
-          <details className="group rounded-surface border border-hairline" open={!!figmaProblem}>
+          <details
+            className="group rounded-surface border border-hairline"
+            open={!!figmaProblem || !!notionProblem}
+          >
             <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm">
               <ChevronDown
                 className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180"
@@ -999,6 +1110,9 @@ function BulkRow({
               {figmaProblem && (
                 <span className="text-xs text-destructive">{t('cockpit.brief.figmaCheck')}</span>
               )}
+              {notionProblem && notionProblem.code !== 'pending' && (
+                <span className="text-xs text-destructive">{t('notion.docs.check')}</span>
+              )}
               {mergeProblem && (
                 <span className="text-xs text-destructive" title={mergeProblem}>
                   {mergeProblem}
@@ -1008,10 +1122,11 @@ function BulkRow({
             <div className="border-t border-hairline p-3">
               <CardBrief
                 cardId={row.card.id}
+                workspaceId={row.workspaceId}
+                agent={row.agent}
                 value={row.brief}
                 onChange={(brief) => onChange({ brief })}
                 disabled={locked}
-                agent={row.agent}
               />
             </div>
           </details>
@@ -1042,12 +1157,13 @@ function OrderBriefRow({
 }) {
   const { t } = useTranslation();
   const label = chain.join(' → ');
-  const problem = figmaLinkProblem(value.figmaUrl);
+  const problem = briefFigmaProblem(value);
+  const [notionProblem] = useNotionProblems([value.notion ?? []]);
   return (
     <li id={`order-brief-${root.card.id}`} className="scroll-mt-4 py-3">
       <details
         className="group rounded-surface border border-foreground/20 bg-muted/30"
-        open={open || !!problem}
+        open={open || !!problem || (!!notionProblem && notionProblem.code !== 'pending')}
         onToggle={(e) => onOpenChange(e.currentTarget.open)}
       >
         <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm">
@@ -1066,15 +1182,20 @@ function OrderBriefRow({
           {problem && (
             <span className="text-xs text-destructive">{t('cockpit.brief.figmaCheck')}</span>
           )}
+          {notionProblem && notionProblem.code !== 'pending' && (
+            <span className="text-xs text-destructive">{t('notion.docs.check')}</span>
+          )}
         </summary>
         <div className="grid gap-2 border-t border-hairline p-3">
           <p className="text-xs text-muted-foreground">{t('cockpit.bulkStart.orderBrief.hint')}</p>
           <BriefFields
+            workspaceId={root.workspaceId}
             agent={root.agent}
             value={value}
             onChange={onChange}
             disabled={locked}
             instructionsPlaceholder={t('cockpit.bulkStart.orderBrief.placeholder')}
+            notion={{}}
           />
         </div>
       </details>
@@ -1086,7 +1207,8 @@ function OrderBriefRow({
 function briefSummary(b: Brief): string {
   const parts = [
     b.extraPrompt.trim() && 'instructions',
-    b.figmaUrl.trim() && 'Figma',
+    b.figma.some((r) => r.url.trim()) && 'Figma',
+    (b.notion ?? []).some((r) => r.input.trim()) && 'Notion',
     b.files.length > 0 && `${b.files.length} file${b.files.length === 1 ? '' : 's'}`,
   ].filter(Boolean);
   return parts.length > 0 ? parts.join(' · ') : 'What the agent reads, your instructions, files';

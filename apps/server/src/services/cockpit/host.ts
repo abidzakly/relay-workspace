@@ -1,10 +1,28 @@
 import type {
+  AccountOp,
+  AccountRun,
+  AgentReachInstallResult,
+  BranchFilesCheck,
+  SessionBranchCheck,
+  SessionBranchRequest,
+  AgentReachStatus,
+  ChatFsOp,
+  ChatStorageOp,
+  ChatMeta,
+  SessionAccountPlan,
+  SessionLadderStep,
+  PickOp,
+  PickOpResult,
   AgentEffort,
   CliKind,
   ClaudeBackendProfile,
   HermesOp,
   FetchFailure,
   FigmaToolsProfile,
+  MeetingsToolsProfile,
+  NotionToolsProfile,
+  BenchToolsProfile,
+  NotionEnv,
   FolderPickResult,
   LocalBranchList,
   TestRunProfile,
@@ -19,8 +37,10 @@ import type {
   SessionKind,
 } from '@relay/shared';
 import type { HostAgentModels } from './agentAccount';
-import type { HostAgentUsage } from '@relay/shared';
+import type { HostAgentUsage, LocalDirListing, WsRunResult } from '@relay/shared';
 import type { RebaseResult } from './rebaseOps';
+import type { RestackRequest, RestackResult } from './restackOps';
+import type { RestackManualOp, RestackManualState } from './restackManualOps';
 import type { SessionEvent } from './sessions';
 import type { ExistingBranch, IntegrityStep } from './workflowOps';
 import type {
@@ -47,6 +67,17 @@ export interface AiRunRequest {
   engine?: CliKind | undefined;
   /** Thinking effort (`ENGINE_CAPS[engine].effort`): `low` for the fast tier, or the one chosen in Settings. */
   effort?: AgentEffort | undefined;
+  /** The account (login home or key) the CLI runs as; unset = the CLI's own login. */
+  account?: AccountRun | undefined;
+  /** Images that go with the prompt (Claude and Codex; other CLIs refuse a request with images). */
+  images?: AiImage[] | undefined;
+}
+
+export const AI_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] as const;
+/** An image for the model, base64 without a data: prefix. */
+export interface AiImage {
+  mediaType: (typeof AI_IMAGE_TYPES)[number];
+  dataBase64: string;
 }
 
 export interface CockpitHostHealth {
@@ -106,6 +137,14 @@ export interface SessionStartOpts {
   testRun?: TestRunProfile | undefined;
   /** `claude`: the Figma bridge tools (Relay's loopback address and this session's token). */
   figma?: FigmaToolsProfile | undefined;
+  /** Conversation kinds: Relay's meetings tools (loopback address and this session's token). */
+  meetings?: MeetingsToolsProfile | undefined;
+  /** Conversation kinds: the read-only notion tools (loopback address and this session's token). */
+  notion?: NotionToolsProfile | undefined;
+  /** Conversation kinds: the read-only Test Bench tools (loopback address and this session's token). */
+  bench?: BenchToolsProfile | undefined;
+  /** Conversation kinds: the Notion connection of Settings in the session's env, for `nts`. Never written to disk. */
+  notionEnv?: NotionEnv | undefined;
   /** `flutter`: `lib/main_<flavor>.dart`. Omitted lets the host pick the only entrypoint. */
   flavor?: string | undefined;
   mode?: FlutterRunMode | undefined;
@@ -127,6 +166,38 @@ export interface SessionStartOpts {
   cardId?: string | undefined;
   /** `claude`: run Claude Code on this provider (GLM, DeepSeek, a custom API) instead of the Anthropic login. */
   claudeBackend?: ClaudeBackendProfile | undefined;
+  /** Agent sessions: the account it runs as and who takes over at a limit; unset = the CLI's own login. */
+  accounts?: SessionAccountPlan | undefined;
+  /** A chat: `ref.path` is any folder inside the chat roots (not a workspace); `dir` is filled in by the host. */
+  chat?: Omit<ChatMeta, 'dir'> | undefined;
+}
+
+/** Rename a session; move or pin a chat; mark a finished turn seen. */
+export interface SessionUpdate {
+  title?: string | undefined;
+  /** The user has looked at the finished turn. Ignored unless the turn simply ended (not a question). */
+  seen?: true | undefined;
+  /** An agent session (not a chat): how its title came about. Chats keep theirs in `chat`. */
+  titleSource?: ChatMeta['titleSource'];
+  /** `projectId: null` takes a chat out of its project. */
+  chat?:
+    | {
+        projectId?: string | null | undefined;
+        pinned?: boolean | undefined;
+        titleSource?: ChatMeta['titleSource'];
+      }
+    | undefined;
+  /** Chats: dismiss ship warnings until the next edit or PR. */
+  ship?: { doneAt: number } | undefined;
+}
+
+/** A session moving to another account or agent (`sessionSwitch`). */
+export interface SessionSwitchRequest {
+  to: SessionLadderStep;
+  /** The ladder from the new position on (the server re-reads which accounts rest). */
+  plan: SessionAccountPlan;
+  /** `after_turn` waits for the running turn; `now` stops it. */
+  when: 'now' | 'after_turn';
 }
 
 /** Every workspace call names the directory (the host re-validates it against its roots) and the workspace id. */
@@ -152,14 +223,28 @@ export interface CockpitHost {
   agentUsage?(refresh?: boolean): Promise<HostAgentUsage>;
   /** Hermes logins and keys on the Mac (`hermes auth`). Optional: an older host agent lacks it. */
   hermes?(op: HermesOp): Promise<unknown>;
+  /** Agent accounts' login homes: identity, usage, login. Optional: an older host agent lacks it. */
+  accounts?(op: AccountOp): Promise<unknown>;
 
   // ── workspaces
   /** Opens the computer's folder dialog. Optional: an older host agent lacks it (the form then takes a typed path). */
   pickFolder?(): Promise<FolderPickResult>;
   wsValidate(ref: WsRef): Promise<WsValidation>;
+  /**
+   * One folder on the host for `@` mentions (inside or leading to the roots). `roots` are the mention folders as
+   * typed (`mentionRoots.ts`); unset = the workspace roots. Optional: older host agents lack it.
+   */
+  fsList?(dir: string, roots?: readonly string[]): Promise<LocalDirListing>;
+  /** A text file inside the roots, cut at 64 KB, for `@` mentions in Ask AI. Optional like `fsList`. */
+  fsReadText?(
+    path: string,
+    roots?: readonly string[],
+  ): Promise<{ path: string; content: string; truncated: boolean }>;
   /** Writes the standing agent rules into the workspace, excluded from git (`agentRules.ts`). */
   wsEnsureAgentRules(ref: WsRef): Promise<void>;
   wsStatus(ref: WsRef): Promise<WsStatus>;
+  /** A shell command the user runs by hand (Cockpit run bar). Optional: an older host agent lacks it. */
+  wsRun?(ref: WsRef, command: string): Promise<WsRunResult>;
   /** Local heads and origin/* refs as of the last fetch (Branches page). */
   wsListBranches(ref: WsRef): Promise<LocalBranchList>;
   /** Deletes a local branch (not the checked-out one, not one another worktree holds). */
@@ -175,8 +260,8 @@ export interface CockpitHost {
     content: string,
     expectedHash: string | null,
   ): Promise<{ hash: string }>;
-  /** Snapshot before an agent turn; returns the checkpoint number. */
-  wsCheckpoint(ref: WsRef): Promise<{ n: number }>;
+  /** Snapshot before an agent turn: the checkpoint number, and the commit checked out (older host agents omit it). */
+  wsCheckpoint(ref: WsRef): Promise<{ n: number; head?: string | null }>;
 
   // ── sessions
   sessionStart(ref: WsRef, opts: SessionStartOpts): Promise<CockpitSession>;
@@ -184,6 +269,29 @@ export interface CockpitHost {
   sessionInput(id: string, data: string): Promise<void>;
   sessionResize(id: string, cols: number, rows: number): Promise<void>;
   sessionKill(id: string): Promise<void>;
+  /** Stops a chat's process but keeps the chat (resumes on the next message). Optional: older host agents lack it. */
+  sessionPause?(id: string): Promise<void>;
+  /** Renames a session, or moves / pins a chat. Optional: older host agents lack it. */
+  sessionUpdate?(id: string, patch: SessionUpdate): Promise<CockpitSession>;
+  /**
+   * Turns a kept session's Figma edit tools on or off; a running agent stops and resumes on the next message. Optional:
+   * older host agents lack it.
+   */
+  sessionSetFigmaWrite?(id: string, write: boolean): Promise<CockpitSession>;
+  /** Agent Reach on the host (`agentReach.ts`). Optional: older host agents lack it. */
+  agentReachStatus?(refresh?: boolean): Promise<AgentReachStatus>;
+  /** Installs or updates Agent Reach on the host; only on the user's click. */
+  agentReachInstall?(): Promise<AgentReachInstallResult>;
+  /** Chat folders on the host (`chatFs.ts`). Optional: older host agents lack it. */
+  chatFs?(op: ChatFsOp): Promise<unknown>;
+  /** Chat storage: sizes, breakdown, Slim, Delete, leftover transcripts (`chatStorage/`). Optional: older host agents lack it. */
+  chatStorage?(op: ChatStorageOp): Promise<unknown>;
+  /** Moves an agent session to another account or agent. Optional: an older host agent lacks it. */
+  sessionSwitch?(id: string, req: SessionSwitchRequest): Promise<CockpitSession>;
+  /** Edits a prompt or switches its version (`promptBranches.ts`). Optional: an older host agent lacks it. */
+  sessionBranch?(id: string, req: SessionBranchRequest): Promise<CockpitSession>;
+  /** How the working copy compares with the point a prompt edit goes back to. Optional, as `sessionBranch`. */
+  sessionBranchCheck?(id: string, req: SessionBranchCheck): Promise<BranchFilesCheck>;
   /** Replays from `since`, then streams; resolves when the stream ends (exit, abort, agent gone). */
   sessionAttach(
     id: string,
@@ -204,8 +312,14 @@ export interface CockpitHost {
     base: string,
     opts?: SquashOptions,
   ): Promise<SquashResult>;
+  /** Promote: one fixed git step in a pick worktree (`pickOps.ts`). Optional: an older host agent lacks it. */
+  wsPick?(ref: WsRef, op: PickOp): Promise<PickOpResult>;
   /** Rebases the checked-out branch onto `origin/<parent>` (`rebaseOps.ts`). Optional: an older host agent lacks it. */
   wsRebaseOnto?(ref: WsRef, parent: string): Promise<RebaseResult>;
+  /** Moves stacked children onto their parent's new head (`restackOps.ts`). Optional: an older host agent lacks it. */
+  wsRestackChildren?(ref: WsRef, req: RestackRequest): Promise<RestackResult>;
+  /** A restack resolved by hand (`restackManualOps.ts`). Optional: an older host agent lacks it. */
+  wsRestackManual?(ref: WsRef, op: RestackManualOp): Promise<RestackManualState>;
 
   // ── workflow
   wsIntegrity(ref: WsRef): Promise<{ ok: boolean; steps: IntegrityStep[] }>;
@@ -247,6 +361,8 @@ export interface CockpitHost {
     name: string,
     dataBase64: string,
   ): Promise<{ path: string }>;
+  /** An image saved by `wsSaveAttachment`, read back for the chat. Optional: an older host agent lacks it. */
+  wsReadAttachment?(ref: WsRef, path: string): Promise<{ dataBase64: string; mime: string }>;
   /** Storage cleanup: what the cockpit left in this workspace's git dir (attachments, refs, branches). */
   wsCleanupFacts(ref: WsRef, base: string): Promise<WsCleanupFacts>;
   /** Deletes the given items, each re-checked at that moment (see `wsCleanup.ts`). */

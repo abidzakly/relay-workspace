@@ -8,11 +8,21 @@ import {
   type ConversationEvent,
   type ConversationMode,
 } from '@relay/shared';
+import { eventLine } from './eventLine';
 import type { NodePtyProcess } from '../ptyBackend';
-import { launchSpec, signalTree } from '../../util/platform';
+import { launchSpec, stopTree } from '../../util/platform';
 import { isModelUnavailable, modelUnavailableReason } from '../ai/modelFallback';
 import { isBenignExit } from './benignExit';
 import { CockpitHostError } from './host';
+import { discussNote } from './discuss';
+import { isReadOnlyTool, REFUSED_MESSAGE, refusedTarget } from './readOnlyTools';
+import { ClaudeTasks } from './claudeTasks';
+import {
+  claudeContextTokens,
+  claudeResultWindow,
+  contextEvent,
+  contextWindowFor,
+} from './contextWindow';
 
 /**
  * A Claude session as a document instead of a terminal: `claude -p` speaking stream-json over stdio, the same control
@@ -27,7 +37,16 @@ const TEXT_MAX = 100_000;
 const STDERR_MAX = 2_000;
 
 /** Tools the document does not list: bookkeeping, or shown as a question or plan instead. */
-const HIDDEN_TOOLS = new Set(['ToolSearch', 'TodoWrite', 'ExitPlanMode', 'AskUserQuestion']);
+const HIDDEN_TOOLS = new Set([
+  'ToolSearch',
+  'TodoWrite',
+  'TaskCreate',
+  'TaskUpdate',
+  'TaskList',
+  'TaskGet',
+  'ExitPlanMode',
+  'AskUserQuestion',
+]);
 
 type Json = Record<string, unknown>;
 const rec = (v: unknown): Json =>
@@ -80,10 +99,15 @@ function questionsOf(input: Json): Extract<ConversationEvent, { k: 'ask' }>['que
     return {
       question: str(q.question) ?? '',
       multiSelect: q.multiSelect === true,
-      options: options.map((o) => ({
-        label: str(rec(o).label) ?? '',
-        description: str(rec(o).description),
-      })),
+      options: options.map((o) => {
+        const label = str(rec(o).label) ?? '';
+        return {
+          label,
+          description: str(rec(o).description),
+          // The tool's convention for the suggested answer; "Accept all recommended" picks it.
+          ...(/\((?:recommended|rekomendasi)\)\s*$/i.test(label) ? { recommended: true } : {}),
+        };
+      }),
     };
   });
 }
@@ -133,11 +157,29 @@ export function askEvent(id: string, r: Json, cwd: string): ConversationEvent {
   };
 }
 
+/**
+ * The CLI's permission mode for a Relay mode. Chat (`ask`) runs in the CLI's `default`: reads pass on their own, and
+ * every other tool comes to `onControlRequest`, which allows what only looks and refuses the rest.
+ */
+export const claudeCliMode = (m: ConversationMode): string => (m === 'ask' ? 'default' : m);
+
+/**
+ * The PreToolUse hook Relay registers (`initialize`): Chat mode checks every tool call there, before the CLI's own
+ * permission rules, so a command the user allowlisted in their Claude settings is refused too. Other modes answer `{}`
+ * and the CLI goes on as usual.
+ */
+const ASK_GUARD = 'relay_ask_guard';
+
+/** How long Claude gets to end a turn after Stop before its CLI is stopped. */
+const STOP_TIMEOUT_MS = 5_000;
+
 export interface ConversationStatus {
   /** A turn is in flight and no decision is pending. */
   working: boolean;
   /** The user is needed: a decision is pending, or a turn just ended. */
   waiting: boolean;
+  /** Waiting on a decision (a question, a permission, a plan), not just a finished turn. */
+  asking: boolean;
 }
 
 export interface ClaudeConversationOptions {
@@ -191,19 +233,32 @@ export class ClaudeConversation implements NodePtyProcess {
   private backlog: string[] = [];
   private turnsInFlight = 0;
   private turnEnded = false;
+  /** Stop was asked: the next result ends every turn in flight; without one in time the CLI is stopped. */
+  private stopping: NodeJS.Timeout | null = null;
   private exited = false;
   /** Every session starts in plan mode: see `commandFor`. */
   private mode: ConversationMode = 'plan';
   private readonly asks = new Map<string, PendingAsk>();
   /** Shown tool ids, with the command of a Bash call (to tell a search that found nothing from a failure). */
   private readonly shownTools = new Map<string, string | null>();
+  /** The agent's task checklist, from its hidden TodoWrite / Task tools. */
+  private readonly tasks = new ClaudeTasks();
   private stderr = '';
   /** The model the session runs on now, as last set. */
   private model: string | null = null;
+  /** The effort Relay set (the exec switch after an approved plan); unset = the CLI's own default. */
+  private effort: string | undefined;
   /** The last prompt sent, so a turn refused for its model can be sent again on the default. */
   private lastPrompt: string | null = null;
+  /** The CLI's id of the last main-thread assistant message: where an edit of the next prompt forks from. */
+  private lastMsg: string | null = null;
   /** `set_model` requests in flight: request id → model. */
   private readonly modelRequests = new Map<string, string>();
+  /** The `initialize` request: an older CLI that refuses it still has the `can_use_tool` check. */
+  private initRequest: string | null = null;
+  /** Tokens in context after the last main-thread API call, and the window the CLI last reported. */
+  private contextUsed = 0;
+  private contextWindow: number | null = null;
 
   constructor(o: ClaudeConversationOptions) {
     this.cwd = o.cwd;
@@ -224,13 +279,23 @@ export class ClaudeConversation implements NodePtyProcess {
           stdio: ['pipe', 'pipe', 'pipe'],
         });
       });
-    this.child = start(o.file, o.args, { cwd: o.cwd, env: o.env });
+    // Headless (`-p`) Claude Code has no todo tools unless asked for: with them it keeps TaskCreate / TaskUpdate, which
+    // feed the session's task checklist (`claudeTasks.ts`).
+    this.child = start(o.file, o.args, {
+      cwd: o.cwd,
+      env: { ...o.env, CLAUDE_CODE_ENABLE_TODO_TOOLS: '1' },
+    });
     this.child.stdin.on('error', () => undefined);
     this.child.stderr.setEncoding('utf8');
     this.child.stderr.on('data', (d: string) => {
       this.stderr = (this.stderr + d).slice(-STDERR_MAX);
     });
     createInterface({ input: this.child.stdout }).on('line', (l) => this.onLine(l));
+    // Before any message: the hook decides ahead of the user's allow rules (see ASK_GUARD).
+    this.initRequest = this.control({
+      subtype: 'initialize',
+      hooks: { PreToolUse: [{ matcher: '.*', hookCallbackIds: [ASK_GUARD] }] },
+    });
     this.child.on('error', (e) => {
       this.emit({ k: 'notice', level: 'error', text: `Claude could not start: ${e.message}` });
       this.finish(1);
@@ -295,7 +360,7 @@ export class ClaudeConversation implements NodePtyProcess {
 
   kill(): void {
     if (this.exited || !this.child.pid) return;
-    signalTree(this.child.pid, 'SIGTERM', () => this.child.kill('SIGTERM'));
+    stopTree(this.child);
   }
 
   private send(o: Json): void {
@@ -312,7 +377,7 @@ export class ClaudeConversation implements NodePtyProcess {
   private setModel(model: string): void {
     this.modelRequests.set(this.control({ subtype: 'set_model', model }), model);
     this.model = model;
-    this.emit({ k: 'model', model });
+    this.emit({ k: 'model', model, ...(this.effort ? { effort: this.effort } : {}) });
   }
 
   /**
@@ -338,7 +403,7 @@ export class ClaudeConversation implements NodePtyProcess {
   }
 
   private emit(e: ConversationEvent): void {
-    const line = `${JSON.stringify(e)}\n`;
+    const line = eventLine(e);
     if (this.dataListener) this.dataListener(line);
     else this.backlog.push(line);
   }
@@ -348,6 +413,7 @@ export class ClaudeConversation implements NodePtyProcess {
     this.statusListener?.({
       working: this.turnsInFlight > 0 && !needsUser,
       waiting: needsUser || (this.turnEnded && this.turnsInFlight === 0),
+      asking: needsUser,
     });
   }
 
@@ -364,12 +430,25 @@ export class ClaudeConversation implements NodePtyProcess {
         this.answer(cmd);
         break;
       case 'interrupt':
+        if (this.turnsInFlight === 0) break;
         this.control({ subtype: 'interrupt' });
+        if (this.stopping) clearTimeout(this.stopping);
+        // A CLI that does not answer the interrupt is stopped; a kept chat resumes on its next message.
+        this.stopping = setTimeout(() => {
+          this.stopping = null;
+          if (this.turnsInFlight === 0 || this.exited) return;
+          this.turnsInFlight = 0;
+          this.turnEnded = true;
+          this.emit({ k: 'turn', outcome: 'stopped' });
+          this.status();
+          this.kill();
+        }, STOP_TIMEOUT_MS);
+        this.stopping.unref?.();
         break;
       case 'mode':
         this.mode = cmd.mode;
         this.modeListener?.(this.mode);
-        this.control({ subtype: 'set_permission_mode', mode: cmd.mode });
+        this.control({ subtype: 'set_permission_mode', mode: claudeCliMode(cmd.mode) });
         this.emit({ k: 'mode', mode: cmd.mode });
         break;
       case 'model':
@@ -394,6 +473,11 @@ export class ClaudeConversation implements NodePtyProcess {
         type: 'control_response',
         response: { subtype: 'success', request_id: cmd.id, response },
       });
+    if (!cmd.allow && cmd.discuss && cmd.message?.trim()) {
+      reply({ behavior: 'deny', message: discussNote(pending.ask, cmd.message) });
+      this.emit({ k: 'ask_done', id: cmd.id, outcome: 'discussed' });
+      return;
+    }
     if (!cmd.allow) {
       const note = cmd.message?.trim();
       const rejected = pending.ask === 'plan' && !note;
@@ -435,6 +519,7 @@ export class ClaudeConversation implements NodePtyProcess {
       id: cmd.id,
       outcome:
         pending.ask === 'plan' ? 'approved' : pending.ask === 'question' ? 'answered' : 'allowed',
+      ...(pending.ask === 'question' && cmd.answers ? { answers: cmd.answers } : {}),
     });
     if (mode) {
       this.mode = mode;
@@ -454,6 +539,8 @@ export class ClaudeConversation implements NodePtyProcess {
   /** The plan was approved: execute on the cheaper model. The picker in the session can still change it. */
   private switchToExec(): void {
     if (!this.execModel) return;
+    // Set first, so the model event names the effort the turn runs with.
+    if (this.execEffort) this.effort = this.execEffort;
     this.setModel(this.execModel);
     if (this.execEffort) {
       this.control({ subtype: 'apply_flag_settings', settings: { effortLevel: this.execEffort } });
@@ -482,7 +569,10 @@ export class ClaudeConversation implements NodePtyProcess {
         break;
       }
       case 'assistant':
-        if (!e.parent_tool_use_id) this.onAssistant(rec(e.message));
+        if (!e.parent_tool_use_id) {
+          this.lastMsg = str(e.uuid) ?? this.lastMsg;
+          this.onAssistant(rec(e.message));
+        }
         break;
       case 'user':
         if (!e.parent_tool_use_id) this.onToolResults(rec(e.message));
@@ -503,6 +593,8 @@ export class ClaudeConversation implements NodePtyProcess {
   }
 
   private onAssistant(message: Json): void {
+    const used = claudeContextTokens(message.usage);
+    if (used !== null) this.contextUsed = used;
     if (!Array.isArray(message.content)) return;
     for (const raw of message.content) {
       const c = rec(raw);
@@ -513,6 +605,10 @@ export class ClaudeConversation implements NodePtyProcess {
         const id = str(c.id);
         const name = str(c.name) ?? 'tool';
         const input = rec(c.input);
+        if (id) {
+          const tasks = this.tasks.onToolUse(id, name, input);
+          if (tasks) this.emit({ k: 'tasks', items: tasks, source: 'todo' });
+        }
         if (!id || HIDDEN_TOOLS.has(name) || this.isPlanFile(name, input)) continue;
         this.shownTools.set(id, name === 'Bash' ? str(input.command) : null);
         this.emit({ k: 'tool', id, name, summary: toolSummary(name, input, this.cwd) });
@@ -533,6 +629,7 @@ export class ClaudeConversation implements NodePtyProcess {
     for (const raw of message.content) {
       const c = rec(raw);
       const id = str(c.tool_use_id);
+      if (c.type === 'tool_result' && id) this.tasks.onToolResult(id, resultText(c.content));
       if (c.type !== 'tool_result' || !id || !this.shownTools.has(id)) continue;
       const command = this.shownTools.get(id) ?? null;
       this.shownTools.delete(id);
@@ -550,6 +647,10 @@ export class ClaudeConversation implements NodePtyProcess {
     const id = str(e.request_id);
     const r = rec(e.request);
     if (!id) return;
+    if (r.subtype === 'hook_callback') {
+      this.onHook(id, r);
+      return;
+    }
     if (r.subtype !== 'can_use_tool') {
       // Nothing else is implemented here: refuse, so the CLI does not wait forever.
       this.send({
@@ -562,6 +663,28 @@ export class ClaudeConversation implements NodePtyProcess {
     if (ev.k !== 'ask') return;
     if (ev.ask === 'plan' && this.execModel && this.execSwitch === 'ask') {
       ev.exec = { model: this.execModel, effort: this.execEffort ?? null };
+    }
+    if (ev.ask === 'permission' && this.mode === 'ask') {
+      // Chat mode: what only looks runs; a change is refused, and the composer offers "Allow everything".
+      const input = rec(r.input);
+      const allow = isReadOnlyTool(ev.tool, input);
+      this.send({
+        type: 'control_response',
+        response: {
+          subtype: 'success',
+          request_id: id,
+          response: allow
+            ? { behavior: 'allow', updatedInput: input }
+            : { behavior: 'deny', message: REFUSED_MESSAGE },
+        },
+      });
+      if (!allow) {
+        const short = ev.tool.startsWith('mcp__')
+          ? ev.tool.slice(ev.tool.lastIndexOf('__') + 2)
+          : ev.tool;
+        this.emit({ k: 'refused', tool: ev.tool, summary: refusedTarget(input, this.cwd, short) });
+      }
+      return;
     }
     if (ev.ask === 'permission' && (this.mode !== 'plan' || this.planPermissions === 'allow')) {
       // Past the plan the user does not want to approve each action, nor while planning when Settings say so
@@ -581,6 +704,11 @@ export class ClaudeConversation implements NodePtyProcess {
       suggestions: Array.isArray(r.permission_suggestions) ? r.permission_suggestions : [],
       ask: ev.ask,
     });
+    // A plan waits for approval mid-turn: its card weighs running in a new session by how full the context is now.
+    if (ev.ask === 'plan' && this.contextUsed > 0) {
+      const window = this.contextWindow ?? contextWindowFor('claude', this.model);
+      this.emit(contextEvent(this.contextUsed, window, false));
+    }
     this.emit(ev);
     this.status();
   }
@@ -591,8 +719,44 @@ export class ClaudeConversation implements NodePtyProcess {
     this.status();
   }
 
+  /** Chat mode: a call that changes something is refused before the CLI's own allow rules see it. */
+  private onHook(id: string, r: Json): void {
+    const input = rec(r.input);
+    const tool = str(input.tool_name) ?? '';
+    const toolInput = rec(input.tool_input);
+    const refuse =
+      str(r.callback_id) === ASK_GUARD &&
+      this.mode === 'ask' &&
+      input.hook_event_name === 'PreToolUse' &&
+      !!tool &&
+      !isReadOnlyTool(tool, toolInput);
+    this.send({
+      type: 'control_response',
+      response: {
+        subtype: 'success',
+        request_id: id,
+        response: refuse
+          ? {
+              hookSpecificOutput: {
+                hookEventName: 'PreToolUse',
+                permissionDecision: 'deny',
+                permissionDecisionReason: REFUSED_MESSAGE,
+              },
+            }
+          : {},
+      },
+    });
+    if (!refuse) return;
+    const short = tool.startsWith('mcp__') ? tool.slice(tool.lastIndexOf('__') + 2) : tool;
+    this.emit({ k: 'refused', tool, summary: refusedTarget(toolInput, this.cwd, short) });
+  }
+
   private onControlResponse(r: Json): void {
     const reqId = str(r.request_id);
+    if (reqId && reqId === this.initRequest) {
+      this.initRequest = null;
+      return;
+    }
     const asked = reqId ? this.modelRequests.get(reqId) : undefined;
     if (reqId) this.modelRequests.delete(reqId);
     if (r.subtype === 'error' && asked && this.fallBack(asked, str(r.error) ?? '', false)) return;
@@ -606,11 +770,21 @@ export class ClaudeConversation implements NodePtyProcess {
   }
 
   private onResult(e: Json): void {
+    this.contextWindow = claudeResultWindow(e) ?? this.contextWindow;
+    if (this.contextUsed > 0) {
+      const window = this.contextWindow ?? contextWindowFor('claude', this.model);
+      this.emit(contextEvent(this.contextUsed, window, false));
+    }
     for (const id of [...this.asks.keys()]) this.cancelAsk(id);
-    this.turnsInFlight = Math.max(0, this.turnsInFlight - 1);
+    // After Stop, the aborted turn also drops the messages queued behind it.
+    const stopAsked = this.stopping !== null;
+    if (this.stopping) clearTimeout(this.stopping);
+    this.stopping = null;
+    this.turnsInFlight = stopAsked ? 0 : Math.max(0, this.turnsInFlight - 1);
     this.turnEnded = true;
-    const stopped = str(e.terminal_reason)?.startsWith('aborted') ?? false;
-    if (stopped) this.emit({ k: 'turn', outcome: 'stopped' });
+    const stopped = stopAsked || (str(e.terminal_reason)?.startsWith('aborted') ?? false);
+    const msg = this.lastMsg ? { msg: this.lastMsg } : {};
+    if (stopped) this.emit({ k: 'turn', outcome: 'stopped', ...msg });
     else if (e.is_error === true) {
       const message = str(e.result) ?? (Array.isArray(e.errors) ? str(e.errors[0]) : null);
       if (
@@ -622,14 +796,16 @@ export class ClaudeConversation implements NodePtyProcess {
         this.status();
         return;
       }
-      this.emit({ k: 'turn', outcome: 'failed', ...(message ? { message } : {}) });
-    } else this.emit({ k: 'turn', outcome: 'done' });
+      this.emit({ k: 'turn', outcome: 'failed', ...(message ? { message } : {}), ...msg });
+    } else this.emit({ k: 'turn', outcome: 'done', ...msg });
     this.status();
   }
 
   private finish(code: number): void {
     if (this.exited) return;
     this.exited = true;
+    if (this.stopping) clearTimeout(this.stopping);
+    this.stopping = null;
     if (code !== 0 && this.turnsInFlight > 0 && this.stderr.trim()) {
       this.emit({ k: 'notice', level: 'error', text: this.stderr.trim() });
     }

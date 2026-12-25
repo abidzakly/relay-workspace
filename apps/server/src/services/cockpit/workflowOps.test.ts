@@ -3,7 +3,7 @@ import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { cardStartPrompt, extractUploads, threadPrompt } from './threadPrompt';
+import { cardStartPrompt, extractUploads, notionDocsSection, threadPrompt } from './threadPrompt';
 import { integrityCheck, startBranch } from './workflowOps';
 
 let repo: string;
@@ -98,6 +98,28 @@ describe('cardStartPrompt', () => {
       replaced: true,
     });
     expect(p).toContain('git push --force-with-lease -u origin feat/APP-1');
+  });
+
+  it('points to the whole card file when the body is only an excerpt', () => {
+    const p = cardStartPrompt({
+      title: 'Login',
+      url: null,
+      branchName: 'feat/APP-1',
+      base: 'main',
+      body: { markdown: 'excerpt', truncated: true },
+      fullCardPath: '/tmp/card-full.md',
+    });
+    expect(p).toContain('read the whole card in /tmp/card-full.md');
+    expect(p).toContain('<card truncated="true">');
+  });
+});
+
+describe('notionDocsSection', () => {
+  const docs = [{ label: 'api', title: 'API', url: 'https://notion.so/x' }];
+  it('points to nts only when the session has the Notion connection in its env', () => {
+    expect(notionDocsSection(docs, true, true)).toContain('nts show --page');
+    expect(notionDocsSection(docs, true, true)).toContain('unless I ask');
+    expect(notionDocsSection(docs, true, false)).not.toContain('nts show');
   });
 });
 

@@ -2,8 +2,10 @@ import { FileText, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CardStartAttachment } from '@relay/shared';
+import { attachToken } from '@/components/mention/mentionParse';
 import { i18n } from '@/i18n';
 import { toBase64 } from '@/lib/base64';
+import type { Mark } from './marks';
 
 /** Files the agent opens: Start with agent, Make more changes, and the Cockpit chat. */
 export const ATTACH_FILES_MAX = 10;
@@ -14,6 +16,8 @@ export interface AttachFile {
   file: File;
   /** Object URL for an image thumbnail. */
   preview: string | null;
+  /** Marks drawn on the image before sending (`marks.ts`). */
+  marks?: Mark[];
 }
 
 /** Adds files within the limits; `error` says what was left out (null when nothing). */
@@ -64,11 +68,19 @@ export function useRevokeOnUnmount(files: readonly AttachFile[]): void {
   useEffect(() => () => revokePreviews(latest.current), []);
 }
 
-/** The files as the API takes them. Pasted screenshots come without a useful name. */
+/** The name a file is sent under (its `n`th place in the message). Pasted screenshots come without a useful name. */
+export const attachName = (file: File, n: number): string =>
+  file.name && file.name !== 'image.png' ? file.name : `pasted-${n + 1}.png`;
+
+/** How the files of a message are `@`-mentioned: the names they are sent under, as one token each. */
+export const attachedTokens = (files: readonly AttachFile[]): string[] =>
+  files.map((f, n) => attachToken(attachName(f.file, n)));
+
+/** The files as the API takes them. */
 export async function toAttachments(files: readonly AttachFile[]): Promise<CardStartAttachment[]> {
   return Promise.all(
     files.map(async (f, n) => ({
-      name: f.file.name && f.file.name !== 'image.png' ? f.file.name : `pasted-${n + 1}.png`,
+      name: attachName(f.file, n),
       dataBase64: await toBase64(f.file),
     })),
   );
@@ -79,14 +91,19 @@ export const sizeLabel = (b: number) =>
     ? `${(b / 1024 / 1024).toFixed(1)} MB`
     : `${Math.max(1, Math.round(b / 1024))} KB`;
 
-/** One row per file: thumbnail or file icon, name, size, remove. */
+/**
+ * One row per file: thumbnail or file icon, name, size, remove. With `onPreview`, an image's thumbnail opens it large
+ * (where it can be marked); its marks are counted next to the name.
+ */
 export function AttachmentList({
   files,
   onRemove,
+  onPreview,
   disabled,
 }: {
   files: readonly AttachFile[];
   onRemove: (id: string) => void;
+  onPreview?: (id: string) => void;
   disabled?: boolean;
 }) {
   const { t } = useTranslation();
@@ -98,7 +115,23 @@ export function AttachmentList({
           key={f.id}
           className="flex items-center gap-2 border-t border-hairline pt-1 first:border-t-0 first:pt-0"
         >
-          {f.preview ? (
+          {f.preview && onPreview ? (
+            <button
+              type="button"
+              onClick={() => onPreview(f.id)}
+              aria-label={t('cockpit.marks.open', {
+                name: f.file.name || t('shell.upload.pastedImage'),
+              })}
+              title={t('cockpit.marks.openHint')}
+              className="shrink-0 rounded-control focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <img
+                src={f.preview}
+                alt=""
+                className="size-10 rounded-control border border-hairline object-cover transition-transform hover:scale-105"
+              />
+            </button>
+          ) : f.preview ? (
             <img
               src={f.preview}
               alt=""
@@ -110,6 +143,11 @@ export function AttachmentList({
           <span className="min-w-0 flex-1 truncate text-xs">
             {f.file.name || t('shell.upload.pastedImage')}
           </span>
+          {(f.marks?.length ?? 0) > 0 && (
+            <span className="shrink-0 rounded-full bg-primary/10 px-1.5 text-2xs text-primary-ink">
+              {t('cockpit.marks.count', { count: f.marks!.length })}
+            </span>
+          )}
           <span className="shrink-0 font-mono text-2xs text-muted-foreground">
             {sizeLabel(f.file.size)}
           </span>

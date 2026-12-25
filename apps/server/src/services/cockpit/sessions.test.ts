@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -6,6 +14,7 @@ import type { NodePtyModule, NodePtyProcess } from '../ptyBackend';
 import { silentLog } from '../../testing/memDb';
 import { CURSOR_MODEL } from './cursorCli';
 import { CockpitHostError } from './host';
+import { SessionStore } from './sessionStore';
 import {
   chooseRunFlavor,
   commandFor,
@@ -275,6 +284,38 @@ describe('SessionManager', () => {
     detach();
     m.close();
     vi.useRealTimers();
+  });
+});
+
+describe('SessionManager Notion env', () => {
+  it('keeps the Notion connection out of the session kept on disk', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'relay-notion-env-'));
+    try {
+      const m = new SessionManager(
+        silentLog,
+        Date.now,
+        fakePty().mod,
+        new SessionStore(dir, silentLog),
+      );
+      const token = 'ntn_secret_token_value_123';
+      m.start({
+        cwd: dir,
+        wsId: 'app',
+        kind: 'cursor',
+        cols: 80,
+        rows: 24,
+        notionEnv: { token, dataSourceId: 'ds-1', version: '2025-09-03' },
+      });
+      const files = readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) =>
+        f.isFile(),
+      );
+      expect(files.length).toBeGreaterThan(0);
+      const onDisk = files.map((f) => readFileSync(join(f.parentPath, f.name), 'utf8')).join('\n');
+      expect(onDisk).not.toContain(token);
+      m.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

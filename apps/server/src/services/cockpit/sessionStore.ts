@@ -12,7 +12,12 @@ import {
   AgentKindSchema,
   CockpitSessionSchema,
   CONVERSATION_MODES,
+  FigmaToolsProfileSchema,
+  MeetingsToolsProfileSchema,
+  NotionToolsProfileSchema,
+  BenchToolsProfileSchema,
   type CockpitSession,
+  SessionAccountPlanSchema,
 } from '@relay/shared';
 import { z } from 'zod';
 import type { Logger } from '../../util/logger';
@@ -36,9 +41,20 @@ export const PersistedSpecSchema = z.object({
   planPermissions: z.enum(['ask', 'allow']).optional(),
   /** The CLI's own session (Claude) or chat (Cursor) id: `--resume`. */
   resumeId: z.string().max(128).optional(),
+  /** Claude, after an edit of a prompt: the next start resumes `resumeId` up to this message, as a fork. */
+  forkAt: z.string().max(128).optional(),
+  /** After an edit that starts a fresh thread: what the agent is told of the conversation before it. */
+  brief: z.string().max(100_000).optional(),
   mode: z.enum(CONVERSATION_MODES).optional(),
   /** A Claude session on another provider (GLM, DeepSeek…). Its token is not kept, so it cannot resume by itself. */
   backend: z.string().max(40).optional(),
+  /** Relay's tools the session was started with (its token included), attached again when it resumes. */
+  figma: FigmaToolsProfileSchema.optional(),
+  meetings: MeetingsToolsProfileSchema.optional(),
+  notion: NotionToolsProfileSchema.optional(),
+  bench: BenchToolsProfileSchema.optional(),
+  /** The account it runs as and the ladder at a limit, without API keys. */
+  accounts: SessionAccountPlanSchema.optional(),
 });
 export type PersistedSpec = z.infer<typeof PersistedSpecSchema>;
 

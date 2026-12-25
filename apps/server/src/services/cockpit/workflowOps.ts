@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { cp, mkdir } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { basename, dirname, join, sep } from 'node:path';
 import { type FetchFailure, isSafeBranchName } from '@relay/shared';
 import { fetchOriginReport } from './fetchFailure';
@@ -83,31 +83,58 @@ function run(
 /** Only analyzer errors fail the gate: warnings and infos (an unused import, a long line) are listed, not fatal. */
 const ANALYZE = ['analyze', '--no-fatal-warnings', 'lib/'];
 
-/** `flutter pub get && dart analyze lib/` (fvm-aware). The second step runs only when the first passed. */
-export async function integrityCheck(
+/** The `error - ` lines of `dart analyze` output, trimmed. Warnings and infos never fail a gate. */
+export function analyzerErrors(output: string): string[] {
+  return output
+    .split('\n')
+    .filter((l) => /^\s*error - /.test(l))
+    .map((l) => l.trim());
+}
+
+/**
+ * `flutter pub get && dart analyze lib/` (fvm-aware). The second step runs only when the first passed. Null when `cwd`
+ * is not a Flutter project (no `pubspec.yaml`). `errors` = the analyzer's error lines.
+ */
+export async function flutterAnalyze(
   cwd: string,
-): Promise<{ ok: boolean; steps: IntegrityStep[] }> {
-  if (!existsSync(join(cwd, 'pubspec.yaml'))) {
-    throw new CockpitHostError(
-      'not_flutter',
-      'No pubspec.yaml: the integrity gate is for Flutter projects.',
-      422,
-    );
-  }
+): Promise<{ ok: boolean; steps: IntegrityStep[]; errors: string[] } | null> {
+  if (!existsSync(join(cwd, 'pubspec.yaml'))) return null;
   const fvm = existsSync(join(cwd, '.fvmrc')) || existsSync(join(cwd, '.fvm'));
   const steps: IntegrityStep[] = [];
   const pub = fvm
     ? await run(cwd, 'fvm', ['flutter', 'pub', 'get'], 5 * 60_000)
     : await run(cwd, 'flutter', ['pub', 'get'], 5 * 60_000);
   steps.push(pub);
+  let errors: string[] = [];
   if (pub.ok) {
+    let raw = '';
+    const keep = (output: string) => {
+      raw = output;
+      return analyzeDetail(output);
+    };
     steps.push(
       fvm
-        ? await run(cwd, 'fvm', ['dart', ...ANALYZE], 5 * 60_000, analyzeDetail)
-        : await run(cwd, 'dart', ANALYZE, 5 * 60_000, analyzeDetail),
+        ? await run(cwd, 'fvm', ['dart', ...ANALYZE], 5 * 60_000, keep)
+        : await run(cwd, 'dart', ANALYZE, 5 * 60_000, keep),
+    );
+    errors = analyzerErrors(raw);
+  }
+  return { ok: steps.every((s) => s.ok) && steps.length === 2, steps, errors };
+}
+
+/** `flutter pub get && dart analyze lib/` (fvm-aware). The second step runs only when the first passed. */
+export async function integrityCheck(
+  cwd: string,
+): Promise<{ ok: boolean; steps: IntegrityStep[] }> {
+  const r = await flutterAnalyze(cwd);
+  if (!r) {
+    throw new CockpitHostError(
+      'not_flutter',
+      'No pubspec.yaml: the integrity gate is for Flutter projects.',
+      422,
     );
   }
-  return { ok: steps.every((s) => s.ok) && steps.length === 2, steps };
+  return { ok: r.ok, steps: r.steps };
 }
 
 /**
@@ -317,7 +344,6 @@ export async function addWorktree(
   await mkdir(dirname(dir), { recursive: true });
   if (exists && mode === 'reuse') {
     await git(parentReal, ['worktree', 'add', dir, branch]);
-    await copyRuleset(parentReal, dir);
     return { path: dir, replaced: false, reused: true };
   }
   await fetchOrigin(parentReal);
@@ -331,19 +357,7 @@ export async function addWorktree(
     dir,
     onOrigin ? `origin/${base}` : base,
   ]);
-  await copyRuleset(parentReal, dir);
   return { path: dir, replaced: exists, reused: false };
-}
-
-/**
- * The agent prompt points at `ruleset/` (threadPrompt RULESET_FILES). Projects often keep that folder untracked or
- * ignored, so `git worktree add` leaves it out: copy it from the parent. Best effort, a failed copy never fails the start.
- */
-async function copyRuleset(parentReal: string, dir: string): Promise<void> {
-  const src = join(parentReal, 'ruleset');
-  const dest = join(dir, 'ruleset');
-  if (!existsSync(src) || existsSync(dest)) return;
-  await cp(src, dest, { recursive: true }).catch(() => undefined);
 }
 
 /**

@@ -1,23 +1,16 @@
-import { randomBytes } from 'node:crypto';
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
 import {
   FIGMA_READ_TOOLS,
   FIGMA_WRITE_TOOLS,
   figmaToolIsWrite,
   type FigmaToolsProfile,
+  type SessionFigmaAccess,
+  type SessionFigmaAccessPatch,
 } from '@relay/shared';
 import type { AuditWriter } from '../../audit/auditLog';
 import { ActionError } from '../actionError';
+import { AgentToolGrants, type GrantPersistence } from '../agentToolGrants';
 import { BridgeUnavailableError, type FigmaBridge } from './bridgeClient';
-
-/** A token not yet tied to a session (the session is still starting) stays usable this long. */
-const UNBOUND_TTL_MS = 2 * 60_000;
-
-interface Grant {
-  write: boolean;
-  sessionId: string | null;
-  at: number;
-}
 
 /**
  * The Figma bridge tools as one agent session sees them. Each Claude session gets its own token, valid while that
@@ -25,7 +18,7 @@ interface Grant {
  * out of the tool list and refused when called anyway. Edits act as whoever is signed in to the Figma desktop app.
  */
 export class FigmaAgentTools {
-  private readonly grants = new Map<string, Grant>();
+  private readonly grants: AgentToolGrants;
 
   constructor(
     private readonly d: {
@@ -33,50 +26,49 @@ export class FigmaAgentTools {
       audit: AuditWriter;
       /** Loopback address the agent's proxy process calls (`http://127.0.0.1:<port>`). */
       relayUrl: string;
-      /** Ids of the sessions that are still running. */
+      /** Ids of the sessions that are running or can resume. */
       liveSessions: () => Promise<string[]>;
+      /** Keeps the session tokens across a restart. Unset = memory only. */
+      persist?: GrantPersistence;
       now?: () => number;
     },
-  ) {}
-
-  private now(): number {
-    return (this.d.now ?? Date.now)();
+  ) {
+    this.grants = new AgentToolGrants(d);
   }
 
   /** The tools for a new Claude session, or null when the bridge cannot serve agent sessions. */
   profileFor(want: { write: boolean }): FigmaToolsProfile | null {
     if (!this.d.bridge.callTool || !this.d.bridge.listTools) return null;
-    const token = randomBytes(32).toString('base64url');
-    this.grants.set(token, { write: want.write, sessionId: null, at: this.now() });
+    const token = this.grants.issue(want.write);
     return { url: this.d.relayUrl, token, write: want.write };
   }
 
   bind(token: string, sessionId: string): void {
-    const g = this.grants.get(token);
-    if (g) g.sessionId = sessionId;
+    this.grants.bind(token, sessionId);
   }
 
   revoke(token: string): void {
-    this.grants.delete(token);
+    this.grants.revoke(token);
   }
 
-  private async grant(token: string | undefined): Promise<Grant> {
-    const g = token ? this.grants.get(token) : undefined;
-    if (!g || !token) throw new ActionError(401, 'bad_token', 'Unknown session token.');
-    if (g.sessionId === null) {
-      if (this.now() - g.at > UNBOUND_TTL_MS) {
-        this.grants.delete(token);
-        throw new ActionError(401, 'bad_token', 'The session token expired.');
-      }
-      return g;
+  /** What a session may do in Figma; `available: false` = it was started without the Figma tools. */
+  access(sessionId: string): SessionFigmaAccess {
+    const g = this.grants.forSession(sessionId);
+    return g
+      ? { available: true, write: g.write, fileKeys: g.fileKeys ?? [] }
+      : { available: false, write: false, fileKeys: [] };
+  }
+
+  /** Turns a running session's Figma edits on (optionally for some files only) or off. */
+  setAccess(sessionId: string, patch: SessionFigmaAccessPatch): SessionFigmaAccess {
+    if (!this.grants.change(sessionId, patch)) {
+      throw new ActionError(
+        409,
+        'figma_unavailable',
+        'This chat was started without the Figma tools. Start a new Claude chat to use Figma.',
+      );
     }
-    const live = await this.d.liveSessions();
-    // Drop every grant whose session is gone, this one included.
-    for (const [t, x] of this.grants) {
-      if (x.sessionId !== null && !live.includes(x.sessionId)) this.grants.delete(t);
-    }
-    if (!this.grants.has(token)) throw new ActionError(401, 'bad_token', 'The session has ended.');
-    return g;
+    return this.access(sessionId);
   }
 
   private allowed(name: string, write: boolean): boolean {
@@ -85,7 +77,7 @@ export class FigmaAgentTools {
   }
 
   async list(token: string | undefined): Promise<{ tools: Tool[]; write: boolean }> {
-    const g = await this.grant(token);
+    const g = await this.grants.check(token);
     let tools: Tool[];
     try {
       tools = await this.d.bridge.listTools!();
@@ -102,19 +94,34 @@ export class FigmaAgentTools {
     name: string,
     args: Record<string, unknown>,
   ): Promise<CallToolResult> {
-    const g = await this.grant(token);
+    const g = await this.grants.check(token);
     if (!this.allowed(name, g.write)) {
       return {
         content: [
           {
             type: 'text',
             text: figmaToolIsWrite(name)
-              ? `${name} changes the Figma file, and this session may only read Figma. List the change in your report instead; the user applies it or starts the card again with "Agent may edit Figma".`
+              ? `${name} changes the Figma file, and this session may only read Figma. List the change in your report instead; the user applies it, turns on Figma edits in the chat, or starts the card again with "Agent may edit Figma".`
               : `${name} is not a Figma tool this session can use.`,
           },
         ],
         isError: true,
       };
+    }
+    const limit = g.fileKeys ?? [];
+    if (figmaToolIsWrite(name) && limit.length > 0) {
+      const fileKey = typeof args.fileKey === 'string' ? args.fileKey : null;
+      if (!fileKey || !limit.includes(fileKey)) {
+        return {
+          content: [
+            {
+              type: 'text',
+              text: `This session may edit only these Figma files: ${limit.join(', ')}. Pass one of them as fileKey (list_files shows the open files). To edit another file, ask the user to allow it in the chat.`,
+            },
+          ],
+          isError: true,
+        };
+      }
     }
     let result: CallToolResult;
     try {

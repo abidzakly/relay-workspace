@@ -1,0 +1,237 @@
+/*
+ * Agent accounts: passes (library cards) on paper, the baton that marks who answers, rubber stamps for a pass's
+ * state, and hatching that fades as a resting pass nears its reset. Ink comes from the app tokens.
+ */
+@layer components {
+  .acct-seal {
+    display: grid;
+    place-items: center;
+    border-radius: 999px;
+    color: var(--seal-ink);
+    background: color-mix(in oklch, var(--seal-fill) 22%, var(--card));
+    box-shadow:
+      inset 0 0 0 1px color-mix(in oklch, var(--seal-ink) 28%, transparent),
+      0 1px 0 color-mix(in oklch, var(--seal-ink) 12%, transparent);
+  }
+  .acct-seal-sm {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+  .acct-seal-md {
+    width: 1.875rem;
+    height: 1.875rem;
+  }
+  .acct-seal-lg {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+
+  /* A pass: a card with a punched hole, the hue as its edge, faint ruling like a library card. */
+  .acct-pass {
+    --pass-fill: var(--stone);
+    --pass-ink: var(--stone-ink);
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    border-radius: var(--radius-surface, 0.5rem);
+    background:
+      linear-gradient(
+        90deg,
+        color-mix(in oklch, var(--pass-fill) 55%, transparent) 0 4px,
+        transparent 4px
+      ),
+      repeating-linear-gradient(
+        180deg,
+        transparent 0 27px,
+        color-mix(in oklch, var(--pass-ink) 7%, transparent) 27px 28px
+      ),
+      color-mix(in oklch, var(--pass-fill) 7%, var(--card));
+    box-shadow:
+      inset 0 0 0 1px color-mix(in oklch, var(--pass-ink) 16%, transparent),
+      var(--shadow-rest, 0 1px 2px rgb(0 0 0 / 0.06));
+    transition:
+      box-shadow 240ms var(--ease-editorial, ease),
+      transform 240ms var(--ease-editorial, ease);
+  }
+  .acct-pass:hover {
+    box-shadow:
+      inset 0 0 0 1px color-mix(in oklch, var(--pass-ink) 26%, transparent),
+      var(--shadow-lift, 0 6px 18px rgb(0 0 0 / 0.08));
+  }
+  /* The punched hole near the top edge. */
+  .acct-pass::before {
+    content: '';
+    position: absolute;
+    top: 0.6rem;
+    right: 0.75rem;
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: 999px;
+    background: var(--background);
+    box-shadow: inset 0 1px 1px rgb(0 0 0 / 0.18);
+    z-index: 2;
+  }
+  .acct-pass[data-active='true'] {
+    box-shadow:
+      inset 0 0 0 1.5px color-mix(in oklch, var(--pass-ink) 55%, transparent),
+      var(--shadow-lift, 0 6px 18px rgb(0 0 0 / 0.08));
+  }
+  .acct-pass[data-off='true'] {
+    filter: grayscale(1);
+    opacity: 0.6;
+  }
+  /* Resting: caution hatching that fades as the reset nears (`--rest` goes 1 → 0). */
+  .acct-pass[data-state='limited']::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    opacity: calc(0.25 + var(--rest, 1) * 0.75);
+    background-image: repeating-linear-gradient(
+      135deg,
+      color-mix(in oklch, var(--warning) 14%, transparent) 0 1.5px,
+      transparent 1.5px 9px
+    );
+    transition: opacity 1s linear;
+  }
+  /* Signed out: still on the drawing board. */
+  .acct-pass[data-state='signed_out']::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    --line: color-mix(in oklch, var(--river) 12%, transparent);
+    background-image:
+      linear-gradient(var(--line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--line) 1px, transparent 1px);
+    background-size: 12px 12px;
+  }
+
+  /* The rubber stamp on a pass. */
+  .acct-stamp {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35em;
+    padding: 0.12em 0.55em;
+    border: 3px double currentColor;
+    border-radius: 0.2rem;
+    font-size: 0.625rem;
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    line-height: 1.4;
+    transform: rotate(-4deg);
+    mask-image: radial-gradient(circle at 30% 40%, #000 60%, rgb(0 0 0 / 0.6));
+  }
+  .acct-stamp-duty {
+    color: var(--success);
+    opacity: 0.7;
+  }
+  .acct-stamp-rest {
+    color: var(--warning);
+    opacity: 0.85;
+  }
+  .acct-stamp-out {
+    color: var(--muted-foreground);
+    opacity: 0.6;
+  }
+  .acct-stamp-press {
+    animation: acct-press 520ms var(--ease-wobble, cubic-bezier(0.3, 1.6, 0.5, 1)) both;
+  }
+  @keyframes acct-press {
+    from {
+      transform: rotate(-4deg) scale(1.9);
+      opacity: 0;
+    }
+  }
+
+  /* The baton: a short ink rod with a ribbon, on the pass that answers. */
+  .acct-baton {
+    display: inline-grid;
+    place-items: center;
+    color: var(--pass-ink, var(--foreground));
+  }
+  .acct-baton-live {
+    animation: acct-bob 2.6s var(--ease-editorial, ease-in-out) infinite;
+  }
+  @keyframes acct-bob {
+    50% {
+      transform: translateY(-2px) rotate(-6deg);
+    }
+  }
+
+  /* The relay strip: beads on a rail, in failover order. */
+  .acct-rail {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 2px;
+    background: repeating-linear-gradient(
+      90deg,
+      color-mix(in oklch, var(--foreground) 22%, transparent) 0 6px,
+      transparent 6px 10px
+    );
+  }
+  .acct-bead-rest {
+    background-image: repeating-linear-gradient(
+      135deg,
+      color-mix(in oklch, var(--warning) 35%, transparent) 0 1.5px,
+      transparent 1.5px 5px
+    );
+  }
+
+  /* Recovery timeline: lanes, a now-needle, hatched rests. */
+  .acct-lane {
+    background: repeating-linear-gradient(
+      90deg,
+      transparent 0 calc(100% / 24 - 1px),
+      color-mix(in oklch, var(--foreground) 6%, transparent) calc(100% / 24 - 1px) calc(100% / 24)
+    );
+  }
+  .acct-rest-bar {
+    background-color: color-mix(in oklch, var(--warning) 12%, var(--card));
+    background-image: repeating-linear-gradient(
+      135deg,
+      color-mix(in oklch, var(--warning) 32%, transparent) 0 1.5px,
+      transparent 1.5px 7px
+    );
+    box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--warning) 40%, transparent);
+  }
+  .acct-rest-bar-faint {
+    opacity: 0.45;
+  }
+  .acct-needle {
+    background: var(--destructive);
+    box-shadow: 0 0 0 3px color-mix(in oklch, var(--destructive) 14%, transparent);
+  }
+
+  /* The handoff marker in a conversation: the baton stroke drawn between two agents. */
+  .acct-handoff-stroke path {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-dasharray: 1;
+    stroke-dashoffset: 0;
+    animation: acct-draw 900ms var(--ease-editorial, ease-out) both;
+  }
+  @keyframes acct-draw {
+    from {
+      stroke-dashoffset: 1;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .acct-baton-live,
+    .acct-stamp-press,
+    .acct-handoff-stroke path {
+      animation: none;
+    }
+  }
+  html[data-lite] .acct-baton-live,
+  html[data-lite] .acct-stamp-press,
+  html[data-lite] .acct-handoff-stroke path {
+    animation: none;
+  }
+}

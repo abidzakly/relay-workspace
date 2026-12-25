@@ -1,10 +1,25 @@
+import type { RestackManualOp } from '../services/cockpit/restackManualOps';
+import { PickOpSchema } from '@relay/shared';
 import {
+  AccountOpSchema,
+  AccountRunSchema,
+  ChatFsOpSchema,
+  ChatStorageOpSchema,
+  ChatProjectIdSchema,
+  SessionAccountPlanSchema,
+  SessionLadderStepSchema,
+  SessionBranchCheckSchema,
+  SessionBranchRequestSchema,
   CliKindSchema,
   HermesOpSchema,
   MODEL_ID_RE,
   ClaudeBackendProfileSchema,
   SessionKindSchema,
   FigmaToolsProfileSchema,
+  MeetingsToolsProfileSchema,
+  NotionToolsProfileSchema,
+  BenchToolsProfileSchema,
+  NotionEnvSchema,
   FlavorSchema,
   FlutterRunModeSchema,
   TestRunProfileSchema,
@@ -12,7 +27,8 @@ import {
 } from '@relay/shared';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { CockpitHostError } from '../services/cockpit/host';
+import { AI_IMAGE_TYPES, CockpitHostError } from '../services/cockpit/host';
+import { MENTION_ROOTS_MAX } from '../services/cockpit/mentionRoots';
 import { BUILD_DIRS } from '../services/cockpit/wsCleanup';
 import type { LocalCockpitHost } from '../services/cockpit/localHost';
 
@@ -26,11 +42,24 @@ const AiSchema = z.object({
   model: z.string().regex(MODEL_ID_RE),
   engine: CliKindSchema.optional(),
   effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
+  account: AccountRunSchema.optional(),
   timeoutMs: z
     .number()
     .int()
     .min(1_000)
     .max(10 * 60_000),
+  images: z
+    .array(
+      z.object({
+        mediaType: z.enum(AI_IMAGE_TYPES),
+        dataBase64: z
+          .string()
+          .regex(/^[A-Za-z0-9+/=]+$/)
+          .max(6_000_000),
+      }),
+    )
+    .max(10)
+    .optional(),
 });
 
 const RefSchema = z.object({
@@ -42,6 +71,7 @@ const WsSchemas = {
   validate: z.object({ ref: RefSchema }),
   'agent-rules': z.object({ ref: RefSchema }),
   status: z.object({ ref: RefSchema }),
+  run: z.object({ ref: RefSchema, command: z.string().min(1).max(4000) }),
   'list-branches': z.object({ ref: RefSchema }),
   'delete-branch': z.object({
     ref: RefSchema,
@@ -92,13 +122,69 @@ const WsSchemas = {
   }),
   'remove-worktree': z.object({ ref: RefSchema, path: z.string().min(1).max(1024) }),
   log: z.object({ ref: RefSchema, base: z.string().min(1).max(262) }),
+  pick: z.object({ ref: RefSchema, op: PickOpSchema }),
+  'rebase-onto': z.object({ ref: RefSchema, parent: z.string().min(1).max(255) }),
+  'restack-manual': z.object({
+    ref: RefSchema,
+    op: z.discriminatedUnion('action', [
+      z.object({
+        action: z.literal('start'),
+        branch: z.string().min(1).max(255),
+        onto: z.string().min(1).max(255),
+        oldBase: z
+          .string()
+          .regex(/^[0-9a-f]{7,64}$/i)
+          .optional(),
+      }),
+      ...(['status', 'continue', 'skip', 'abort', 'push', 'check', 'commitFix'] as const).map((a) =>
+        z.object({ action: z.literal(a), branch: z.string().min(1).max(255) }),
+      ),
+      z.object({
+        action: z.literal('show'),
+        branch: z.string().min(1).max(255),
+        file: z.string().min(1).max(1024),
+      }),
+      z.object({
+        action: z.literal('resolved'),
+        branch: z.string().min(1).max(255),
+        file: z.string().min(1).max(1024),
+      }),
+      z.object({
+        action: z.literal('take'),
+        branch: z.string().min(1).max(255),
+        file: z.string().min(1).max(1024),
+        side: z.enum(['ours', 'theirs']),
+      }),
+      z.object({
+        action: z.literal('save'),
+        branch: z.string().min(1).max(255),
+        file: z.string().min(1).max(1024),
+        content: z.string().max(2_000_000),
+      }),
+    ]),
+  }),
+  'restack-children': z.object({
+    ref: RefSchema,
+    req: z.object({
+      parent: z.string().min(1).max(255),
+      links: z
+        .array(
+          z.object({
+            branch: z.string().min(1).max(255),
+            on: z.string().min(1).max(255),
+            oldBase: z.string().regex(/^[0-9a-f]{7,64}$/i),
+          }),
+        )
+        .min(1)
+        .max(20),
+    }),
+  }),
   'squash-for-mr': z.object({
     ref: RefSchema,
     branch: z.string().min(1).max(255),
     base: z.string().min(1).max(262),
     restack: z.boolean().optional(),
   }),
-  'rebase-onto': z.object({ ref: RefSchema, parent: z.string().min(1).max(255) }),
   'cleanup-facts': z.object({ ref: RefSchema, base: z.string().min(1).max(200) }),
   'cleanup-apply': z.object({
     ref: RefSchema,
@@ -134,6 +220,7 @@ const WsSchemas = {
       .min(1)
       .max(7 * 1024 * 1024),
   }),
+  'read-attachment': z.object({ ref: RefSchema, path: z.string().min(1).max(4096) }),
   'launch-emulator': z.object({
     ref: RefSchema,
     emulatorId: z.string().regex(/^[A-Za-z0-9._:-]{1,120}$/),
@@ -143,7 +230,12 @@ const WsSchemas = {
 const SessionStart = z.object({
   testRun: TestRunProfileSchema.optional(),
   figma: FigmaToolsProfileSchema.optional(),
+  meetings: MeetingsToolsProfileSchema.optional(),
+  notion: NotionToolsProfileSchema.optional(),
+  bench: BenchToolsProfileSchema.optional(),
+  notionEnv: NotionEnvSchema.optional(),
   claudeBackend: ClaudeBackendProfileSchema.optional(),
+  accounts: SessionAccountPlanSchema.optional(),
   ref: RefSchema,
   kind: SessionKindSchema,
   script: WebScriptSchema.optional(),
@@ -167,10 +259,30 @@ const SessionStart = z.object({
   planPermissions: z.enum(['ask', 'allow']).optional(),
   title: z.string().max(300).optional(),
   cardId: z.string().max(64).optional(),
+  chat: z
+    .object({
+      projectId: ChatProjectIdSchema.optional(),
+      pinned: z.boolean().optional(),
+      titleSource: z.enum(['draft', 'auto', 'user']).optional(),
+    })
+    .optional(),
   cols: z.number().int().min(20).max(500),
   rows: z.number().int().min(5).max(200),
 });
 const SessionId = z.object({ id: z.string().regex(/^[0-9a-f-]{36}$/) });
+const SessionUpdateBody = z.object({
+  title: z.string().trim().min(1).max(300).optional(),
+  seen: z.literal(true).optional(),
+  titleSource: z.enum(['draft', 'auto', 'user']).optional(),
+  chat: z
+    .object({
+      projectId: ChatProjectIdSchema.nullable().optional(),
+      pinned: z.boolean().optional(),
+      titleSource: z.enum(['draft', 'auto', 'user']).optional(),
+    })
+    .optional(),
+});
+const FigmaWriteBody = z.object({ write: z.boolean() }).strict();
 const Input = z.object({
   data: z
     .string()
@@ -214,6 +326,32 @@ export function registerCockpitAgentRoutes(app: FastifyInstance, host: LocalCock
     }
   });
 
+  // `@` mentions of local files: confined to the dashboard's mention folders, else the agent's workspace roots.
+  const MentionRoots = z.array(z.string().min(1).max(1000)).max(MENTION_ROOTS_MAX).optional();
+  app.post('/v1/cockpit/fs/list', async (req, reply) => {
+    const p = z
+      .object({ dir: z.string().min(1).max(1000), roots: MentionRoots })
+      .safeParse(req.body);
+    if (!p.success) return reply.code(422).send({ error: 'invalid request', code: 'validation' });
+    try {
+      return await host.fsList(p.data.dir, p.data.roots);
+    } catch (e) {
+      return sendHostError(reply, e);
+    }
+  });
+
+  app.post('/v1/cockpit/fs/read', async (req, reply) => {
+    const p = z
+      .object({ path: z.string().min(1).max(1000), roots: MentionRoots })
+      .safeParse(req.body);
+    if (!p.success) return reply.code(422).send({ error: 'invalid request', code: 'validation' });
+    try {
+      return await host.fsReadText(p.data.path, p.data.roots);
+    } catch (e) {
+      return sendHostError(reply, e);
+    }
+  });
+
   // Workspaces: every call re-validates the path against the agent's roots.
   app.post<{ Params: { op: string } }>(
     '/v1/cockpit/ws/:op',
@@ -231,9 +369,14 @@ export function registerCockpitAgentRoutes(app: FastifyInstance, host: LocalCock
         z.infer<(typeof WsSchemas)['add-worktree']> &
         z.infer<(typeof WsSchemas)['clean-tree']> &
         z.infer<(typeof WsSchemas)['commit']> &
+        z.infer<(typeof WsSchemas)['run']> &
         z.infer<(typeof WsSchemas)['save-attachment']> &
+        z.infer<(typeof WsSchemas)['read-attachment']> &
         z.infer<(typeof WsSchemas)['squash-for-mr']> &
+        z.infer<(typeof WsSchemas)['pick']> &
         z.infer<(typeof WsSchemas)['rebase-onto']> &
+        z.infer<(typeof WsSchemas)['restack-children']> &
+        z.infer<(typeof WsSchemas)['restack-manual']> &
         z.infer<(typeof WsSchemas)['cleanup-apply']> &
         z.infer<(typeof WsSchemas)['remove-worktree']> &
         z.infer<(typeof WsSchemas)['delete-branch']>;
@@ -246,6 +389,10 @@ export function registerCockpitAgentRoutes(app: FastifyInstance, host: LocalCock
             return { ok: true };
           case 'status':
             return await host.wsStatus(b.ref);
+          case 'run':
+            if (!host.wsRun)
+              return reply.code(404).send({ error: 'unknown op', code: 'not_found' });
+            return await host.wsRun(b.ref, b.command);
           case 'list-branches':
             return await host.wsListBranches(b.ref);
           case 'delete-branch':
@@ -293,12 +440,28 @@ export function registerCockpitAgentRoutes(app: FastifyInstance, host: LocalCock
             return await host.wsLog(b.ref, b.base);
           case 'squash-for-mr':
             return await host.wsSquashForMr(b.ref, b.branch, b.base, { restack: b.restack });
+          case 'pick':
+            if (!host.wsPick)
+              return reply.code(404).send({ error: 'unknown op', code: 'not_found' });
+            return await host.wsPick(b.ref, b.op);
           case 'rebase-onto':
             if (!host.wsRebaseOnto)
               return reply.code(404).send({ error: 'unknown op', code: 'not_found' });
             return await host.wsRebaseOnto(b.ref, b.parent);
+          case 'restack-children':
+            if (!host.wsRestackChildren)
+              return reply.code(404).send({ error: 'unknown op', code: 'not_found' });
+            return await host.wsRestackChildren(b.ref, b.req);
+          case 'restack-manual':
+            if (!host.wsRestackManual)
+              return reply.code(404).send({ error: 'unknown op', code: 'not_found' });
+            return await host.wsRestackManual(b.ref, b.op as RestackManualOp);
           case 'save-attachment':
             return await host.wsSaveAttachment(b.ref, b.group, b.name, b.dataBase64);
+          case 'read-attachment':
+            if (!host.wsReadAttachment)
+              return reply.code(404).send({ error: 'unknown op', code: 'not_found' });
+            return await host.wsReadAttachment(b.ref, b.path);
           case 'cleanup-facts':
             return await host.wsCleanupFacts(b.ref, b.base);
           case 'cleanup-apply':
@@ -339,7 +502,7 @@ export function registerCockpitAgentRoutes(app: FastifyInstance, host: LocalCock
     }
   });
   const withId = (
-    op: 'input' | 'resize' | 'kill',
+    op: 'input' | 'resize' | 'kill' | 'pause',
     fn: (id: string, body: unknown) => Promise<void>,
   ) =>
     app.post<{ Params: { id: string } }>(`/v1/cockpit/sessions/:id/${op}`, async (req, reply) => {
@@ -358,6 +521,112 @@ export function registerCockpitAgentRoutes(app: FastifyInstance, host: LocalCock
     return host.sessionResize(id, r.cols, r.rows);
   });
   withId('kill', (id) => host.sessionKill(id));
+  withId('pause', (id) => host.sessionPause(id));
+  app.post<{ Params: { id: string } }>('/v1/cockpit/sessions/:id/update', async (req, reply) => {
+    const id = SessionId.safeParse(req.params);
+    const body = SessionUpdateBody.safeParse(req.body);
+    if (!id.success || !body.success)
+      return reply.code(422).send({ error: 'invalid request', code: 'validation' });
+    try {
+      return await host.sessionUpdate(id.data.id, body.data);
+    } catch (e) {
+      return sendHostError(reply, e);
+    }
+  });
+  app.post<{ Params: { id: string } }>(
+    '/v1/cockpit/sessions/:id/figma-write',
+    async (req, reply) => {
+      const id = SessionId.safeParse(req.params);
+      const body = FigmaWriteBody.safeParse(req.body);
+      if (!id.success || !body.success)
+        return reply.code(422).send({ error: 'invalid request', code: 'validation' });
+      try {
+        return await host.sessionSetFigmaWrite(id.data.id, body.data.write);
+      } catch (e) {
+        return sendHostError(reply, e);
+      }
+    },
+  );
+  app.get('/v1/cockpit/agent-reach', async (req, reply) => {
+    try {
+      return await host.agentReachStatus(
+        (req.query as { refresh?: string } | undefined)?.refresh === '1',
+      );
+    } catch (e) {
+      return sendHostError(reply, e);
+    }
+  });
+  app.post('/v1/cockpit/agent-reach/install', async (_req, reply) => {
+    try {
+      return await host.agentReachInstall();
+    } catch (e) {
+      return sendHostError(reply, e);
+    }
+  });
+  // Chat storage: sizes, breakdown, Slim, Delete, leftover transcripts (Relay-made ones only).
+  app.post('/v1/cockpit/chat-storage', async (req, reply) => {
+    const p = ChatStorageOpSchema.safeParse(req.body);
+    if (!p.success) return reply.code(422).send({ error: 'invalid request', code: 'validation' });
+    try {
+      return await host.chatStorage(p.data);
+    } catch (e) {
+      return sendHostError(reply, e);
+    }
+  });
+  // Chat folders: checked against the agent's chat roots (HOST_AGENT_CHAT_ROOTS, default the home folder).
+  app.post('/v1/cockpit/chat-fs', { bodyLimit: 8 * 1024 * 1024 }, async (req, reply) => {
+    const p = ChatFsOpSchema.safeParse(req.body);
+    if (!p.success) return reply.code(422).send({ error: 'invalid request', code: 'validation' });
+    try {
+      return await host.chatFs(p.data);
+    } catch (e) {
+      return sendHostError(reply, e);
+    }
+  });
+  app.post<{ Params: { id: string } }>('/v1/cockpit/sessions/:id/switch', async (req, reply) => {
+    const id = SessionId.safeParse(req.params);
+    const body = z
+      .object({
+        to: SessionLadderStepSchema,
+        plan: SessionAccountPlanSchema,
+        when: z.enum(['now', 'after_turn']),
+      })
+      .safeParse(req.body);
+    if (!id.success || !body.success)
+      return reply.code(422).send({ error: 'invalid request', code: 'validation' });
+    try {
+      return await host.sessionSwitch(id.data.id, body.data);
+    } catch (e) {
+      return sendHostError(reply, e);
+    }
+  });
+
+  // Prompt versions: an edit or a switch, and the files check before one (`promptBranches.ts`).
+  app.post<{ Params: { id: string } }>('/v1/cockpit/sessions/:id/branch', async (req, reply) => {
+    const id = SessionId.safeParse(req.params);
+    const body = SessionBranchRequestSchema.safeParse(req.body);
+    if (!id.success || !body.success)
+      return reply.code(422).send({ error: 'invalid request', code: 'validation' });
+    try {
+      return await host.sessionBranch(id.data.id, body.data);
+    } catch (e) {
+      return sendHostError(reply, e);
+    }
+  });
+  app.post<{ Params: { id: string } }>(
+    '/v1/cockpit/sessions/:id/branch-check',
+    async (req, reply) => {
+      const id = SessionId.safeParse(req.params);
+      const body = SessionBranchCheckSchema.safeParse(req.body);
+      if (!id.success || !body.success)
+        return reply.code(422).send({ error: 'invalid request', code: 'validation' });
+      try {
+        return await host.sessionBranchCheck(id.data.id, body.data);
+      } catch (e) {
+        return sendHostError(reply, e);
+      }
+    },
+  );
 
   app.get<{ Params: { id: string }; Querystring: { since?: string } }>(
     '/v1/cockpit/sessions/:id/attach',
@@ -397,7 +666,17 @@ export function registerCockpitAgentRoutes(app: FastifyInstance, host: LocalCock
     }
   });
 
-  app.post('/v1/cockpit/ai', { bodyLimit: 8 * 1024 * 1024 }, async (req, reply) => {
+  app.post('/v1/cockpit/accounts', async (req, reply) => {
+    const p = AccountOpSchema.safeParse(req.body);
+    if (!p.success) return reply.code(422).send({ error: 'invalid request', code: 'validation' });
+    try {
+      return await host.accounts(p.data);
+    } catch (e) {
+      return sendHostError(reply, e);
+    }
+  });
+
+  app.post('/v1/cockpit/ai', { bodyLimit: 40 * 1024 * 1024 }, async (req, reply) => {
     const p = AiSchema.safeParse(req.body);
     if (!p.success) return reply.code(422).send({ error: 'invalid request', code: 'validation' });
     try {

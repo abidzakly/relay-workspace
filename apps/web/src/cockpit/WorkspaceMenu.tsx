@@ -59,7 +59,7 @@ export function WorkspaceMenu({
   const nameOf = (w: Workspace) => (w.kind === 'worktree' && cardTitleIn(w.id)) || w.name;
 
   return (
-    <div ref={root} className="relative min-w-0">
+    <div ref={root} className="relative flex min-w-0">
       <button
         type="button"
         aria-expanded={open}

@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import type { DocItem } from '@/lib/conversation';
 import { FADE_RISE } from '@/lib/motion/patterns';
 import { saveBlob } from '@/lib/saveFile';
+import { toastCopied } from '@/components/toast';
 
 /**
  * Export a chat session as markdown: the agent itself is asked to write it, because it holds the session's context.
@@ -113,6 +114,7 @@ export function ExportCard({
     try {
       await navigator.clipboard.writeText(markdown);
       setCopied(true);
+      toastCopied();
       setTimeout(() => setCopied(false), 1500);
     } catch {
       /* clipboard refused: the text stays selectable */

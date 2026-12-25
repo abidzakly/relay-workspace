@@ -8,7 +8,6 @@ import {
   type BridgeFile,
   type FigmaBridge,
 } from './bridgeClient';
-import type { FigmaSnapshotStore } from './snapshotStore';
 
 /**
  * Figma frames for the Test Bench, read through the Figma MCP bridge: the plugin in the Figma
@@ -34,8 +33,6 @@ export interface FigmaServiceDeps {
   bridge: FigmaBridge;
   /** `<data dir>/figma`. */
   cacheDir: string;
-  /** Saved card snapshots, served when the bridge is down. */
-  snapshots?: FigmaSnapshotStore;
   now?: () => number;
 }
 
@@ -50,7 +47,6 @@ export interface FigmaNodeSpec {
   variables: unknown;
 }
 
-const OFFLINE_CODES = new Set(['figma_bridge_unavailable', 'figma_file_not_open']);
 const KEY_RE = /^[A-Za-z0-9]{10,64}$/;
 const NODE_RE = /^\d+:\d+$/;
 
@@ -186,6 +182,34 @@ export class FigmaService {
     };
   }
 
+  /** The node's name as Figma shows it (one shallow `get_node`), for a label made without AI. Null when it has none. */
+  async nodeName(fileKey: string, nodeId: string): Promise<string | null> {
+    if (!KEY_RE.test(fileKey)) throw new FigmaError(422, 'bad_file_key');
+    if (!NODE_RE.test(nodeId)) throw new FigmaError(422, 'bad_node_id');
+    const node = (await this.tool(fileKey, 'get_node', { nodeId, depth: 0 })) as {
+      name?: unknown;
+      document?: { name?: unknown };
+    } | null;
+    const name = node?.name ?? node?.document?.name;
+    return typeof name === 'string' && name.trim() ? name.trim() : null;
+  }
+
+  /**
+   * Throws unless the bridge is up and every file is open with the plugin: checked before work that must not half-run
+   * (a card start makes a branch and a worktree first).
+   */
+  async requireOpen(fileKeys: readonly string[]): Promise<void> {
+    if (fileKeys.length === 0) return;
+    let open: BridgeFile[];
+    try {
+      open = await this.d.bridge.files();
+    } catch (err) {
+      throw this.unavailable(err);
+    }
+    const missing = fileKeys.filter((k) => !open.some((f) => f.fileKey === k));
+    if (missing.length > 0) throw new FigmaError(409, 'figma_file_not_open', NOT_OPEN);
+  }
+
   /** PNG of one node (2x), from the disk cache when it is fresh. */
   async image(fileKey: string, nodeId: string, opts: { force?: boolean } = {}): Promise<Buffer> {
     if (!KEY_RE.test(fileKey)) throw new FigmaError(422, 'bad_file_key');
@@ -196,23 +220,12 @@ export class FigmaService {
       const st = await stat(file).catch(() => null);
       if (st && this.now() - st.mtimeMs < IMAGE_TTL_MS) return readFile(file);
     }
-    let out: { exports?: Array<{ base64?: string }> };
-    try {
-      out = (await this.tool(fileKey, 'get_screenshot', {
-        nodeIds: [nodeId],
-        format: 'PNG',
-        scale: 2,
-      })) as typeof out;
-    } catch (err) {
-      // Bridge or plugin away: an older render (cache, then a card's saved snapshot) beats no design at all.
-      if (!(err instanceof FigmaError) || !OFFLINE_CODES.has(err.code)) throw err;
-      const stale =
-        (await readFile(file).catch(() => null)) ??
-        (await this.d.snapshots?.image(fileKey, nodeId).catch(() => null)) ??
-        null;
-      if (stale) return stale;
-      throw err;
-    }
+    // Only the live bridge answers: an old render or a saved snapshot is never served in its place.
+    const out = (await this.tool(fileKey, 'get_screenshot', {
+      nodeIds: [nodeId],
+      format: 'PNG',
+      scale: 2,
+    })) as { exports?: Array<{ base64?: string }> };
     const b64 = out.exports?.[0]?.base64;
     if (!b64) {
       throw new FigmaError(502, 'figma_render_failed', 'Figma could not render this frame.');

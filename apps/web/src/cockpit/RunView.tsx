@@ -13,6 +13,7 @@ import {
   Square,
 } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { FlutterDevice, FlutterRunMode, Workspace } from '@relay/shared';
 import { Badge } from '@/components/Badge';
 import { Button } from '@/components/ui/button';
@@ -32,6 +33,8 @@ import {
 } from '@/lib/sessionApi';
 import { cn } from '@/lib/utils';
 import { Spinner } from '@/components/loading';
+import type { BenchRef } from '@/lib/appLogApi';
+import { LogAiHelp, blocksText, useLogScan } from './LogAiHelp';
 
 const Terminal = lazy(() => import('@/components/term/Terminal'));
 
@@ -39,7 +42,6 @@ const Terminal = lazy(() => import('@/components/term/Terminal'));
 const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
 const DEVTOOLS_RE =
   /(https?:\/\/127\.0\.0\.1:\d+\/[^\s"']*devtools[^\s"']*|https?:\/\/127\.0\.0\.1:\d+\/\?uri=[^\s"']+)/i;
-const ERROR_RE = /(error|exception|failed|══╡)/i;
 
 export type RunPhase = 'building' | 'running' | 'reloading' | 'reloaded' | 'stopped';
 
@@ -253,12 +255,13 @@ function DevicePicker({
   );
 }
 
-export function RunSession({ s }: { s: SessionView }) {
+export function RunSession({ s, bench }: { s: SessionView; bench?: BenchRef | null }) {
+  const { t } = useTranslation();
   const term = useRef<TerminalHandle>(null);
   const kill = useKillSession();
   const [phase, setPhase] = useState<RunPhase>(s.state === 'exited' ? 'stopped' : 'building');
   const [devtools, setDevtools] = useState<string | null>(null);
-  const [errors, setErrors] = useState<string[]>([]);
+  const scan = useLogScan(s);
   const [showLog, setShowLog] = useState(true);
   const [onlyErrors, setOnlyErrors] = useState(false);
   const exited = s.state === 'exited';
@@ -268,8 +271,7 @@ export function RunSession({ s }: { s: SessionView }) {
     const plain = chunk.replace(ANSI, '');
     const m = DEVTOOLS_RE.exec(plain);
     if (m) setDevtools(m[1]!);
-    const errs = plain.split('\n').filter((l) => ERROR_RE.test(l) && l.trim());
-    if (errs.length) setErrors((prev) => [...prev, ...errs].slice(-200));
+    scan.onOutput(chunk);
   };
   const p = PHASE[exited ? 'stopped' : phase];
   const ctrl = 'h-12 rounded-surface';
@@ -305,11 +307,16 @@ export function RunSession({ s }: { s: SessionView }) {
         <Button
           className={ctrl}
           variant="outline"
-          onClick={() => (exited ? kill.mutate(s.id) : term.current?.send('q'))}
+          onClick={() => {
+            scan.stopped();
+            if (exited) kill.mutate(s.id);
+            else term.current?.send('q');
+          }}
         >
           <Square className="size-4" /> {exited ? 'Close' : 'Stop'}
         </Button>
       </div>
+      <LogAiHelp s={s} scan={scan} bench={bench} />
       <div className="flex items-center gap-3 text-xs">
         <button
           type="button"
@@ -330,12 +337,13 @@ export function RunSession({ s }: { s: SessionView }) {
             checked={onlyErrors}
             onChange={(e) => setOnlyErrors(e.target.checked)}
           />
-          errors only {errors.length > 0 && <Badge variant="destructive">{errors.length}</Badge>}
+          errors only{' '}
+          {scan.blocks.length > 0 && <Badge variant="destructive">{scan.blocks.length}</Badge>}
         </label>
       </div>
       {onlyErrors && (
         <pre className="max-h-48 overflow-auto rounded-xl bg-muted p-2 font-mono text-2xs whitespace-pre-wrap text-destructive">
-          {errors.join('\n') || 'No errors yet.'}
+          {blocksText(scan.blocks) || t('testBench.logAi.noErrors')}
         </pre>
       )}
       <div className={cn('flex min-h-0 flex-1 flex-col', !showLog && 'hidden')}>

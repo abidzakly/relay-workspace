@@ -1,9 +1,11 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AI_CONCISE_STYLE } from '@relay/shared';
 import { launchSpec } from '../../util/platform';
+import { currentEnv } from './accountHome';
 import { runJsonCli, type CliOutput } from './claudeCli';
 import { CockpitHostError, type AiRunRequest } from './host';
 
@@ -27,6 +29,7 @@ function run(args: string[]): { status: number | null; out: string } {
     encoding: 'utf8',
     timeout: 15_000,
     windowsVerbatimArguments: l.windowsVerbatimArguments,
+    env: currentEnv(),
   });
   return { status: r.status, out: `${r.stdout ?? ''}${r.stderr ?? ''}` };
 }
@@ -63,7 +66,7 @@ export function codexAuthMethod(): string | null {
  * Codex has no command that lists them. Hidden entries (internal reviewers) are left out. Null when unreadable.
  */
 export function codexModels(): { id: string; label: string }[] | null {
-  const home = process.env.CODEX_HOME?.trim() || join(homedir(), '.codex');
+  const home = currentEnv().CODEX_HOME?.trim() || join(homedir(), '.codex');
   try {
     const raw = JSON.parse(readFileSync(join(home, 'models_cache.json'), 'utf8')) as {
       models?: { slug?: unknown; display_name?: unknown; visibility?: unknown }[];
@@ -132,29 +135,54 @@ export function parseCodexEvents(out: CliOutput): string {
   return text;
 }
 
-export function runCodexCli(
-  req: Pick<AiRunRequest, 'prompt' | 'timeoutMs' | 'effort'> & { model?: string | undefined },
+const IMAGE_EXT: Record<string, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
+};
+
+/**
+ * Images go to `codex exec` as files (`-i <file>`, as in Cockpit sessions): written to a private temp folder for the
+ * run and removed after it.
+ */
+export async function runCodexCli(
+  req: Pick<AiRunRequest, 'prompt' | 'timeoutMs' | 'effort' | 'images'> & {
+    model?: string | undefined;
+  },
 ): Promise<{ text: string }> {
   const model =
     req.model && req.model !== CODEX_MODEL && MODEL_ID.test(req.model) ? ['-m', req.model] : [];
   const effort = req.effort ? ['-c', `model_reasoning_effort="${req.effort}"`] : [];
-  return runJsonCli(
-    'codex',
-    CODEX_BIN,
-    [
-      'exec',
-      '--json',
-      '--sandbox',
-      'read-only',
-      '--skip-git-repo-check',
-      '--ephemeral',
-      '--ignore-user-config',
-      '--ignore-rules',
-      ...model,
-      ...effort,
-      '-',
-    ],
-    { ...req, prompt: NO_TOOLS + req.prompt },
-    parseCodexEvents,
-  );
+  const dir = req.images?.length ? await mkdtemp(join(tmpdir(), 'relay-codex-img-')) : null;
+  try {
+    const images: string[] = [];
+    for (const [i, img] of (req.images ?? []).entries()) {
+      const file = join(dir!, `image-${i + 1}.${IMAGE_EXT[img.mediaType] ?? 'png'}`);
+      await writeFile(file, Buffer.from(img.dataBase64, 'base64'), { mode: 0o600 });
+      images.push('-i', file);
+    }
+    return await runJsonCli(
+      'codex',
+      CODEX_BIN,
+      [
+        'exec',
+        '--json',
+        '--sandbox',
+        'read-only',
+        '--skip-git-repo-check',
+        '--ephemeral',
+        '--ignore-user-config',
+        '--ignore-rules',
+        ...model,
+        ...effort,
+        ...images,
+        '-',
+      ],
+      { prompt: NO_TOOLS + req.prompt, timeoutMs: req.timeoutMs },
+      parseCodexEvents,
+    );
+  } finally {
+    if (dir) await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
 }

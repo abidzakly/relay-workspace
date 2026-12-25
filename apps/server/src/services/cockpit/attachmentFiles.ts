@@ -22,11 +22,4 @@ export function attachmentGroup(seed: string, now = Date.now()): string {
   return createHash('sha256').update(`${seed}:${now}`).digest('hex').slice(0, 16);
 }
 
-/** The chat message plus where the files are, so the agent opens them (Claude and Cursor both read paths). */
-export function withAttachmentPaths(text: string, paths: readonly string[]): string {
-  if (paths.length === 0) return text;
-  return `${text}
-
-Attachments saved on this machine. Open every one before you answer (images included):
-${paths.map((p) => `- ${p}`).join('\n')}`;
-}
+export { withAttachmentPaths } from '@relay/shared';
