@@ -5,7 +5,9 @@ Relay is a workspace for developers who live in GitLab. It gathers your merge re
 - **Merge requests and reviews**: an inbox sorted by what needs you, a diff reader with comments and approval, and a reviewer's desk across any GitLab project, live through webhooks where they exist.
 - **Releases**: version merge request, merge, tag, build and hand-off to QA, with the built-in engine or your own release script.
 - **Notion, if you want it**: a board of your cards next to their merge requests, a check for cards and MRs that disagree, KPI and sprint views.
-- **Agents and devices**: coding-agent sessions on your cards in their own worktrees, and a test bench that puts your app on a phone next to its Figma frames.
+- **Agents and devices**: chats and coding-agent sessions (Claude, Codex, Cursor, Antigravity) on your cards in their own worktrees, an agent bubble on every page, and a test bench that puts your app on a phone next to its Figma frames.
+- **Pipelines and Promote**: run the CI/CD your repos already have, and move merged work from `main` to pre-prod in one MR.
+- **Meetings and a voice assistant**: your calendars in one place with briefs and follow-ups, and an optional voice assistant that answers to a wake phrase you pick, on this machine.
 
 Everything you do not use can be switched off. Nothing is hosted: there are no accounts, and your tokens never leave your machine except to talk to the services you connected.
 

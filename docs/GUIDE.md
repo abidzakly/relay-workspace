@@ -12,7 +12,8 @@ The dashboard runs on your own machine. There are no accounts and nothing is hos
 | Release scripts | `glab` (GitLab CLI, logged in), `jq`. Flutter apps: `flutter` or `fvm`            |
 | Builds          | Flutter (or fvm) and the Android SDK                                              |
 | Test Bench      | The Figma desktop app (see section 7), an Android phone with USB debugging, `adb` |
-| Cockpit         | The Claude CLI (`claude`, your own subscription) or Cursor's CLI                  |
+| Cockpit         | The Claude CLI (`claude`, your own subscription), or Codex, Cursor or Antigravity |
+| Voice assistant | `whisper-cli` (whisper.cpp) on the Mac; the speech models download from Settings  |
 
 Only the first row is required. Everything else is detected: a missing tool turns its feature into a plain "not installed" note, never a crash.
 
@@ -51,12 +52,17 @@ A freelancer without KPIs might switch off KPI and Sprints. KPI presets (points 
 | MR Inbox             | `/mrs`               | Merge requests of your repos, sorted by what needs you; open one for threads, approvals and merge |
 | Code Review          | `/review`            | Read the diff of an MR or two branches; comment on lines, approve                                 |
 | Reviews              | `/reviews`           | MRs in any project where you are a reviewer or were mentioned (section 5)                         |
-| Cockpit              | `/cockpit`           | Coding-agent sessions on your cards, each in its own git worktree                                 |
+| Branches             | `/branches`          | Run, test or open an MR for any branch                                                            |
+| Cockpit              | `/cockpit`           | Chats in any folder and coding-agent sessions on your cards, each in its own git worktree         |
 | Test Bench           | `/test-bench/<repo>` | Your app on a phone next to its Figma frames (section 7)                                          |
 | Release              | `/release`           | Version MR, merge, tag, build: the native engine, or the release scripts (section 6)              |
-| Builds               | `/builds`            | Flutter builds and uploads                                                                        |
+| Builds               | `/builds`            | Flutter builds and uploads; Analyze with AI and a verified quick fix when one fails               |
+| Pipelines            | `/pipelines`         | Run and watch the GitLab CI/CD each repo already has                                              |
+| Promote              | `/promote`           | Cherry-pick merged work from `main` to pre-prod in one MR; release a web version                  |
 | Sync Health          | `/sync`              | Cards and MRs that disagree, with fixes                                                           |
 | KPI, Sprints         | `/kpi`, `/sprints`   | Points, effort and capacity, for teams that track them                                            |
+| Meetings             | `/meetings`          | Your calendars (Google, Outlook, feeds) and Relay's own meetings; schedule, brief and follow up   |
+| Reader               | `/reader`            | Markdown, PDF, Word and Excel documents in a calm column, side by side if you like                |
 | Notifications        | `/notifications`     | Everything the dashboard told you; Web Push and ntfy channels                                     |
 | Audit                | `/audit`             | Every write, real or dry-run; undo where possible                                                 |
 
