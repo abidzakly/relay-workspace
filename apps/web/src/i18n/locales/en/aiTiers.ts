@@ -87,7 +87,11 @@ export const aiTiers = {
     createMr: 'Create MR',
     cockpit: 'Cockpit',
     bulkStart: 'Bulk start',
+    mrInbox: 'MR Inbox',
     mrThreads: 'MR threads',
+    builds: 'Builds',
+    testBench: 'Test Bench',
+    meetings: 'Meetings',
     codeReview: 'Code Review',
   },
   feature: {
@@ -112,6 +116,26 @@ export const aiTiers = {
       label: 'Agent turn summary',
       hint: 'The phone notification after an agent turn.',
     },
+    'chat-title': {
+      label: 'Chat name',
+      hint: 'Names a new Cockpit chat from its first message.',
+    },
+    'mode-suggest': {
+      label: 'Mode suggestion',
+      hint: 'Suggests Chat, Allow everything, Plan first or Grill me when the rules cannot tell.',
+    },
+    'chat-keypoints': {
+      label: 'Chat key points',
+      hint: 'Lists the topics, decisions, open items and findings of a Cockpit chat.',
+    },
+    'session-digest': {
+      label: 'Session digest',
+      hint: 'Sums up a session another message @mentions.',
+    },
+    'chat-topic-summary': {
+      label: 'Key point summary',
+      hint: 'Summarizes the part of a chat behind one key point.',
+    },
     'base-suggest': {
       label: 'Base branch suggestion',
       hint: 'Picks the base for a new card branch.',
@@ -120,6 +144,10 @@ export const aiTiers = {
       label: 'Card order suggestion',
       hint: '"Analyze order with AI" links cards that build on each other.',
     },
+    'mr-order': {
+      label: 'MR merge order',
+      hint: '"Merge order" in the MR Inbox suggests the order to merge a repo\'s open MRs.',
+    },
     'explain-thread': {
       label: 'Explain a review comment',
       hint: '"Ask AI" on a reviewer comment (the first explanation).',
@@ -127,6 +155,54 @@ export const aiTiers = {
     'explain-thread-chat': {
       label: 'Ask AI about a review comment (chat)',
       hint: 'Follow-up questions after "Ask AI" explains a comment.',
+    },
+    'build-diagnose': {
+      label: 'Analyze a failed build',
+      hint: '"Analyze with AI" on a failed build: the cause, where, and what to do next.',
+    },
+    'build-diagnose-chat': {
+      label: 'Ask AI about a failed build (chat)',
+      hint: 'Follow-up questions after "Analyze with AI".',
+    },
+    'build-resolve-conflict': {
+      label: 'Resolve a QA preview conflict',
+      hint: '"Fix with AI & retry": resolves a merge conflict inside the preview only.',
+    },
+    'build-fix-edits': {
+      label: 'Fix a failed build (patch)',
+      hint: 'Writes a small code fix for a failed build, shown before anything changes.',
+    },
+    'test-log-finding': {
+      label: 'Finding from app log errors',
+      hint: 'Drafts a finding from the errors a running app logged.',
+    },
+    'meeting-import': {
+      label: 'Import meetings',
+      hint: '"Import" reads a screenshot or pasted text into meetings.',
+    },
+    'meeting-quick': {
+      label: 'Describe a meeting',
+      hint: '"Describe it" in New turns one sentence into a filled-in Schedule form.',
+    },
+    'meeting-agenda': {
+      label: 'Meeting agenda',
+      hint: '"Draft agenda" writes the notes guests see.',
+    },
+    'meeting-message': {
+      label: 'Meeting message',
+      hint: '"Write a message": running late, can\'t make it, or move it.',
+    },
+    'meeting-brief': {
+      label: 'Meeting brief',
+      hint: '"Brief" gathers related MRs, cards and earlier notes into a few points.',
+    },
+    'meeting-followup': {
+      label: 'Meeting follow-up',
+      hint: '"Follow up" turns notes into a summary, decisions, actions and an e-mail.',
+    },
+    'meeting-day': {
+      label: 'Day look-ahead',
+      hint: "The morning push about the day's meetings.",
     },
     'commit-message': {
       label: 'Commit message',

@@ -11,6 +11,7 @@ import {
   type AiTierPref,
   type GlobalConfigPublic,
 } from '@relay/shared';
+import { AiInfo } from '@/components/AiInfo';
 import { Button } from '@/components/ui/button';
 import { AiFeatureOverrides } from './AiFeatureOverrides';
 import {
@@ -251,7 +252,10 @@ function TierMatrix({ settings, engines, disabled, onMove, onPref }: LayoutProps
                   className="flex flex-wrap items-center justify-between gap-2 rule-row py-1.5 first:border-0"
                 >
                   <span className="grid min-w-0">
-                    <span className="text-sm">{name}</span>
+                    <span className="flex items-center gap-1 text-sm">
+                      {name}
+                      <AiInfo feature={f} />
+                    </span>
                     <span className="truncate text-xs text-muted-foreground">
                       {t(`aiTiers.feature.${f}.hint`)}
                     </span>

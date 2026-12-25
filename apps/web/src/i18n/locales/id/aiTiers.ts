@@ -89,7 +89,11 @@ export const aiTiers: Messages<typeof en> = {
     createMr: 'Buat MR',
     cockpit: 'Cockpit',
     bulkStart: 'Mulai massal',
+    mrInbox: 'MR Inbox',
     mrThreads: 'Thread MR',
+    builds: 'Builds',
+    testBench: 'Test Bench',
+    meetings: 'Meetings',
     codeReview: 'Code Review',
   },
   feature: {
@@ -114,6 +118,26 @@ export const aiTiers: Messages<typeof en> = {
       label: 'Ringkasan giliran agent',
       hint: 'Notifikasi ponsel setelah agent selesai satu giliran.',
     },
+    'chat-title': {
+      label: 'Nama chat',
+      hint: 'Memberi nama chat Cockpit baru dari pesan pertamanya.',
+    },
+    'mode-suggest': {
+      label: 'Saran mode',
+      hint: 'Menyarankan Chat, Izinkan semua, Rencana dulu, atau Tanya saya dulu saat aturan tidak bisa memutuskan.',
+    },
+    'chat-keypoints': {
+      label: 'Poin penting chat',
+      hint: 'Mendaftar topik, keputusan, hal yang masih terbuka dan temuan di chat Cockpit.',
+    },
+    'session-digest': {
+      label: 'Ringkasan sesi',
+      hint: 'Meringkas sesi yang di-@mention oleh pesan lain.',
+    },
+    'chat-topic-summary': {
+      label: 'Ringkasan poin penting',
+      hint: 'Meringkas bagian chat di balik satu poin penting.',
+    },
     'base-suggest': {
       label: 'Saran base branch',
       hint: 'Memilih base untuk branch kartu baru.',
@@ -122,6 +146,10 @@ export const aiTiers: Messages<typeof en> = {
       label: 'Saran urutan kartu',
       hint: '"Analisis urutan dengan AI" menautkan kartu yang saling bergantung.',
     },
+    'mr-order': {
+      label: 'Urutan merge MR',
+      hint: '"Urutan merge" di MR Inbox menyarankan urutan merge MR terbuka satu repo.',
+    },
     'explain-thread': {
       label: 'Jelaskan komentar review',
       hint: '"Tanya AI" pada komentar reviewer (penjelasan pertama).',
@@ -129,6 +157,54 @@ export const aiTiers: Messages<typeof en> = {
     'explain-thread-chat': {
       label: 'Tanya AI tentang komentar review (chat)',
       hint: 'Pertanyaan lanjutan setelah "Tanya AI" menjelaskan komentar.',
+    },
+    'build-diagnose': {
+      label: 'Analisis build gagal',
+      hint: '"Analisis dengan AI" pada build gagal: penyebab, lokasinya, dan langkah berikutnya.',
+    },
+    'build-diagnose-chat': {
+      label: 'Tanya AI tentang build gagal (chat)',
+      hint: 'Pertanyaan lanjutan setelah "Analisis dengan AI".',
+    },
+    'build-resolve-conflict': {
+      label: 'Selesaikan konflik QA preview',
+      hint: '"Perbaiki dengan AI & ulangi": menyelesaikan konflik merge hanya di dalam preview.',
+    },
+    'build-fix-edits': {
+      label: 'Perbaiki build gagal (patch)',
+      hint: 'Menulis perbaikan kode kecil untuk build gagal, ditampilkan sebelum ada yang berubah.',
+    },
+    'test-log-finding': {
+      label: 'Temuan dari error log aplikasi',
+      hint: 'Menyusun draf temuan dari error yang dicatat aplikasi yang sedang berjalan.',
+    },
+    'meeting-import': {
+      label: 'Impor meeting',
+      hint: '"Impor" membaca screenshot atau teks menjadi meeting.',
+    },
+    'meeting-quick': {
+      label: 'Jelaskan meeting',
+      hint: '"Jelaskan" di New mengubah satu kalimat menjadi form Jadwalkan yang sudah terisi.',
+    },
+    'meeting-agenda': {
+      label: 'Agenda meeting',
+      hint: '"Draf agenda" menulis catatan yang dilihat tamu.',
+    },
+    'meeting-message': {
+      label: 'Pesan meeting',
+      hint: '"Tulis pesan": telat, tidak bisa hadir, atau minta pindah jadwal.',
+    },
+    'meeting-brief': {
+      label: 'Brief meeting',
+      hint: '"Brief" merangkum MR, kartu, dan catatan sebelumnya yang terkait jadi beberapa poin.',
+    },
+    'meeting-followup': {
+      label: 'Tindak lanjut meeting',
+      hint: '"Tindak lanjut" mengubah catatan jadi ringkasan, keputusan, tugas, dan e-mail.',
+    },
+    'meeting-day': {
+      label: 'Ringkasan hari',
+      hint: 'Push pagi tentang meeting hari itu.',
     },
     'commit-message': {
       label: 'Pesan commit',
