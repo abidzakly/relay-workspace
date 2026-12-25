@@ -19,7 +19,7 @@ function scrollParent(el: HTMLElement): HTMLElement | null {
  * pill floats under it) or a Living Workspace panel (its own scrolling main with bottom padding). Measured on mount
  * and on resize; until then the caller's CSS height applies.
  */
-export function useFitHeight<T extends HTMLElement>() {
+export function useFitHeight<T extends HTMLElement>({ edge = false }: { edge?: boolean } = {}) {
   // A callback ref: the Cockpit shows a spinner first, so the element arrives after mount.
   const [el, ref] = useState<T | null>(null);
   const [height, setHeight] = useState<number | null>(null);
@@ -35,9 +35,10 @@ export function useFitHeight<T extends HTMLElement>() {
       } else {
         const top = el.getBoundingClientRect().top + window.scrollY;
         const desk = window.matchMedia('(min-width: 48rem)').matches;
-        room = window.innerHeight - top - (desk ? PILL_ROOM : PHONE_ROOM);
+        // Edge to edge (the Focus layout): no pill under it, the frame runs to the window's bottom.
+        room = window.innerHeight - top - (edge ? 0 : desk ? PILL_ROOM : PHONE_ROOM);
       }
-      setHeight(Math.max(MIN_HEIGHT, Math.floor(room)));
+      setHeight(Math.max(edge ? 320 : MIN_HEIGHT, Math.floor(room)));
     };
     measure();
     // A Living Workspace panel grows in with a scale: measure again once it has settled.
@@ -47,6 +48,6 @@ export function useFitHeight<T extends HTMLElement>() {
       window.clearTimeout(settled);
       window.removeEventListener('resize', measure);
     };
-  }, [el]);
+  }, [el, edge]);
   return { ref, height };
 }

@@ -14,6 +14,8 @@ export const nav: Messages<typeof en> = {
   sync: 'Kesehatan Sinkron',
   release: 'Rilis',
   builds: 'Build',
+  pipelines: 'Pipeline',
+  promote: 'Promote',
   kpi: 'KPI',
   sprints: 'Sprint Atelier',
   meetings: 'Rapat',

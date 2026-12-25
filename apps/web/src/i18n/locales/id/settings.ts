@@ -56,10 +56,13 @@ export const settings: Messages<typeof en> = {
     reviewer: 'Akses reviewer',
     notion: 'Notion',
     google: 'Google: Kalender & Drive',
+    'calendar-accounts': 'Akun kalender',
+    'calendar-feeds': 'Feed kalender',
     ai: 'Mesin AI',
     'ai-prompts': 'Prompt AI',
     repos: 'Repositori',
     workspaces: 'Workspace',
+    'mention-folders': 'File yang bisa di-@',
     scripts: 'Skrip rilis',
     webhooks: 'Kesehatan webhook',
     planning: 'Perencanaan',
@@ -68,6 +71,59 @@ export const settings: Messages<typeof en> = {
     appearance: 'Tampilan & inti 3D',
     shortcuts: 'Pintasan keyboard',
     visuals: 'Visual halaman',
+  },
+  calendarDay: {
+    label: 'Ringkasan pagi',
+    hint: 'Push setelah pukul 07.00 di hari yang ada meeting: berapa banyak, yang bentrok, meeting Key, dan jam kosong terbaik. Ditulis AI kalau sudah diatur.',
+  },
+  reasonStatuses: {
+    label: 'Perlu alasan',
+    hint: 'Memindahkan kartu ke salah satu status ini meminta alasan, yang Relay kirim sebagai komentar di kartu Notion. Pisahkan dengan koma. Koneksi Notion kamu perlu kemampuan "Insert comments".',
+    inputLabel: 'Status yang perlu alasan',
+    placeholder: 'Hold, Blocked',
+    save: 'Simpan',
+    saved: 'Tersimpan.',
+  },
+  mentionFolders: {
+    default: 'Default: folder workspace ({{roots}}).',
+    defaultRemote: 'Default: folder workspace dari host agent (HOST_AGENT_WORKSPACE_ROOTS).',
+    current: 'Folder yang diizinkan',
+    wholeComputer: 'Seluruh komputer (/)',
+    wholeComputerHint:
+      'File mana pun di komputer ini bisa disebut. Hanya nama yang didaftar sampai kamu memilih file.',
+    add: 'Tambah',
+    addPlaceholder: '~/Downloads',
+    addLabel: 'Folder yang diizinkan',
+    remove: 'Hapus {{folder}}',
+    reset: 'Kembali ke default',
+    usingDefault: 'Memakai default.',
+    absolute: 'Pakai path absolut atau yang diawali ~/.',
+  },
+  agentReach: {
+    title: 'Membaca link (Agent Reach)',
+    description:
+      'Bila Agent Reach terpasang di komputer ini, chat Claude membaca link yang kamu tempel dengannya: X, Reddit, subtitle YouTube, Bilibili, GitHub, dan lainnya. Hanya membaca; tidak pernah memposting.',
+    installed: 'Terpasang · versi {{version}}',
+    missing:
+      'Belum terpasang. Pasang di sini, atau jalankan sendiri langkah dari github.com/Panniantong/Agent-Reach.',
+    channels: 'Channel: {{list}}',
+    install: 'Pasang Agent Reach',
+    update: 'Perbarui',
+    working: 'Sedang berjalan… (bisa beberapa menit)',
+    loginNote:
+      'Situs yang butuh login (X, Reddit, Xiaohongshu…) memakai login Chrome-mu sendiri, disalin oleh Agent Reach. Relay tidak pernah meminta atau melihat password.',
+    done: 'Selesai: lihat log',
+    failed: 'Tidak selesai: lihat log',
+  },
+  chats: {
+    title: 'Chat',
+    description:
+      'Chat Cockpit tidak terbatas pada workspace di atas: chat bisa berjalan di folder mana pun yang diizinkan host ({{roots}}), kecuali folder yang menyimpan kunci atau login. Atur HOST_AGENT_CHAT_ROOTS untuk mengubahnya.',
+    home: 'Folder chat',
+    homeHint:
+      'Chat biasa mendapat folder sendiri di sini, dan proyek baru dibuat di sini. Dibuat bila belum ada.',
+    pick: 'Pilih folder…',
+    save: 'Simpan',
   },
   descriptions: {
     about: 'Versi yang dijalankan browser ini dan apa yang berubah di dalamnya.',
@@ -82,6 +138,8 @@ export const settings: Messages<typeof en> = {
       'Satu entri per proyek GitLab. Hanya repo yang dinyalakan “Di papan” yang menaruh kartunya di Papan. “Uji koneksi” mengecek GitLab, mengirim satu pengiriman uji sungguhan ke webhook repo, dan mengecek folder Drive-nya, memakai konfigurasi yang tersimpan.',
     workspaces:
       'Folder repo di komputer ini untuk Cockpit (agent, terminal, editor, jalankan app). Harus berada di dalam HOST_AGENT_WORKSPACE_ROOTS (default ~/Work).',
+    'mention-folders':
+      'Folder yang file-nya bisa didaftar dan dibaca lewat @: Ask AI, chat, dan temuan Test Bench. Workspace tetap di dalam HOST_AGENT_WORKSPACE_ROOTS.',
     scripts:
       'Pengaturan untuk vu, mrc, vcheck, nts, dan reauthor. Hanya ditanyakan saat rilis membutuhkannya; disimpan juga untuk dijalankan dari terminal.',
     webhooks:
@@ -155,6 +213,21 @@ export const settings: Messages<typeof en> = {
     hint: 'Mengerjakan kode di worktree sendiri: Cockpit, “Fix with agent” dan “Review” (Deck, Test Bench, thread MR). Sesi yang sedang jalan dipakai ulang. Hanya CLI yang punya mode interaktif yang bisa, jadi Hermes dan API hanya menjawab yang cepat.',
     label: 'Agent untuk sesi baru',
     bulkStartMax: 'Kartu per bulk start',
+    grillFirst: 'Tanya saya dulu sebelum memperbaiki thread review',
+    grillFirstHint:
+      'MR Detail > Perbaiki semua dengan agent: agent lebih dulu menanyakan thread yang perlu keputusan, baru menyusun rencana. Dialog tetap bisa mematikannya untuk sekali jalan.',
+    actionsAutoAllow: 'Balasan yang disarankan memindahkan Chat ke Izinkan semua tanpa bertanya',
+    actionsAutoAllowHint:
+      'Balasan yang disarankan di atas kotak pesan yang meminta agen membuat perubahan memindahkan percakapan Chat (hanya baca) ke Izinkan semua. Mati: Relay bertanya dulu, dan di sana kamu bisa menghentikan pertanyaannya untuk satu chat.',
+    modeSuggestAi: 'Sarankan mode dengan AI saat aturan tidak yakin',
+    modeSuggestAiHint:
+      'Chat menyarankan Chat, Izinkan semua, Rencana dulu, atau Tanya saya dulu dari draf kamu dan balasan agen. Kasus yang jelas memakai aturan; jika ini aktif, draf atau balasan panjang yang tidak bisa dibaca aturan dikirim ke AI Saran mode (tier Light membuatnya murah).',
+    keyPointsAi: 'Daftar poin penting di chat Cockpit',
+    keyPointsAiHint:
+      'AI Poin penting chat mendaftar topik, keputusan, hal terbuka dan temuan sebuah chat di panel sampingnya (tier Light membuatnya murah). Plan chat itu juga disimpan di sana, tanpa AI. Tiap chat tetap bisa mematikan daftar AI-nya.',
+    keyPointsMinTurns: 'Mulai poin penting setelah',
+    keyPointsMinTurnsHint:
+      'Berapa giliran (pesanmu dan balasan agent) yang dibutuhkan sebuah chat sebelum poin pentingnya didaftar. 1 berarti langsung setelah balasan pertama, jadi plan atau grill di sana langsung muncul. 1 sampai 10.',
     bulkStartMaxHint:
       'Board > Select memulai hingga sebanyak ini kartu sekaligus, masing-masing dengan agent dan worktree sendiri. Makin banyak agent, makin besar pemakaian CPU, memori dan kuota AI. 1 sampai {{max}}.',
     claudeHint:
@@ -229,9 +302,78 @@ export const settings: Messages<typeof en> = {
     description: '{{categories}}. Tidak bisa dibatalkan.',
     delete: 'Hapus',
   },
+  storageCard: {
+    scan: 'Pindai',
+    autoLabel: 'Bersihkan sisa yang aman setiap hari',
+    autoHint:
+      'Lampiran agen dari pekerjaan yang selesai, checkpoint lama, cache, file sementara, dan transkrip agen dari chat yang sudah diakhiri. Branch, APK, clone dan chat selalu menunggu Anda.',
+    lastAuto: 'Proses harian terakhir',
+    lastManual: 'Pembersihan terakhir',
+    lastSummary_one: '{{when}} {{at}}: {{count}} item dihapus',
+    lastSummary_other: '{{when}} {{at}}: {{count}} item dihapus',
+    failed: '{{count}} gagal',
+    keptChanged: '{{count}} disimpan karena berubah',
+    nothing: 'Tidak ada yang perlu dibersihkan.',
+    needsConfirmation: 'perlu konfirmasi',
+    skipped: '{{where}} dilewati: {{reason}}',
+    clean: 'Bersihkan {{count}} yang dipilih',
+  },
+  storageChats: {
+    title: 'Chat',
+    hint: 'Setiap chat menyimpan salinan Relay (log dan file yang Anda kirim) dan transkrip milik agen, yang dibaca agen untuk melanjutkan. Tidak ada yang dihapus di sini tanpa klik.',
+    load: 'Cek ukuran chat',
+    refresh: 'Cek lagi',
+    total_one: '{{count}} chat, total {{size}}',
+    total_other: '{{count}} chat, total {{size}}',
+    biggest: 'Chat terberat',
+    idle_one: 'Tidak disentuh selama {{count}} hari atau lebih',
+    idle_other: 'Tidak disentuh selama {{count}} hari atau lebih',
+    all: 'Semua chat',
+    none: 'Tidak ada chat yang disimpan.',
+    noneIdle: 'Tidak ada.',
+    agentSession: 'Sesi agen',
+    running: 'berjalan',
+    lastActive: 'terakhir aktif {{date}}',
+    parts: 'Relay {{relay}} · transkrip agen {{transcript}}',
+    noTranscript: 'Relay {{relay}} · tanpa transkrip agen',
+    why: 'Kenapa besar?',
+    hideWhy: 'Sembunyikan detail',
+    heaviest: 'Item terberat',
+    turn: 'prompt {{n}}',
+    slim: 'Rampingkan',
+    slimHint:
+      'Menghapus gambar dan file yang dikirim sebelum {{keep}} prompt terakhir. Teksnya tetap dan chat masih bisa dilanjutkan. Cadangan disimpan 7 hari.',
+    slimBusy: 'Tunggu giliran yang sedang berjalan selesai.',
+    slimNone: 'Tidak ada yang bisa dirampingkan: tidak ada transkrip Claude atau file chat.',
+    slimmed: 'Dirampingkan: {{before}} → {{after}}',
+    delete: 'Hapus',
+    deleteTitle: 'Hapus "{{name}}"?',
+    deleteBody:
+      'Chat, file-nya dan transkrip agennya ({{size}}) dihapus. Folder tempat chat berjalan tetap ada. Tindakan ini tidak bisa dibatalkan.',
+    deleteBodyBusy:
+      'Agen sedang bekerja: agen dihentikan dulu. Lalu chat, file-nya dan transkrip agennya ({{size}}) dihapus. Folder tempat chat berjalan tetap ada.',
+    deleted: 'Dihapus, {{size}} dibebaskan.',
+    badgeLabel: 'Tandai chat berat di Cockpit mulai',
+    badgeHint:
+      'Chat dengan ukuran ini atau lebih mendapat lencana ukuran di daftar chat. Setiap chat menampilkan ukurannya saat kursor diarahkan.',
+    badgeUnit: 'MB',
+    categories: {
+      images: 'Gambar',
+      attachments: 'File dan dokumen',
+      tool_output: 'Output tool',
+      tool_calls: 'Panggilan tool',
+      agent_text: 'Balasan agen',
+      user_text: 'Pesan Anda',
+      asks: 'Pertanyaan dan rencana',
+      cursor_db: 'Database chat Cursor',
+      other: 'Lainnya',
+    },
+  },
   storageCategories: {
     attachments: 'Lampiran agen',
     checkpoints: 'Ref checkpoint',
+    transcripts: 'Sisa transkrip agen',
+    'slim-backups': 'Cadangan Rampingkan',
     branches: 'Branch lokal',
     git: 'Perawatan Git',
     'clone-builds': 'Output build clone',
@@ -247,6 +389,15 @@ export const settings: Messages<typeof en> = {
   shortcuts: {
     toggleSidebar: 'Tampilkan atau sembunyikan sidebar',
     toggleSidebarHint: 'Berlaku di tata letak klasik, juga saat Anda mengetik di kolom isian.',
+    toggleAgentBubble: 'Tampilkan atau sembunyikan gelembung agen',
+    toggleAgentBubbleHint:
+      'Berlaku di semua halaman kecuali Cockpit, juga saat Anda mengetik di kolom isian.',
+    cycleComposerMode: 'Ganti mode kotak pesan',
+    cycleComposerModeHint:
+      'Chat → Izinkan semua → Rencana dulu → Tanya saya dulu, saat Anda mengetik pesan. Di daftar atau blok kode tombolnya bekerja seperti biasa.',
+    toggleVoiceMute: 'Bisukan atau aktifkan asisten suara',
+    toggleVoiceMuteHint:
+      'Menghentikan mikrofon mendengarkan frasa panggil. Berlaku di semua halaman.',
     change: 'Ubah',
     recording: 'Tekan tombol baru…',
     recordingHint: 'Esc untuk batal.',
@@ -265,6 +416,8 @@ export const settings: Messages<typeof en> = {
     lightweightVisuals:
       'Mati selama Mode ringan aktif (Tampilan). Pilihanmu kembali saat mode itu dimatikan.',
     language: 'Bahasa',
+    languageHint:
+      'Jawaban AI dan sesi agen juga memakai bahasa ini. Pesan commit dan teks MR tetap dalam bahasa Inggris.',
     landing: 'Halaman awal',
     landingScene: 'Living Workspace — dunia 3D (default)',
     landingClassic: 'Klasik — sidebar + Ringkasan',
@@ -280,11 +433,19 @@ export const settings: Messages<typeof en> = {
     loaderBaton: 'Tongkat estafet (bawaan)',
     loaderOrb: 'Bola mimpi',
     loaderInk: 'Tinta yang ditulis',
+    toast: 'Toast',
+    toastSample: 'Tersimpan: begini tampilan toast sekarang',
+    toastLab: 'Coba di Lab Tampilan',
+    toastExpressive: 'Toast ekspresif',
     loaderPreview: 'Pratinjau animasi memuat {{name}}',
     dropStyle: 'Tampilan seret-dan-lepas',
     dropVeil: 'Tirai kaca (bawaan)',
     dropPad: 'Landasan',
     dropPreview: 'Pratinjau tampilan seret-dan-lepas {{name}}',
+    cockpitLayout: 'Tata letak Cockpit',
+    cockpitFocus: 'Fokus (bawaan)',
+    cockpitClassic: 'Lembar dan dok klasik',
+    cockpitLayoutHint: 'Fokus memenuhi jendela, dengan sesi Anda di rel di samping chat.',
     scope: 'Cakupan progres',
     scopeCycle: 'Siklus rilis saat ini',
     scopeAll: 'Sepanjang waktu',
@@ -302,5 +463,8 @@ export const settings: Messages<typeof en> = {
     soundHint: 'Suara marimba dan kayu saat dapat hadiah. Mati sampai kamu nyalakan.',
     haptics: 'Getaran',
     hapticsHint: 'Getaran kecil saat dapat hadiah, di perangkat yang mendukung.',
+    agentBubble: 'Gelembung agen',
+    agentBubbleHint:
+      'Gelembung di kanan bawah setiap halaman kecuali Cockpit: lihat apa yang berjalan, hentikan, dan chat dengan agen.',
   },
 };

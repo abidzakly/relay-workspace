@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { useCleanupApply, useCleanupLast, useCleanupScan } from '@/lib/cleanupApi';
 import { useSaveGlobal } from '@/lib/settingsApi';
+import { ChatStorageSection } from './ChatStorageSection';
 import { ErrorAlert, SectionCard } from './SectionCard';
 import { Spinner } from '@/components/loading';
 
@@ -91,24 +92,21 @@ export function StorageCard({ settings }: { settings: GlobalConfigPublic }) {
   return (
     <SectionCard
       id="storage"
-      title="Storage"
+      title={t('settings.sections.storage')}
       description={t('settings.descriptions.storage')}
       action={
         <Button variant="outline" onClick={runScan} disabled={scan.isPending || apply.isPending}>
           {scan.isPending ? <Spinner aria-hidden /> : <ScanSearch aria-hidden />}
-          Scan
+          {t('settings.storageCard.scan')}
         </Button>
       }
     >
       <div className="flex items-start justify-between gap-4">
         <div className="grid gap-1">
           <label htmlFor="storage-auto" className="text-sm font-medium">
-            Clean safe leftovers daily
+            {t('settings.storageCard.autoLabel')}
           </label>
-          <p className="text-xs text-muted-foreground">
-            Agent attachments of finished work, old checkpoints, caches and temp files. Branches,
-            APKs and clones always wait for you.
-          </p>
+          <p className="text-xs text-muted-foreground">{t('settings.storageCard.autoHint')}</p>
         </div>
         <Switch
           id="storage-auto"
@@ -124,11 +122,21 @@ export function StorageCard({ settings }: { settings: GlobalConfigPublic }) {
 
       {shown && (
         <p className="text-xs text-muted-foreground">
-          {shown.auto ? 'Last daily run' : 'Last cleanup'} {new Date(shown.at).toLocaleString()}:
-          removed {shown.removed.length}
+          {t('settings.storageCard.lastSummary', {
+            when: shown.auto
+              ? t('settings.storageCard.lastAuto')
+              : t('settings.storageCard.lastManual'),
+            at: new Date(shown.at).toLocaleString(),
+            count: shown.removed.length,
+          })}
           {shown.bytesFreed > 0 ? ` (${bytesLabel(shown.bytesFreed)})` : ''}
-          {shown.failed.length > 0 ? `, ${shown.failed.length} failed` : ''}
-          {shown.kept.length > 0 ? `, ${shown.kept.length} kept because they changed` : ''}.
+          {shown.failed.length > 0
+            ? `, ${t('settings.storageCard.failed', { count: shown.failed.length })}`
+            : ''}
+          {shown.kept.length > 0
+            ? `, ${t('settings.storageCard.keptChanged', { count: shown.kept.length })}`
+            : ''}
+          .
         </p>
       )}
       {apply.data && apply.data.failed.length > 0 && (
@@ -145,7 +153,7 @@ export function StorageCard({ settings }: { settings: GlobalConfigPublic }) {
         <>
           {result.candidates.length === 0 ? (
             <p className="flex items-center gap-2 text-sm text-muted-foreground">
-              <HardDrive className="size-4" aria-hidden /> Nothing to clean.
+              <HardDrive className="size-4" aria-hidden /> {t('settings.storageCard.nothing')}
             </p>
           ) : (
             <div className="grid gap-4">
@@ -171,7 +179,7 @@ export function StorageCard({ settings }: { settings: GlobalConfigPublic }) {
                       </span>
                       {list[0]!.tier === 'confirm' && (
                         <span className="text-2xs font-medium uppercase text-warning">
-                          needs confirmation
+                          {t('settings.storageCard.needsConfirmation')}
                         </span>
                       )}
                     </label>
@@ -211,7 +219,7 @@ export function StorageCard({ settings }: { settings: GlobalConfigPublic }) {
             <ul className="grid gap-1 text-xs text-muted-foreground">
               {result.skipped.map((s) => (
                 <li key={s.where}>
-                  Skipped {s.where}: {s.reason}
+                  {t('settings.storageCard.skipped', { where: s.where, reason: s.reason })}
                 </li>
               ))}
             </ul>
@@ -224,13 +232,14 @@ export function StorageCard({ settings }: { settings: GlobalConfigPublic }) {
               onClick={clean}
             >
               {apply.isPending ? <Spinner aria-hidden /> : <Trash2 aria-hidden />}
-              Clean {chosen.length} selected
+              {t('settings.storageCard.clean', { count: chosen.length })}
               {sum(chosen) > 0 ? ` (${bytesLabel(sum(chosen))})` : ''}
             </Button>
           )}
         </>
       )}
       <ErrorAlert error={scan.error ?? apply.error ?? save.error} />
+      <ChatStorageSection settings={settings} />
       {confirmDialog}
     </SectionCard>
   );

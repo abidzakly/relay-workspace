@@ -1,0 +1,375 @@
+/* Pipelines: GitLab CI as stops on a rail, in the Paper & Ink vocabulary of the release strip. */
+
+.ci-mark {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 1.375rem;
+  height: 1.375rem;
+  border-radius: 9999px;
+  border: 1.5px solid color-mix(in srgb, var(--foreground) 25%, transparent);
+  background: var(--background);
+  color: var(--muted-foreground);
+}
+.ci-mark[data-tone='done'] {
+  border-color: var(--foreground);
+  background: var(--foreground);
+  color: var(--background);
+}
+.ci-mark[data-tone='live'] {
+  border-color: var(--emphasis);
+  color: var(--emphasis);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--emphasis) 14%, transparent);
+}
+.ci-mark[data-tone='wait'] {
+  border-style: dashed;
+  color: var(--muted-foreground);
+}
+.ci-mark[data-tone='broken'] {
+  border-color: var(--destructive);
+  color: var(--destructive);
+}
+.ci-mark[data-tone='manual'] {
+  border-color: var(--foreground);
+  color: var(--foreground);
+}
+.ci-mark[data-tone='quiet'] {
+  border-style: dashed;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ci-mark[data-tone='live'] {
+    animation: ci-breathe 1.8s var(--ease-editorial) infinite;
+  }
+}
+@keyframes ci-breathe {
+  50% {
+    box-shadow: 0 0 0 7px color-mix(in srgb, var(--emphasis) 6%, transparent);
+  }
+}
+
+/* The list of pipelines: hairline rows, the chosen one inked. */
+.ci-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.7rem 0.75rem;
+  border: 1px solid transparent;
+  border-bottom-color: var(--hairline);
+  border-radius: var(--radius-control);
+  text-align: left;
+  transition:
+    background-color 160ms var(--ease-editorial),
+    border-color 160ms var(--ease-editorial);
+}
+.ci-row:hover {
+  background: color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.ci-row[aria-current='true'] {
+  border-color: var(--foreground);
+  background: var(--card);
+}
+.ci-row:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.ci-ref {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.ci-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The rail: one column per stage, joined at the top by a line that inks as stages finish. */
+.ci-rail {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(10.75rem, 1fr);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--foreground) 25%, transparent) transparent;
+  padding-bottom: 0.5rem;
+}
+.ci-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  padding: 0 0.75rem 0 0;
+}
+.ci-stage-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-bottom: 0.875rem;
+}
+/* The rule that joins this stage to the next: thin until the stage has passed, then ink runs along it. */
+.ci-stage-rule {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 1rem;
+  height: 1px;
+  margin-right: -0.75rem;
+  background: color-mix(in srgb, var(--foreground) 15%, transparent);
+}
+.ci-stage-rule::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--foreground);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+.ci-stage[data-passed='true'] .ci-stage-rule::after {
+  transform: scaleX(1);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ci-stage-rule::after {
+    transition: transform 600ms var(--ease-editorial);
+  }
+}
+.ci-stage:last-child .ci-stage-rule {
+  visibility: hidden;
+}
+
+.ci-job {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.5rem 0.5rem 0.375rem;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
+  background: var(--card);
+  text-align: left;
+  transition:
+    border-color 160ms var(--ease-editorial),
+    background-color 160ms var(--ease-editorial);
+}
+.ci-job:hover {
+  border-color: color-mix(in srgb, var(--foreground) 45%, transparent);
+}
+.ci-job[data-picked='true'] {
+  border-color: var(--foreground);
+  background: var(--popover);
+}
+.ci-job:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.ci-log {
+  height: 24rem;
+  overflow: auto;
+  border-radius: var(--radius-surface);
+  background: var(--terminal);
+  color: var(--terminal-foreground);
+  padding: 0.75rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  scrollbar-color: rgb(232 230 224 / 0.25) transparent;
+}
+.ci-log::selection,
+.ci-log *::selection {
+  background: rgb(185 180 255 / 0.35);
+}
+
+/* Phones: stages stack and read top to bottom; the rule turns into a spine down through the stage marks. */
+@media (max-width: 639px) {
+  .ci-rail {
+    grid-auto-flow: row;
+    grid-auto-columns: auto;
+    overflow-x: visible;
+  }
+  .ci-stage {
+    padding: 0 0 1.25rem;
+  }
+  .ci-stage::before {
+    content: '';
+    position: absolute;
+    left: 0.6875rem;
+    top: 1.375rem;
+    bottom: 0;
+    width: 1px;
+    background: color-mix(in srgb, var(--foreground) 15%, transparent);
+  }
+  .ci-stage[data-passed='true']::before {
+    background: var(--foreground);
+  }
+  .ci-stage:last-child::before {
+    display: none;
+  }
+  .ci-stage > ul {
+    padding-left: 2rem;
+  }
+  .ci-stage-head {
+    padding-bottom: 0.5rem;
+  }
+  .ci-stage-rule {
+    display: none;
+  }
+}
+
+/* ───────────── The forge (Visual): every job a crystal, stage by stage ───────────── */
+.ci-forge {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(13.5rem, 1fr);
+  gap: 1rem;
+  overflow-x: auto;
+  padding-bottom: 0.25rem;
+  scroll-snap-type: x proximity;
+}
+.ci-forge-stage {
+  display: grid;
+  align-content: start;
+  gap: 0.625rem;
+  scroll-snap-align: start;
+  padding-top: 0.625rem;
+  border-top: 1px solid var(--hairline);
+  transition: border-color 400ms var(--ease-editorial);
+}
+.ci-forge-stage[data-state='done'] {
+  border-top-color: var(--foreground);
+}
+.ci-forge-stage[data-state='running'] {
+  border-top-color: var(--terracotta);
+}
+.ci-forge-stage[data-state='failed'] {
+  border-top-color: var(--destructive);
+}
+.ci-forge-job {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  width: 100%;
+  padding: 0.375rem 0.625rem 0.375rem 0.375rem;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-surface);
+  background: var(--card);
+  text-align: left;
+  transition:
+    border-color 200ms var(--ease-editorial),
+    transform 200ms var(--ease-press),
+    box-shadow 200ms var(--ease-editorial);
+}
+.ci-forge-job:hover {
+  border-color: var(--foreground);
+}
+.ci-forge-job:active {
+  transform: scale(0.985);
+}
+.ci-forge-job:focus-visible {
+  outline: 2px solid var(--emphasis);
+  outline-offset: 2px;
+}
+.ci-forge-job[data-picked='true'] {
+  border-color: var(--foreground);
+  box-shadow: inset 3px 0 0 var(--foreground);
+}
+.ci-forge-job[data-state='running'] {
+  border-color: color-mix(in oklab, var(--terracotta) 60%, var(--hairline));
+}
+.ci-forge-job[data-state='failed'] {
+  border-color: var(--destructive);
+}
+.ci-forge-bar {
+  display: block;
+  height: 2px;
+  margin-top: 0.3rem;
+  background: var(--hairline);
+  overflow: hidden;
+  border-radius: 1px;
+}
+.ci-forge-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--foreground);
+  transform-origin: left;
+  transition: transform 900ms var(--ease-editorial);
+}
+.ci-forge-job[data-state='running'] .ci-forge-bar > span {
+  background: var(--terracotta);
+}
+.ci-forge-job[data-state='failed'] .ci-forge-bar > span {
+  background: var(--destructive);
+}
+
+/* The run as a timeline. */
+.ci-gantt {
+  display: grid;
+  gap: 2px;
+}
+.ci-gantt-row {
+  display: grid;
+  grid-template-columns: minmax(6rem, 11rem) minmax(0, 1fr);
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.125rem 0.25rem;
+  border-radius: var(--radius-control);
+  text-align: left;
+}
+.ci-gantt-row:hover,
+.ci-gantt-row[data-picked='true'] {
+  background: var(--muted);
+}
+.ci-gantt-track {
+  position: relative;
+  height: 0.625rem;
+  border-bottom: 1px dashed var(--hairline);
+}
+.ci-gantt-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 2px;
+  background: var(--foreground);
+  transition:
+    width 900ms var(--ease-editorial),
+    left 900ms var(--ease-editorial);
+}
+.ci-gantt-bar[data-state='running'] {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--terracotta) 0 6px,
+    color-mix(in oklab, var(--terracotta) 55%, transparent) 6px 12px
+  );
+  background-size: 17px 17px;
+  animation: ci-gantt-run 1s linear infinite;
+}
+.ci-gantt-bar[data-state='failed'] {
+  background: var(--destructive);
+}
+.ci-gantt-bar[data-state='skipped'],
+.ci-gantt-bar[data-state='canceled'] {
+  background: var(--hairline);
+}
+@keyframes ci-gantt-run {
+  to {
+    background-position: 17px 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ci-gantt-bar[data-state='running'] {
+    animation: none;
+  }
+  .ci-forge-bar > span,
+  .ci-gantt-bar {
+    transition: none;
+  }
+}
+@media (max-width: 639px) {
+  .ci-forge {
+    grid-auto-flow: row;
+    grid-auto-columns: auto;
+  }
+}

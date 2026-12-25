@@ -2,7 +2,8 @@
  * Relay service worker: Web Push only.
  * No fetch handler, no caching, no imports (the payload shape mirrors `PushPayloadSchema` in packages/shared).
  *
- *  push               -> show a notification (`tag` collapses repeats of the same MR in the OS tray)
+ *  push               -> show a notification (`tag` collapses repeats of the same MR in the OS tray), unless a
+ *                        Relay tab is visible and focused: that tab already shows it as a toast
  *  notificationclick  -> focus an open dashboard tab and ask it to navigate (postMessage), or open a new one
  *
  * The payload comes from our own server through the push service, but it is still treated as untrusted:
@@ -63,6 +64,7 @@ function readPayload(event) {
     tag: clip(d.tag, 100, 'relay'),
     url: isSafeAppPath(d.url) ? d.url : '/',
     at: typeof d.at === 'number' && Number.isFinite(d.at) ? d.at : Date.now(),
+    test: d.event === 'test',
   };
 }
 
@@ -74,19 +76,32 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(self.clients.claim());
 });
 
+/** A Relay tab the user is looking at right now. It shows the same news as a toast (from the event stream). */
+async function hasFocusedTab() {
+  const origin = new URL(self.registration.scope).origin;
+  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  return windows.some(
+    (w) => new URL(w.url).origin === origin && w.visibilityState === 'visible' && w.focused,
+  );
+}
+
 self.addEventListener('push', (event) => {
   const n = readPayload(event);
   event.waitUntil(
-    self.registration.showNotification(n.title, {
-      body: n.body,
-      icon: '/icon-192.png',
-      // Android tints the badge's alpha channel for the status bar: white glyph on transparent.
-      badge: '/badge-96.png',
-      tag: n.tag,
-      renotify: true,
-      timestamp: n.at,
-      data: { url: n.url },
-    }),
+    (async () => {
+      // The manual test always shows, so the OS side can be checked from Settings.
+      if (!n.test && (await hasFocusedTab())) return;
+      await self.registration.showNotification(n.title, {
+        body: n.body,
+        icon: '/icon-192.png',
+        // Android tints the badge's alpha channel for the status bar: white glyph on transparent.
+        badge: '/badge-96.png',
+        tag: n.tag,
+        renotify: true,
+        timestamp: n.at,
+        data: { url: n.url },
+      });
+    })(),
   );
 });
 

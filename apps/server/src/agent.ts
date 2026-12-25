@@ -1,6 +1,7 @@
 import { join, resolve } from 'node:path';
 import { parseBuildPassEnv, resolveDataDir } from './config/env';
 import { createHostAgent } from './hostAgent/server';
+import { repoRoot, takeSnapshot } from './services/relayBuild/snapshot';
 import { McpFigmaBridge } from './services/figma/bridgeClient';
 import { defaultClonesRoot } from './services/gitExec';
 import { moveLegacyDirs } from './config/legacyDirs';
@@ -41,6 +42,15 @@ const scrcpyDir = join(dataDir, 'scrcpy');
 // The Figma bridge runs on the Mac next to the Figma desktop app, so the plugin can reach it on 127.0.0.1:1994.
 // The dashboard in Docker reaches it through the agent's /v1/figma routes.
 const figmaBridge = new McpFigmaBridge({ command: process.env.FIGMA_BRIDGE_CMD, log });
+// "Rebuild Relay" compares the checkout with what this agent started from (it runs from source).
+const selfRoot = await repoRoot(process.cwd());
+const self = selfRoot
+  ? await takeSnapshot(selfRoot).then(
+      (started) => ({ root: selfRoot, started }),
+      () => null,
+    )
+  : null;
+let exitCode = 0;
 const app = await createHostAgent({
   token,
   log,
@@ -49,8 +59,18 @@ const app = await createHostAgent({
   passEnv,
   scrcpyDir,
   figma: figmaBridge,
+  voiceModelsDir: join(dataDir, 'voice', 'models'),
   // Agent chats are kept here until ended, so they survive an agent restart.
   cockpit: { sessionsDir: join(dataDir, 'cockpit-sessions') },
+  relay: {
+    jobsDir: join(dataDir, 'relay-rebuild'),
+    self,
+    supervised: process.env.RELAY_AGENT_SUPERVISED === '1',
+    exit: (code) => {
+      exitCode = code;
+      stop();
+    },
+  },
 });
 await app.listen({ host: '127.0.0.1', port });
 // A failure here does not stop the agent: the Test Bench just reports the bridge as down.
@@ -67,8 +87,19 @@ log.info(
   'host agent listening',
 );
 
-const stop = () => {
-  void Promise.all([app.close(), figmaBridge.close()]).then(() => process.exit(0));
-};
+let stopping = false;
+/**
+ * Closes and exits. Fastify's close waits for every open request, and the dashboard keeps streams open (chat
+ * events, terminals) that never end on their own: without a cut the old agent lingered for minutes after it stopped
+ * listening, so the supervisor could not restart it. Open streams are dropped after a short grace; a deadline exits
+ * regardless.
+ */
+function stop() {
+  if (stopping) return;
+  stopping = true;
+  setTimeout(() => app.server.closeAllConnections(), 1_500).unref();
+  setTimeout(() => process.exit(exitCode), 6_000).unref();
+  void Promise.allSettled([app.close(), figmaBridge.close()]).then(() => process.exit(exitCode));
+}
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);

@@ -1,7 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { ArrowRight, Undo2 } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
 import {
   Dialog,
   DialogContent,
@@ -10,6 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { STATUS_REASON_MAX } from '@relay/shared';
 import { ApiError, describeError } from '@/lib/api';
 import {
   REVIEW_AGAIN_CODES,
@@ -18,7 +21,8 @@ import {
   useUndoWrite,
   type WriteRequest,
 } from '@/lib/cardApi';
-import { Spinner } from '@/components/loading';
+import { LoadingBlock, SkeletonLines, Spinner } from '@/components/loading';
+import { useTranslation } from 'react-i18next';
 
 /**
  * The confirm dialog every Notion write goes through. It opens with a READ-ONLY preview
@@ -74,10 +78,13 @@ function Body({
   onClose: () => void;
   onApplied?: (() => void) | undefined;
 }) {
+  const { t } = useTranslation();
   const preview = usePreviewWrite();
   const apply = useApplyWrite();
   const undo = useUndoWrite();
   const started = useRef(false);
+  const [reason, setReason] = useState('');
+  const reasonId = useId();
 
   const load = () => {
     apply.reset();
@@ -95,6 +102,8 @@ function Body({
   const busy = apply.isPending || undo.isPending;
   const done = apply.data;
   const applyCode = apply.error instanceof ApiError ? apply.error.code : null;
+  const needsReason = !!p?.reasonRequired;
+  const missingReason = needsReason && reason.trim() === '';
 
   return (
     <DialogContent
@@ -113,9 +122,10 @@ function Body({
       </DialogHeader>
 
       {preview.isPending && (
-        <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Spinner className="size-4" /> Reading the card from Notion…
-        </p>
+        <LoadingBlock
+          label={t('shell.loaders.notionCard')}
+          skeleton={<SkeletonLines count={3} />}
+        />
       )}
 
       {preview.isError && (
@@ -131,6 +141,29 @@ function Body({
       {p && !done && (
         <>
           <StatusChange before={p.before} after={p.after} />
+          {needsReason && (
+            <div className="grid gap-1.5">
+              <Label htmlFor={reasonId}>{t('shell.statusReason.label')}</Label>
+              <Textarea
+                id={reasonId}
+                value={reason}
+                maxLength={STATUS_REASON_MAX}
+                disabled={busy}
+                autoFocus
+                required
+                aria-describedby={`${reasonId}-hint`}
+                placeholder={t('shell.statusReason.placeholder', { status: p.after })}
+                onChange={(e) => {
+                  setReason(e.target.value);
+                  // A refused write (e.g. no comment permission) can be retried with the same token.
+                  if (apply.isError && applyCode === 'reason_required') apply.reset();
+                }}
+              />
+              <p id={`${reasonId}-hint`} className="text-xs text-muted-foreground">
+                {t('shell.statusReason.hint', { status: p.after })}
+              </p>
+            </div>
+          )}
           {p.dryRun && (
             <Alert variant="warning">
               <AlertTitle>Dry-run is ON</AlertTitle>
@@ -163,6 +196,11 @@ function Body({
       {done && (
         <>
           <StatusChange before={done.before} after={done.after} />
+          {done.reason && (
+            <p className="text-sm break-words text-muted-foreground">
+              {t('shell.statusReason.done', { reason: done.reason })}
+            </p>
+          )}
           <Alert variant={done.dryRun ? 'warning' : 'success'}>
             <AlertDescription>
               {done.dryRun
@@ -219,11 +257,16 @@ function Body({
               </Button>
             )}
             <Button
-              disabled={!p || busy || apply.isError}
+              disabled={!p || busy || apply.isError || missingReason}
+              title={missingReason ? t('shell.statusReason.needed') : undefined}
               onClick={() =>
                 p &&
                 apply.mutate(
-                  { request, confirmToken: p.confirmToken },
+                  {
+                    request,
+                    confirmToken: p.confirmToken,
+                    ...(needsReason ? { reason: reason.trim() } : {}),
+                  },
                   { onSuccess: () => onApplied?.() },
                 )
               }

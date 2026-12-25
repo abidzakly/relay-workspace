@@ -16,9 +16,15 @@ import { SectionCard } from './SectionCard';
 
 const LABEL_KEY = {
   toggleSidebar: 'settings.shortcuts.toggleSidebar',
+  toggleAgentBubble: 'settings.shortcuts.toggleAgentBubble',
+  cycleComposerMode: 'settings.shortcuts.cycleComposerMode',
+  toggleVoiceMute: 'settings.shortcuts.toggleVoiceMute',
 } as const satisfies Record<ShortcutId, string>;
 const HINT_KEY = {
   toggleSidebar: 'settings.shortcuts.toggleSidebarHint',
+  toggleAgentBubble: 'settings.shortcuts.toggleAgentBubbleHint',
+  cycleComposerMode: 'settings.shortcuts.cycleComposerModeHint',
+  toggleVoiceMute: 'settings.shortcuts.toggleVoiceMuteHint',
 } as const satisfies Record<ShortcutId, string>;
 
 /** One rebindable shortcut: its keys, a key recorder, and a way back to the default. */

@@ -11,7 +11,7 @@ import { git, wsStatus } from './workspaceFs';
  *
  *  - `wsLog`: commits in `base..HEAD` with their trailers (`Test-Finding`, `Deck-Note`), local commits included.
  *  - `squashForMr`: "1 MR = 1 commit" before the MR exists. Every commit since the base becomes the branch's first
- *    commit (its message and author), with the trailers of all of them, then ONE push with `--force-with-lease`
+ *    commit (its message and author, minus the app's own `Test-Finding` / `Deck-Note` trailers), then ONE push with `--force-with-lease`
  *    against the remote-tracking value this clone last saw. The tree must be byte-identical before and after.
  *    The server calls it only after confirming no MR is open for the branch. Branches built on this one make it
  *    refuse (`has_children`), unless `restack` rebuilds them on the squashed commit in the same atomic push.
@@ -78,29 +78,25 @@ export function parseTrailers(message: string): Record<string, string[]> {
   return out;
 }
 
-/** The squashed message: the first commit's message plus every trailer of the others (deduplicated). Pure. */
-export function squashMessage(first: string, all: Record<string, string[]>[]): string {
-  const own = parseTrailers(first);
-  const lines: string[] = [];
-  const seen = new Set<string>();
-  for (const [k, vs] of Object.entries(own)) for (const v of vs) seen.add(`${k}: ${v}`);
-  for (const t of all) {
-    for (const [k, vs] of Object.entries(t)) {
-      // Only the trailers this app reads; others (Co-Authored-By …) stay on their own commits' history.
-      if (k !== 'Test-Finding' && k !== 'Deck-Note') continue;
-      for (const v of vs) {
-        const line = `${k}: ${v}`;
-        if (!seen.has(line)) {
-          seen.add(line);
-          lines.push(line);
-        }
-      }
-    }
-  }
-  const body = first.trimEnd();
-  if (!lines.length) return `${body}\n`;
-  const hasTrailerBlock = Object.keys(own).length > 0;
-  return `${body}${hasTrailerBlock ? '\n' : '\n\n'}${lines.join('\n')}\n`;
+/** Trailers that only this app reads: they tie a local commit to a finding or a deck note. Never sent to an MR. */
+const INTERNAL_TRAILER_RE = /^(Test-Finding|Deck-Note):/i;
+
+/** The message holds a trailer line only this app reads. Pure. */
+export function hasInternalTrailers(message: string): boolean {
+  return message.split('\n').some((l) => INTERNAL_TRAILER_RE.test(l.trim()));
+}
+
+/**
+ * The squashed message: the first commit's message without the trailers only this app reads (`Test-Finding`,
+ * `Deck-Note`). They are internal ids a reviewer has no use for; the bench lands its fixes before the squash. Pure.
+ */
+export function squashMessage(first: string): string {
+  const body = first
+    .split('\n')
+    .filter((l) => !INTERNAL_TRAILER_RE.test(l.trim()))
+    .join('\n')
+    .trimEnd();
+  return `${body}\n`;
 }
 
 export async function wsLog(cwd: string, base: string): Promise<WsCommit[]> {
@@ -266,11 +262,14 @@ export async function squashForMr(
     .filter(Boolean);
   if (shas.length === 0)
     throw new CockpitHostError('no_commits', 'The branch has no commits of its own.', 409);
+  // One commit is rewritten too when its message still holds a trailer only this app reads: it never reaches the MR.
+  const rewrite =
+    shas.length > 1 || hasInternalTrailers(await git(cwd, ['log', '-1', '--format=%B', shas[0]!]));
 
   // Branches built on this one keep their parent when there is nothing to squash. Otherwise they would lose it:
   // refuse, unless the caller asked to rebuild them on the squashed commit.
   let children: ChildPlan[] = [];
-  if (shas.length > 1) {
+  if (rewrite) {
     const names = await childrenOf(cwd, branch, oldHead);
     if (names.length && !opts.restack) {
       throw new CockpitHostError(
@@ -295,14 +294,14 @@ export async function squashForMr(
     await git(cwd, ['reset', '--soft', oldHead]).catch(() => {});
     for (const m of movedLocal) await git(cwd, ['update-ref', m.ref, m.old]).catch(() => {});
   };
-  if (shas.length > 1) {
+  if (rewrite) {
     const messages = await Promise.all(shas.map((s) => git(cwd, ['log', '-1', '--format=%B', s])));
     const firstIdx = Math.max(
       0,
       messages.findIndex((m) => !FIXUP_RE.test(m)),
     );
     const first = shas[firstIdx]!;
-    const msg = squashMessage(messages[firstIdx]!, messages.map(parseTrailers));
+    const msg = squashMessage(messages[firstIdx]!);
     const author = (await git(cwd, ['log', '-1', '--format=%an <%ae>%x1f%aI', first]))
       .trim()
       .split(FIELD);

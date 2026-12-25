@@ -1,6 +1,6 @@
 /**
  * `figma_bridge` MCP server for a Claude session: the Figma MCP bridge tools, proxied through Relay. A stdio process
- * started by the session (see `writeFigmaMcpConfig` in services/cockpit/sessions.ts). Every request goes to
+ * started by the session (see `writeAgentToolsMcpConfig` in services/cockpit/sessions.ts). Every request goes to
  * Relay's `/api/agent-tools/figma/…` routes with the session's token; Relay decides which tools this session may use
  * (edits only with "Agent may edit Figma") and forwards them to the bridge next to the Figma desktop app.
  *

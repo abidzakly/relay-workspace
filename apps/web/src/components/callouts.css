@@ -1,0 +1,100 @@
+/*
+ * Callouts: `> [!DECISION]` and friends (see `CALLOUTS` in lib/markdown.ts). A tinted card with a coloured edge, and a
+ * label led by an icon of its own, so the kinds differ by shape as well as colour. Loaded with `Markdown`, so every
+ * surface that renders through it (Cockpit chat, MR comments) shows them the same, without waiting for Cockpit's CSS.
+ *
+ * The default colour sits in a zero-specificity `:where()`, so a kind's rule always wins, whatever prose class wraps it.
+ */
+:where(.md) .callout {
+  --callout: var(--emphasis);
+  --callout-icon: var(--icon-info);
+  --callout-tint: 10%;
+  --callout-edge: 36%;
+}
+.dark :where(.md) .callout {
+  --callout-tint: 14%;
+}
+.md .callout {
+  border: 1px solid color-mix(in oklch, var(--callout) var(--callout-edge), transparent);
+  border-left: 3px solid var(--callout);
+  background: color-mix(in oklch, var(--callout) var(--callout-tint), var(--card));
+  border-radius: 0.6rem;
+  padding: 0.6em 0.95em 0.7em;
+}
+.md .callout > * + * {
+  margin-top: 0.4em;
+}
+.md .callout-title {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45em;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--callout);
+}
+.md .callout-title::before {
+  content: '';
+  width: 0.95rem;
+  height: 0.95rem;
+  background: var(--callout);
+  mask: var(--callout-icon) center / contain no-repeat;
+  align-self: center;
+  flex: none;
+}
+.md .callout-text {
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--foreground);
+}
+
+/* Lucide glyphs (CircleCheck, Info, TriangleAlert, Hand, Flag, Lightbulb, OctagonAlert), drawn as masks. */
+.md {
+  --icon-check: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='10'/><path d='m9 12 2 2 4-4'/></svg>");
+  --icon-info: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='10'/><path d='M12 16v-4'/><path d='M12 8h.01'/></svg>");
+  --icon-triangle: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'><path d='m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3'/><path d='M12 9v4'/><path d='M12 17h.01'/></svg>");
+  --icon-hand: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'><path d='M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2'/><path d='M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2'/><path d='M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8'/><path d='M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15'/></svg>");
+  --icon-flag: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'><path d='M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z'/><path d='M4 22v-7'/></svg>");
+  --icon-bulb: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'><path d='M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5'/><path d='M9 18h6'/><path d='M10 22h4'/></svg>");
+  --icon-octagon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'><path d='M12 16h.01'/><path d='M12 8v4'/><path d='M15.312 2a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586l-4.688-4.688A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2z'/></svg>");
+}
+
+/*
+ * One colour and one icon per kind, from the theme's inks. Violet means "waiting on you", as on the session dot and the
+ * agent bubble; red stays for failures, so no callout uses it.
+ */
+.md .callout-decision {
+  --callout: var(--river-ink);
+  --callout-icon: var(--icon-check);
+}
+.md .callout-important {
+  --callout: var(--primary-ink);
+  --callout-icon: var(--icon-info);
+}
+.md .callout-note {
+  --callout: var(--primary-ink);
+  --callout-icon: var(--icon-info);
+}
+.md .callout-warning {
+  --callout: var(--warning);
+  --callout-icon: var(--icon-triangle);
+}
+.md .callout-caution {
+  --callout: var(--warning);
+  --callout-icon: var(--icon-octagon);
+}
+.md .callout-action {
+  --callout: var(--emphasis);
+  --callout-icon: var(--icon-hand);
+}
+.md .callout-result {
+  --callout: var(--success);
+  --callout-icon: var(--icon-flag);
+}
+.md .callout-tip {
+  --callout: var(--success);
+  --callout-icon: var(--icon-bulb);
+}

@@ -9,6 +9,9 @@ import type {
 import { ApiError, get, post } from './api';
 import { useFallbackPollMs } from './sseState';
 import { stateKeys } from './stateApi';
+import { i18n } from '@/i18n';
+import { jobToast } from './actionToasts';
+import type { SuccessToast } from './queryClient';
 
 /** `job.updated` invalidates the whole `release` root (`lib/sse.ts`), so the job view follows every step change. */
 export const releaseKeys = {
@@ -62,10 +65,15 @@ export function useReleasePreview(repo: string, mode: JobMode, version: string, 
   });
 }
 
-function useJobMutation<A>(repo: string, send: (arg: A) => Promise<ReleaseJobView>) {
+function useJobMutation<A>(
+  repo: string,
+  send: (arg: A) => Promise<ReleaseJobView>,
+  successToast?: SuccessToast,
+) {
   const qc = useQueryClient();
   return useMutation<ReleaseJobView, Error, A>({
     mutationFn: send,
+    ...(successToast ? { meta: { successToast } } : {}),
     onSuccess: (view) => {
       qc.setQueryData(releaseKeys.job(repo), view);
     },
@@ -78,8 +86,10 @@ function useJobMutation<A>(repo: string, send: (arg: A) => Promise<ReleaseJobVie
 }
 
 export function useStartRelease(repo: string) {
-  return useJobMutation<ReleaseStartRequest>(repo, (body) =>
-    post<ReleaseJobView>(`${repoPath(repo)}/start`, body),
+  return useJobMutation<ReleaseStartRequest>(
+    repo,
+    (body) => post<ReleaseJobView>(`${repoPath(repo)}/start`, body),
+    jobToast(() => i18n.t('toast.actions.releaseStarted')),
   );
 }
 

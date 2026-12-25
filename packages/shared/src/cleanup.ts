@@ -7,6 +7,8 @@
 export const CLEANUP_CATEGORIES = [
   'attachments',
   'checkpoints',
+  'transcripts',
+  'slim-backups',
   'branches',
   'git',
   'clone-builds',

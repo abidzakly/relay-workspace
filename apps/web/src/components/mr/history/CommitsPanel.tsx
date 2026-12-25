@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
 import { VersionCompare } from './VersionCompare';
 import { CommitList } from '@/components/mr/CommitList';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Spinner } from '@/components/loading';
+import { LoadingBlock, SkeletonCode } from '@/components/loading';
 import { describeError } from '@/lib/api';
 import { useCommitDiff } from '@/lib/mrApi';
 import { DiffSlice } from './DiffSlice';
@@ -126,9 +126,7 @@ export function CommitsPanel({
       </div>
       <CommitList commits={[commit]} selected={commit.id} />
       {diff.isPending && (
-        <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Spinner className="size-4" /> {t('mrDetail.commits.diffLoading')}
-        </p>
+        <LoadingBlock label={t('mrDetail.commits.diffLoading')} skeleton={<SkeletonCode />} />
       )}
       {diff.error && (
         <Alert variant="destructive">

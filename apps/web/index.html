@@ -4,6 +4,11 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Relay</title>
+    <!-- Pin Tailwind's layer order before any CSS chunk can name a layer first: a shared chunk's
+         `@layer components` loaded ahead of index.css would put components below base (preflight). -->
+    <style>
+      @layer properties, theme, base, components, utilities;
+    </style>
     <!-- Installable PWA: manifest + icons. iOS only allows Web Push from a Home Screen app. -->
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />

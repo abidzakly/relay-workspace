@@ -5,6 +5,7 @@ import {
   AGENT_EFFORTS,
   AGENT_LABELS,
   BULK_START_LIMIT,
+  KEY_POINTS_MIN_TURNS_MAX,
   type AgentEffort,
   type GlobalConfigPublic,
 } from '@relay/shared';
@@ -12,6 +13,7 @@ import { useAiCheckStore } from '@/components/AiCheck';
 import { Button } from '@/components/ui/button';
 import { NumberField } from '@/components/ui/number-field';
 import { Select } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
 import { useInstalledAgents } from '@/lib/agentPicker';
 import { useAgentModels } from '@/lib/cockpitApi';
 import { useSaveGlobal } from '@/lib/settingsApi';
@@ -203,6 +205,81 @@ export function AiCard({ settings }: { settings: GlobalConfigPublic }) {
         </label>
         <p id="bulk-start-max-hint" className="text-xs text-muted-foreground">
           {t('settings.aiSessions.bulkStartMaxHint', { max: BULK_START_LIMIT })}
+        </p>
+        <label className="flex flex-wrap items-center gap-3 text-sm">
+          <Switch
+            checked={settings.reviewThreads.grillFirst}
+            disabled={save.isPending}
+            aria-describedby="grill-first-hint"
+            onCheckedChange={(grillFirst) =>
+              save.mutate({
+                patch: (s) => ({ ...s, reviewThreads: { ...s.reviewThreads, grillFirst } }),
+              })
+            }
+          />
+          <span>{t('settings.aiSessions.grillFirst')}</span>
+        </label>
+        <p id="grill-first-hint" className="text-xs text-muted-foreground">
+          {t('settings.aiSessions.grillFirstHint')}
+        </p>
+        <label className="flex flex-wrap items-center gap-3 text-sm">
+          <Switch
+            checked={settings.agentModels.modeSuggestAi}
+            disabled={save.isPending}
+            aria-describedby="mode-suggest-ai-hint"
+            onCheckedChange={(modeSuggestAi) => patchModels({ modeSuggestAi })}
+          />
+          <span>{t('settings.aiSessions.modeSuggestAi')}</span>
+        </label>
+        <p id="mode-suggest-ai-hint" className="text-xs text-muted-foreground">
+          {t('settings.aiSessions.modeSuggestAiHint')}
+        </p>
+        <label className="flex flex-wrap items-center gap-3 text-sm">
+          <Switch
+            checked={settings.agentModels.keyPointsAi}
+            disabled={save.isPending}
+            aria-describedby="key-points-ai-hint"
+            onCheckedChange={(keyPointsAi) => patchModels({ keyPointsAi })}
+          />
+          <span>{t('settings.aiSessions.keyPointsAi')}</span>
+        </label>
+        <p id="key-points-ai-hint" className="text-xs text-muted-foreground">
+          {t('settings.aiSessions.keyPointsAiHint')}
+        </p>
+        <label className="flex flex-wrap items-center gap-3 text-sm">
+          <span className="text-muted-foreground">
+            {t('settings.aiSessions.keyPointsMinTurns')}
+          </span>
+          <NumberField
+            className="w-24"
+            aria-label={t('settings.aiSessions.keyPointsMinTurns')}
+            aria-describedby="key-points-min-turns-hint"
+            min={1}
+            max={KEY_POINTS_MIN_TURNS_MAX}
+            step={1}
+            precision={0}
+            value={settings.agentModels.keyPointsMinTurns}
+            disabled={save.isPending || !settings.agentModels.keyPointsAi}
+            onCommit={(keyPointsMinTurns) => {
+              if (keyPointsMinTurns !== settings.agentModels.keyPointsMinTurns)
+                patchModels({ keyPointsMinTurns });
+            }}
+          />
+        </label>
+        <p id="key-points-min-turns-hint" className="text-xs text-muted-foreground">
+          {t('settings.aiSessions.keyPointsMinTurnsHint')}
+        </p>
+        <label className="flex flex-wrap items-center gap-3 text-sm">
+          <Switch
+            checked={settings.agentModels.actionsAutoAllow}
+            disabled={save.isPending}
+            aria-describedby="actions-auto-allow-hint"
+            onCheckedChange={(actionsAutoAllow) => patchModels({ actionsAutoAllow })}
+          />
+          <span>{t('settings.aiSessions.actionsAutoAllow')}</span>
+        </label>
+        <p id="actions-auto-allow-hint" className="text-xs text-muted-foreground">
+          {t('settings.aiSessions.actionsAutoAllowHint')}
         </p>
       </Block>
 

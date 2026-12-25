@@ -1,9 +1,8 @@
-import { useQueryClient } from '@tanstack/react-query';
 import {
+  AtSign,
   Bold,
   Code,
-  GitMerge,
-  ImagePlus,
+  Paperclip,
   Italic,
   Link2,
   List,
@@ -18,6 +17,7 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import { useTranslation } from 'react-i18next';
 import {
+  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -25,17 +25,37 @@ import {
   useState,
   type ClipboardEvent,
   type KeyboardEvent,
+  type ReactNode,
 } from 'react';
-import { UPLOAD_IMAGE_MAX_BYTES, UPLOAD_IMAGE_TYPES, type MrInbox } from '@relay/shared';
+import { CHAT_FILES_MAX, UPLOAD_FILE_MAX_BYTES, UPLOAD_IMAGE_TYPES } from '@relay/shared';
+import { useImageAttach } from '@/components/attach/useImageAttach';
+import { useMarkAgainPending } from '@/components/chat/markAgainScope';
+import { AttachmentList, attachedTokens, type AttachFile } from '@/cockpit/attachments';
+import { ImagePreview } from '@/cockpit/ImagePreview';
+import { allMarks, fitsLimit, markHexes, markTokens, nextMarkId } from '@/cockpit/marks';
+import { looksBinary } from '@/lib/chatFilesApi';
 import { DropOverlay } from '@/components/dropzone/DropOverlay';
 import { useDropzone } from '@/components/dropzone/useDropzone';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Markdown } from '@/components/Markdown';
-import { Avatar } from '@/components/mr/Avatar';
+import { MentionMarks } from '@/components/mention/MentionMarks';
+import { MentionMenu } from '@/components/mention/MentionMenu';
+import { caretPoint } from '@/components/mention/caret';
+import { baseName, splitMentions } from '@/components/mention/mentionParse';
+import type { MentionItem } from '@/components/mention/types';
+import {
+  defaultInsert,
+  useFileMention,
+  type FileMentionOptions,
+} from '@/components/mention/useFileMention';
+import { isOpenMr } from '@/components/mention/mrTone';
+import { useMrMentionFiles } from '@/components/mention/useMentionSources';
+import { useRepoMrs } from '@/components/mention/useRepoMrs';
 import { ImageSizer } from './ImageSizer';
 import { describeError } from '@/lib/api';
 import {
+  applyEdit,
   codeBlock,
   DETAILS_BLOCK,
   insertBlock,
@@ -53,9 +73,12 @@ import {
 } from '@/lib/composerEdit';
 import { sizedImage } from '@/lib/imageSize';
 import { FADE_RISE } from '@/lib/motion/patterns';
-import { mrKeys, useUpload } from '@/lib/mrApi';
+import { useUpload } from '@/lib/mrApi';
 import { IS_MAC } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
+
+/** Room kept for the marks' legend `withMarks` adds under the text on Send (per mark, plus its heading). */
+const legendRoom = (marks: number) => (marks ? 260 + marks * 280 : 0);
 
 const MOD = IS_MAC ? '⌘' : 'Ctrl+';
 const SEND_HINT = IS_MAC ? '⌘↵ to send' : 'Ctrl+Enter to send';
@@ -112,28 +135,11 @@ const MORE: { label: string; run: (v: string, s: Sel) => Edit }[] = [
   { label: 'Table of contents', run: (v, s) => insertBlock(v, s, TOC_BLOCK, TOC_BLOCK.length) },
 ];
 
-/**
- * Apply an edit through the browser's own editing so Undo still works, then set the selection. Falls back to a
- * plain value change where `insertText` is not supported.
- */
-function applyEdit(el: HTMLTextAreaElement, e: Edit, setValue: (v: string) => void) {
-  el.focus();
-  el.setSelectionRange(e.from, e.to);
-  // `execCommand` is deprecated but still the only way to keep the textarea's undo stack.
-  const ok = document.execCommand?.('insertText', false, e.text);
-  if (!ok) {
-    const v = el.value.slice(0, e.from) + e.text + el.value.slice(e.to);
-    setValue(v);
-  }
-  requestAnimationFrame(() => el.setSelectionRange(e.selStart, e.selEnd));
-}
-
-interface Suggestion {
-  key: string;
-  insert: string;
-  primary: string;
-  secondary: string | null;
-  person?: Person;
+/** A GitLab link to a file on the MR's source branch, or the path as code when the URL is unknown. */
+function fileLink(path: string, blobBase: string | null): string {
+  if (!blobBase) return `\`${path}\` `;
+  const href = blobBase + path.split('/').map(encodeURIComponent).join('/');
+  return `[${baseName(path)}](${href}) `;
 }
 
 /**
@@ -154,20 +160,52 @@ export function Composer({
   autoFocus,
   className,
   initialValue,
+  conflicts,
+  fileInsert = 'link',
+  allowEmpty = false,
+  sendDisabled = false,
+  files: filesMode = 'gitlab',
+  maxLength,
+  mention: mentionExtra,
+  belowBox,
+  tools,
 }: {
   repo: string;
-  iid: number;
+  /** Unset = no MR yet (Create MR): no MR file list for `@`. */
+  iid?: number | undefined;
   people?: readonly Person[];
   placeholder: string;
   submitLabel: string;
   pending: boolean;
   error: unknown;
-  onSubmit: (body: string, done: () => void) => void;
+  /** `files`: the attached files in `local` mode (empty in `gitlab` mode, where they are links in the text). */
+  onSubmit: (body: string, done: () => void, files: readonly AttachFile[]) => void;
   onCancel?: () => void;
   autoFocus?: boolean;
   className?: string;
   /** Starting text, e.g. a comment being edited. */
   initialValue?: string;
+  /** Files a restack conflicts on: `@` lists them first, marked, in place of the MR's changed files. */
+  conflicts?: readonly string[];
+  /** What a picked file inserts: a GitLab link (comments) or `@path` (notes an agent reads). */
+  fileInsert?: 'link' | 'path';
+  /** Send works with an empty box (optional notes). */
+  allowEmpty?: boolean;
+  /** Send is off for a reason outside the box, e.g. nothing picked in the surrounding dialog. */
+  sendDisabled?: boolean;
+  /**
+   * Where pasted, dropped or picked files go. `gitlab`: uploaded to the MR's project, a link goes in the text (comments).
+   * `local`: held next to the box and handed to `onSubmit` (AI chats: they stay in Relay, never GitLab).
+   */
+  files?: 'gitlab' | 'local';
+  /** Characters at most; a counter shows near the limit. */
+  maxLength?: number | undefined;
+  /** More `@` sources (branches, MRs, local files…) on top of the MR's files and people. */
+  mention?: Partial<Omit<FileMentionOptions, 'ref' | 'value' | 'setValue' | 'insert' | 'disabled'>>;
+  /** Under the box, above the send row; gets the files attached in `local` mode. */
+  belowBox?: (files: readonly AttachFile[]) => ReactNode;
+  /** More buttons next to Send (e.g. voice input); `append` adds text at the end of the box. */
+  tools?: (append: (text: string) => void) => ReactNode;
 }) {
   const { t } = useTranslation();
   const [text, setText] = useState(initialValue ?? '');
@@ -180,8 +218,102 @@ export function Composer({
   const fileRef = useRef<HTMLInputElement>(null);
   const moreRef = useRef<HTMLDivElement>(null);
   const listId = useId();
-  const upload = useUpload(repo, iid);
-  const qc = useQueryClient();
+  // The MR's files load on the first `@`; a Reviews project (`~id`) has none and mentions people only.
+  const [wantFiles, setWantFiles] = useState(false);
+  const files = useMrMentionFiles(repo, iid ?? 0, wantFiles && iid !== undefined);
+  const activateFiles = useCallback(() => setWantFiles(true), []);
+  const extraActivate = mentionExtra?.onActivate;
+  const hasMrFiles = !repo.startsWith('~') && iid !== undefined;
+  const onActivate = useMemo(
+    () =>
+      hasMrFiles || extraActivate
+        ? () => {
+            if (hasMrFiles) activateFiles();
+            extraActivate?.();
+          }
+        : undefined,
+    [hasMrFiles, extraActivate, activateFiles],
+  );
+  const blobBase = files.data?.blobBase ?? null;
+  const local = filesMode === 'local';
+  const attach = useImageAttach({ anyFile: true, max: CHAT_FILES_MAX });
+  // `local` (AI chats), as in the cockpit: the attached files and the marks drawn on them are `@`-mentionable, and every
+  // known `@` token is highlighted behind the text.
+  const attached = useMemo(
+    () => (local ? [...attachedTokens(attach.files), ...markTokens(attach.files)] : []),
+    [local, attach.files],
+  );
+  const markColors = useMemo(() => markHexes(attach.files), [attach.files]);
+  const markNames = useMemo(() => new Set(markColors.keys()), [markColors]);
+  const pieces = useMemo(
+    () => (local ? splitMentions(text, markNames) : []),
+    [local, text, markNames],
+  );
+  // Paths Relay can vouch for; until some file list loads, none is underlined as unknown.
+  const extraChanged = mentionExtra?.changed;
+  const extraRepo = mentionExtra?.repo;
+  const known = useMemo(() => {
+    const paths = [
+      ...(files.data?.changed ?? []).map((c) => c.path),
+      ...(files.data?.repo ?? []),
+      ...(extraChanged ?? []).map((c) => c.path),
+      ...(extraRepo ?? []),
+    ];
+    return paths.length ? new Set([...paths, ...attached]) : new Set<string>();
+  }, [files.data, extraChanged, extraRepo, attached]);
+  const layer = useRef<HTMLDivElement>(null);
+  // The attached image open large, where it is marked.
+  const [previewing, setPreviewing] = useState<string | null>(null);
+  const previewFile = attach.files.find((f) => f.id === previewing) ?? null;
+  const markCount = useMemo(() => allMarks(attach.files).length, [attach.files]);
+  const mention = useFileMention({
+    ref,
+    value: text,
+    setValue: setText,
+    people,
+    conflicts,
+    changed: conflicts ? undefined : files.data?.changed,
+    repo: files.data?.repo,
+    repoLabel:
+      files.data?.repoSource === 'workspace'
+        ? t('mention.sections.repoWorkspace')
+        : files.data?.repoSource === 'gitlab'
+          ? t('mention.sections.repoGitlab')
+          : undefined,
+    repoTruncated: files.data?.truncated,
+    loading: files.isLoading,
+    ...mentionExtra,
+    ...(local ? { attached } : {}),
+    onActivate,
+    insert: (item: MentionItem) =>
+      item.kind === 'file'
+        ? fileInsert === 'path' || item.section === 'attached'
+          ? `@${item.path} `
+          : fileLink(item.path, blobBase)
+        : item.kind === 'person'
+          ? `@${item.person.username} `
+          : defaultInsert(item),
+    disabled: tab !== 'write' || pending,
+  });
+  const upload = useUpload(repo, iid ?? 0);
+  // The repo's MRs (any state) load on the first `!` or preview: `!` suggests the open ones, Preview shows each
+  // referenced MR's state. A Reviews project (`~id`) has no MRs. In `local` mode an MR in the text also loads them,
+  // so its highlight wears the MR's state.
+  const [wantMrs, setWantMrs] = useState(false);
+  const mentionsMr = pieces.some((p) => 'mr' in p);
+  useEffect(() => {
+    if (trigger?.kind === '!' || tab === 'preview' || mentionsMr) setWantMrs(true);
+  }, [trigger, tab, mentionsMr]);
+  const repoMrs = useRepoMrs(wantMrs && !repo.startsWith('~') ? repo : null);
+  const refs = useMemo(
+    () =>
+      repoMrs.all
+        ? Object.fromEntries(
+            repoMrs.all.map((m) => [String(m.iid), { iid: m.iid, title: m.title, state: m.state }]),
+          )
+        : undefined,
+    [repoMrs.all],
+  );
   const uploading = upload.isPending;
 
   useEffect(() => {
@@ -205,39 +337,34 @@ export function Composer({
     return () => document.removeEventListener('pointerdown', close);
   }, [more]);
 
-  const suggestions = useMemo<Suggestion[]>(() => {
-    if (!trigger) return [];
-    const q = trigger.query.toLowerCase();
-    if (trigger.kind === '@') {
-      return people
-        .filter((p) => p.username.toLowerCase().includes(q) || p.name?.toLowerCase().includes(q))
-        .slice(0, 6)
-        .map((p) => ({
-          key: p.username,
-          insert: `@${p.username} `,
-          primary: p.name ?? `@${p.username}`,
-          secondary: p.name ? `@${p.username}` : null,
-          person: p,
-        }));
-    }
-    // `!`: MRs of this repo the inbox already knows (any of its cached filters), newest first.
-    const seen = new Map<number, string>();
-    for (const [, data] of qc.getQueriesData<MrInbox>({ queryKey: mrKeys.inboxRoot })) {
-      for (const m of data?.items ?? []) {
-        if (m.repoId === repo && m.iid !== iid) seen.set(m.iid, m.title);
-      }
-    }
-    return [...seen]
-      .filter(([n, title]) => String(n).startsWith(q) || (q === '' && title))
-      .sort((a, b) => b[0] - a[0])
+  // "Mark again" on an image this chat already sent: the copy lands here and opens to be marked.
+  const again = useMarkAgainPending();
+  useEffect(() => {
+    if (!local || !again.pending) return;
+    const file = again.take();
+    if (!file) return;
+    const added = attach.add([file]);
+    if (added[0]) setPreviewing(added[0].id);
+    // Only a new image counts; `attach` is read as it is when the image arrives.
+  }, [local, again.pending]);
+
+  // `!`: the other open MRs of this repo, newest first. `@` is `mention`. A merged or closed one can still be typed.
+  const suggestions = useMemo<MentionItem[]>(() => {
+    if (trigger?.kind !== '!') return [];
+    const q = trigger.query;
+    return (repoMrs.all ?? [])
+      .filter((m) => isOpenMr(m) && m.iid !== iid && String(m.iid).startsWith(q))
+      .sort((a, b) => b.iid - a.iid)
       .slice(0, 6)
-      .map(([n, title]) => ({
-        key: String(n),
-        insert: `!${n} `,
-        primary: `!${n}`,
-        secondary: title,
+      .map((m) => ({
+        kind: 'mr',
+        key: String(m.iid),
+        iid: m.iid,
+        title: m.title,
+        state: m.state,
+        draft: m.draft,
       }));
-  }, [trigger, people, qc, repo, iid]);
+  }, [trigger, repoMrs.all, iid]);
   const open = tab === 'write' && suggestions.length > 0;
 
   const sel = (): Sel => {
@@ -251,35 +378,40 @@ export function Composer({
     applyEdit(el, fn(el.value, sel()), setText);
   };
 
-  const pick = (s: Suggestion) => {
+  const pick = (s: MentionItem) => {
     const el = ref.current;
-    if (!el || !trigger) return;
+    if (!el || !trigger || s.kind !== 'mr') return;
     const caret = el.selectionStart;
+    const insert = `!${s.iid} `;
     const e: Edit = {
       from: trigger.from,
       to: caret,
-      text: s.insert,
-      selStart: trigger.from + s.insert.length,
-      selEnd: trigger.from + s.insert.length,
+      text: insert,
+      selStart: trigger.from + insert.length,
+      selEnd: trigger.from + insert.length,
     };
     applyEdit(el, e, setText);
     setTrigger(null);
   };
 
-  const addImages = (files: readonly File[]) => {
+  /** Any file, as in GitLab: images show inline (`![…]`), the rest become a link (`[…]`) GitLab writes for it. */
+  const addFiles = (files: readonly File[]) => {
+    if (local) {
+      void addLocal(files);
+      return;
+    }
     const el = ref.current;
     if (!el) return;
     for (const f of files) {
-      if (!IMAGE_TYPES.includes(f.type)) {
-        setNote(t('shell.upload.notAnImage', { name: f.name || t('shell.upload.thatFile') }));
+      if (f.size === 0) continue;
+      if (f.size > UPLOAD_FILE_MAX_BYTES) {
+        setNote(t('shell.upload.fileOver10mb', { name: f.name || t('shell.upload.thatFile') }));
         continue;
       }
-      if (f.size > UPLOAD_IMAGE_MAX_BYTES) {
-        setNote(t('shell.upload.imageOver5mb', { name: f.name || t('shell.upload.thatImage') }));
-        continue;
-      }
-      const filename = safeFilename(f.name || 'pasted', f.type);
-      const marker = `![Uploading ${filename}…]()`;
+      const type = f.type || 'application/octet-stream';
+      const image = IMAGE_TYPES.includes(type);
+      const filename = safeFilename(f.name || 'pasted', type);
+      const marker = `${image ? '!' : ''}[${t('shell.upload.uploadingName', { name: filename })}]()`;
       const s = sel();
       applyEdit(
         el,
@@ -288,12 +420,12 @@ export function Composer({
       );
       setNote(null);
       upload.mutate(
-        { filename, type: f.type, file: f },
+        { filename, type, file: f },
         {
           onSuccess: (r) => {
             const md = r.markdown ?? '';
             setText((v) => v.replace(marker, md));
-            if (r.dryRun) setNote('Dry-run: the image was not uploaded (logged in the audit log).');
+            if (r.dryRun) setNote(t('shell.upload.dryRunFile'));
           },
           onError: () => setText((v) => v.replace(marker, '')),
         },
@@ -301,17 +433,45 @@ export function Composer({
     }
   };
 
+  /** `local` mode: images and text files wait next to the box; binary files (PDF…) are refused here. */
+  const addLocal = async (list: readonly File[]) => {
+    const ok: File[] = [];
+    const refused: string[] = [];
+    for (const f of list) {
+      if (!f.type.startsWith('image/') && (await looksBinary(f))) refused.push(f.name || '?');
+      else ok.push(f);
+    }
+    if (ok.length) attach.add(ok);
+    setNote(
+      refused.length ? refused.map((name) => t('chatInput.notText', { name })).join(' ') : null,
+    );
+  };
+
+  // The marks' legend goes under the text on Send, so it counts toward the limit.
+  const length = text.length + (local ? legendRoom(markCount) : 0);
+  const tooLong = maxLength !== undefined && length > maxLength;
   const send = () => {
     const body = text.trim();
-    if (!body || pending || uploading) return;
-    onSubmit(body, () => {
-      setText('');
-      setTab('write');
-      setNote(null);
-    });
+    if ((!body && !allowEmpty) || pending || uploading || sendDisabled || tooLong) return;
+    // Each marked image also sends its marked copy: both count toward the limit.
+    if (local && !fitsLimit(attach.files)) {
+      setNote(t('cockpit.marks.tooMany', { count: CHAT_FILES_MAX }));
+      return;
+    }
+    onSubmit(
+      body,
+      () => {
+        setText('');
+        setTab('write');
+        setNote(null);
+        if (local) attach.clear();
+      },
+      local ? attach.files : [],
+    );
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (mention.onKeyDown(e)) return;
     if (open) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
@@ -325,7 +485,9 @@ export function Composer({
         return;
       }
       if (e.key === 'Escape') {
+        // Close the list, not the drawer around the box.
         e.preventDefault();
+        e.stopPropagation();
         setTrigger(null);
         return;
       }
@@ -348,25 +510,23 @@ export function Composer({
     const el = ref.current;
     if (!el || el.selectionStart !== el.selectionEnd) return setTrigger(null);
     const t = triggerAt(el.value, el.selectionStart);
-    setTrigger(t);
+    setTrigger(t?.kind === '!' ? t : null);
     setActive(0);
   };
 
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
-    const files = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/'));
+    const files = [...e.clipboardData.files];
     if (files.length) {
       e.preventDefault();
-      addImages(files);
+      addFiles(files);
     }
   };
   const dz = useDropzone(
     {
-      accept: IMAGE_TYPES,
-      maxBytes: UPLOAD_IMAGE_MAX_BYTES,
-      acceptLabel: t('shell.upload.imagesLabel'),
+      maxBytes: UPLOAD_FILE_MAX_BYTES,
       disabled: pending,
     },
-    addImages,
+    addFiles,
     setNote,
   );
 
@@ -436,21 +596,41 @@ export function Composer({
             <button
               type="button"
               className={toolBtn}
-              title={t('shell.upload.attachImageHint')}
-              aria-label={t('shell.upload.attachImage')}
+              title={
+                local
+                  ? t('chatInput.filesHint', { count: CHAT_FILES_MAX })
+                  : t('shell.upload.attachAnyFileHint')
+              }
+              aria-label={t('shell.upload.attachAnyFile')}
               disabled={pending}
               onClick={() => fileRef.current?.click()}
             >
-              <ImagePlus className="size-4" aria-hidden />
+              <Paperclip className="size-4" aria-hidden />
+            </button>
+            <button
+              type="button"
+              className={toolBtn}
+              title={t('mention.buttonHint')}
+              aria-label={t('mention.button')}
+              disabled={pending}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setTab('write');
+                mention.openFromButton();
+              }}
+            >
+              <AtSign className="size-4" aria-hidden />
             </button>
             <input
               ref={fileRef}
               type="file"
-              accept={UPLOAD_IMAGE_TYPES.join(',')}
               multiple
               hidden
+              {...(local
+                ? { accept: 'image/*,text/*,.md,.log,.json,.yaml,.yml,.csv,.xml,.txt' }
+                : {})}
               onChange={(e) => {
-                addImages([...(e.target.files ?? [])]);
+                addFiles([...(e.target.files ?? [])]);
                 e.target.value = '';
               }}
             />
@@ -502,89 +682,93 @@ export function Composer({
 
         {tab === 'write' ? (
           <div className="relative">
-            <textarea
-              ref={ref}
-              value={text}
-              onChange={(e) => {
-                setText(e.target.value);
-                requestAnimationFrame(syncTrigger);
-              }}
-              onKeyDown={onKeyDown}
-              onKeyUp={(e) => {
-                if (
-                  e.key === 'ArrowLeft' ||
-                  e.key === 'ArrowRight' ||
-                  e.key === 'Home' ||
-                  e.key === 'End'
-                )
-                  syncTrigger();
-              }}
-              onClick={syncTrigger}
-              onBlur={() => setTimeout(() => setTrigger(null), 120)}
-              onPaste={onPaste}
-              placeholder={placeholder}
-              aria-label={placeholder}
-              disabled={pending}
-              role="combobox"
-              aria-autocomplete="list"
-              aria-expanded={open}
-              aria-controls={open ? listId : undefined}
-              aria-activedescendant={open ? `${listId}-${active}` : undefined}
-              className="block max-h-[420px] min-h-24 w-full resize-none bg-transparent px-3 py-2.5 text-sm leading-relaxed outline-none placeholder:text-muted-foreground disabled:opacity-60"
-            />
-            <AnimatePresence>
-              {open && (
-                <motion.ul
-                  id={listId}
-                  role="listbox"
-                  aria-label={trigger?.kind === '@' ? 'People' : 'Merge requests'}
-                  variants={FADE_RISE}
-                  initial="hidden"
-                  animate="shown"
-                  exit="gone"
-                  className="absolute top-full left-2 z-30 -mt-1 grid w-[min(20rem,calc(100%-1rem))] gap-0.5 rounded-sheet border border-hairline bg-popover p-1 shadow-float"
+            <div className="relative">
+              {/* `local`: the known `@` tokens, highlighted on a layer laid out exactly like the textarea. */}
+              {local && (
+                <div
+                  ref={layer}
+                  aria-hidden
+                  className="pointer-events-none absolute inset-0 overflow-hidden px-3 py-2.5 text-sm leading-relaxed break-words whitespace-pre-wrap text-transparent select-none"
                 >
-                  {suggestions.map((s, i) => (
-                    <li
-                      key={s.key}
-                      id={`${listId}-${i}`}
-                      role="option"
-                      aria-selected={i === active}
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        pick(s);
-                      }}
-                      onMouseEnter={() => setActive(i)}
-                      className={cn(
-                        'flex min-w-0 cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-sm',
-                        i === active && 'bg-accent',
-                      )}
-                    >
-                      {s.person ? (
-                        <Avatar
-                          name={s.person.name ?? s.person.username}
-                          src={s.person.avatar}
-                          size="sm"
-                        />
-                      ) : (
-                        <GitMerge className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-                      )}
-                      <span className="min-w-0 truncate font-medium" title={s.primary}>
-                        {s.primary}
-                      </span>
-                      {s.secondary && (
-                        <span
-                          className="min-w-0 max-w-[45%] shrink-0 truncate text-xs text-muted-foreground"
-                          title={s.secondary}
-                        >
-                          {s.secondary}
-                        </span>
-                      )}
-                    </li>
-                  ))}
-                </motion.ul>
+                  <MentionMarks
+                    pieces={pieces}
+                    known={known}
+                    mention={{
+                      figma: mentionExtra?.figma,
+                      mrs: mentionExtra?.mrs ?? repoMrs.all,
+                      mrLookup: mentionExtra?.mrLookup ?? repoMrs.byIid,
+                      branches: mentionExtra?.branches,
+                    }}
+                    marks={markColors}
+                  />
+                  {text.endsWith('\n') && ' '}
+                </div>
               )}
-            </AnimatePresence>
+              <textarea
+                ref={ref}
+                value={text}
+                onScroll={(e) => {
+                  if (layer.current) layer.current.scrollTop = e.currentTarget.scrollTop;
+                }}
+                onChange={(e) => {
+                  setText(e.target.value);
+                  requestAnimationFrame(syncTrigger);
+                }}
+                onKeyDown={onKeyDown}
+                onKeyUp={(e) => {
+                  if (
+                    e.key === 'ArrowLeft' ||
+                    e.key === 'ArrowRight' ||
+                    e.key === 'Home' ||
+                    e.key === 'End'
+                  )
+                    syncTrigger();
+                }}
+                onClick={() => {
+                  syncTrigger();
+                  mention.sync();
+                }}
+                onSelect={mention.sync}
+                onBlur={() => {
+                  setTimeout(() => setTrigger(null), 120);
+                  mention.inputProps.onBlur();
+                }}
+                onPaste={onPaste}
+                placeholder={placeholder}
+                aria-label={placeholder}
+                disabled={pending}
+                {...(maxLength !== undefined ? { maxLength } : {})}
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded={open || mention.open}
+                aria-controls={open ? listId : mention.inputProps['aria-controls']}
+                aria-activedescendant={
+                  open ? `${listId}-${active}` : mention.inputProps['aria-activedescendant']
+                }
+                className={cn(
+                  'block max-h-[420px] min-h-24 w-full resize-none bg-transparent px-3 py-2.5 text-sm leading-relaxed outline-none placeholder:text-muted-foreground disabled:opacity-60',
+                  // No scrollbar: it would narrow the text and the highlights behind it would wrap differently.
+                  local && 'relative overflow-y-auto [scrollbar-width:none]',
+                )}
+              />
+            </div>
+            <MentionMenu
+              open={open}
+              locate={(i) =>
+                ref.current
+                  ? { ...caretPoint(ref.current, i), box: ref.current.getBoundingClientRect() }
+                  : null
+              }
+              caret={trigger?.from ?? 0}
+              listId={listId}
+              query=""
+              sections={[{ id: 'mrs', label: t('mention.sections.mrs'), items: suggestions }]}
+              active={Math.min(active, suggestions.length - 1)}
+              status={null}
+              onPick={pick}
+              onHover={setActive}
+            />
+            {mention.menu}
             <ImageSizer
               text={text}
               repo={repo}
@@ -610,26 +794,72 @@ export function Composer({
         ) : (
           <div className="min-h-24 px-3 py-2.5">
             {text.trim() ? (
-              <Markdown source={text} repo={repo} />
+              <Markdown source={text} repo={repo} {...(refs ? { refs } : {})} />
             ) : (
               <p className="text-sm text-muted-foreground">Nothing to preview.</p>
             )}
           </div>
         )}
 
+        {local && attach.files.length > 0 && (
+          <div className="border-t border-hairline px-3 py-2">
+            <AttachmentList
+              files={attach.files}
+              onRemove={attach.remove}
+              disabled={pending}
+              {...(pending ? {} : { onPreview: setPreviewing })}
+            />
+          </div>
+        )}
+        {local && (
+          <ImagePreview
+            open={!!previewFile}
+            onOpenChange={(o) => !o && setPreviewing(null)}
+            src={previewFile?.preview ?? null}
+            name={previewFile?.file.name || t('shell.upload.pastedImage')}
+            marking={
+              previewFile
+                ? {
+                    marks: previewFile.marks ?? [],
+                    onChange: (marks) => attach.setMarks(previewFile.id, marks),
+                    nextId: (c) =>
+                      nextMarkId(allMarks(attach.files), c, t(`cockpit.marks.color.${c}`)),
+                  }
+                : undefined
+            }
+          />
+        )}
+
         <DropOverlay
           drag={dz.drag}
-          title={t('shell.dropzone.attachImages')}
-          hint={t('shell.upload.imagesHint')}
+          title={t('shell.dropzone.attach')}
+          hint={local ? t('chatInput.dropHint') : t('shell.upload.anyFileHint')}
         />
       </div>
+      {belowBox?.(local ? attach.files : [])}
 
       <div className="flex flex-wrap items-center gap-2">
         <span className="mr-auto text-xs text-muted-foreground">
           {uploading
-            ? t('shell.upload.uploadingImage')
-            : t('shell.upload.composerHint', { send: SEND_HINT })}
+            ? t('shell.upload.uploadingFile')
+            : local
+              ? t('chatInput.hint', { send: SEND_HINT })
+              : t('shell.upload.composerHint', { send: SEND_HINT })}
         </span>
+        {maxLength !== undefined && length > maxLength * 0.8 && (
+          <span
+            className={cn(
+              'text-xs tabular-nums',
+              tooLong ? 'text-destructive' : 'text-muted-foreground',
+            )}
+          >
+            {t('chatInput.length', {
+              n: length.toLocaleString(),
+              max: maxLength.toLocaleString(),
+            })}
+          </span>
+        )}
+        {tools?.((more) => setText((prev) => (prev ? `${prev} ${more}` : more)))}
         {onCancel && (
           <Button type="button" size="sm" variant="ghost" onClick={onCancel} disabled={pending}>
             Cancel
@@ -638,13 +868,16 @@ export function Composer({
         <Button
           type="button"
           size="sm"
-          disabled={pending || uploading || !text.trim()}
+          disabled={
+            pending || uploading || sendDisabled || tooLong || (!allowEmpty && !text.trim())
+          }
           onClick={send}
         >
           {pending ? 'Sending…' : submitLabel}
         </Button>
       </div>
       {note && <p className="text-xs text-muted-foreground">{note}</p>}
+      {local && attach.error && <p className="text-xs text-destructive">{attach.error}</p>}
       {[upload.error, error].map(
         (e, i) =>
           e != null && (

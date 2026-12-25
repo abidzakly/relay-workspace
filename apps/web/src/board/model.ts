@@ -223,6 +223,8 @@ export interface BoardFilters {
   type: string;
   /** Free text: every word must appear in the card's title, status, type, assignees, or its MR's number or title. */
   query?: string;
+  /** Only cards with a Start draft in this browser. */
+  drafts?: boolean;
 }
 export const NO_FILTER = '';
 export const NO_FILTERS: BoardFilters = { repo: '', assignee: '', type: '', query: '' };
@@ -252,7 +254,13 @@ export function matchesQuery(t: CardTileModel, query: string): boolean {
   return ws.every((w) => hay.includes(w));
 }
 
-export function matchesFilters(t: CardTileModel, f: BoardFilters): boolean {
+/** `draftIds`: the cards with a Start draft, for the `drafts` filter. */
+export function matchesFilters(
+  t: CardTileModel,
+  f: BoardFilters,
+  draftIds?: ReadonlySet<string>,
+): boolean {
+  if (f.drafts && draftIds && !draftIds.has(t.card.id)) return false;
   // A card belongs to a repo through its Product Domain, or through its linked MR.
   if (f.repo !== NO_FILTER && !t.card.domainRepoIds.includes(f.repo) && t.mr?.repoId !== f.repo)
     return false;
@@ -263,14 +271,19 @@ export function matchesFilters(t: CardTileModel, f: BoardFilters): boolean {
 }
 
 /** Cards that look done and are not yet Ready: Complete, or their MR is merged. The dialog re-reads and sorts them out. */
-export function bulkReadyCandidates(model: BoardModel, filters: BoardFilters): string[] {
+export function bulkReadyCandidates(
+  model: BoardModel,
+  filters: BoardFilters,
+  draftIds?: ReadonlySet<string>,
+): string[] {
   return model.columns.flatMap((col) =>
     col.name === 'Ready to Test'
       ? []
       : col.tiles
           .filter(
             (t) =>
-              matchesFilters(t, filters) && (col.name === 'Complete' || t.mr?.state === 'merged'),
+              matchesFilters(t, filters, draftIds) &&
+              (col.name === 'Complete' || t.mr?.state === 'merged'),
           )
           .map((t) => t.card.id),
   );
@@ -278,7 +291,7 @@ export function bulkReadyCandidates(model: BoardModel, filters: BoardFilters): s
 
 /** An orphan MR has no card, so assignee / type filters cannot match it: it is hidden while one is active. */
 export function orphanMatchesFilters(o: OrphanMrModel, f: BoardFilters): boolean {
-  if (f.assignee !== NO_FILTER || f.type !== NO_FILTER) return false;
+  if (f.assignee !== NO_FILTER || f.type !== NO_FILTER || f.drafts) return false;
   if (f.repo !== NO_FILTER && o.mr.repoId !== f.repo) return false;
   const ws = words(f.query ?? '');
   const hay = fold(`!${o.mr.iid} ${o.mr.iid} ${o.mr.title}`);

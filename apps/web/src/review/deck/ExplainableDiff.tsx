@@ -1,6 +1,7 @@
 import { Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import type { DeckExplainRequest } from '@relay/shared';
+import { AiInfo } from '@/components/AiInfo';
 import { GeneratedBy } from '@/components/GeneratedBy';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -91,6 +92,7 @@ export function ExplainableDiff({
         >
           <Sparkles className="size-3.5" aria-hidden /> Explain with AI
         </Button>
+        <AiInfo feature="explain-hunk" />
         {lines.size > 0 && (
           <button
             type="button"

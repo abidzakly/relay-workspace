@@ -10,7 +10,22 @@ export const OAuthProviderSchema = z.enum(OAUTH_PROVIDERS);
 export type OAuthProvider = z.infer<typeof OAuthProviderSchema>;
 
 /** What a Google sign-in is asked for. Each card asks only for its own; Google adds it to the earlier grant. */
-export const GOOGLE_FEATURES = ['calendar', 'drive'] as const;
+/** `meet`: make Google Meet links (Meet API, `meetings.space.created`). */
+/**
+ * `calendarWrite`: save meetings to the main account's calendar (and invite guests) from Relay. `contacts`: suggest
+ * people to invite from your contacts, the people you e-mailed, and your company's directory (Workspace).
+ */
+/** `transcripts`: read the Google Meet transcripts of your calls, for their follow-up (Workspace, transcription on). */
+/** `freebusy`: when your guests are busy (their calendars as your company shares them), for "Find a time". */
+export const GOOGLE_FEATURES = [
+  'calendar',
+  'calendarWrite',
+  'contacts',
+  'freebusy',
+  'transcripts',
+  'drive',
+  'meet',
+] as const;
 export const GoogleFeatureSchema = z.enum(GOOGLE_FEATURES);
 export type GoogleFeature = z.infer<typeof GoogleFeatureSchema>;
 

@@ -1,13 +1,17 @@
 import { useTranslation } from 'react-i18next';
-import { NavLink } from 'react-router';
+import { NavLink, useLocation } from 'react-router';
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { AiStatusButton } from '@/components/AiCheck';
+import { BatonChip } from '@/components/agent/BatonChip';
+import { RelayUpdatePill } from '@/components/relayBuild/RelayUpdate';
+import { DownloadPill } from '@/voice/DownloadPill';
 import { AppVersion } from '@/components/AppVersion';
 import { CommandButton } from '@/components/CommandPalette';
 import { ConnectionIndicator } from '@/components/ConnectionIndicator';
 import { ContinueTesting } from '@/components/ContinueTesting';
 import { NotificationBell } from '@/components/NotificationBell';
 import { NotificationToggle } from '@/components/NotificationToggle';
+import { LangToggle } from '@/components/LangToggle';
 import { SoundToggle } from '@/components/SoundToggle';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { XpChip } from '@/components/XpChip';
@@ -18,6 +22,7 @@ import { APP_VERSION } from '@/lib/version';
 import { formatCombo, useBinding } from '@/lib/keybindings';
 import { cn } from '@/lib/utils';
 import { useUiStore } from '@/store/ui';
+import { useCockpitLayout } from '@/store/cockpitLayout';
 
 /**
  * The classic layout's sidebar. On wide screens it folds to an icon rail (button or ⌘S / Ctrl+S, rebindable in
@@ -26,6 +31,9 @@ import { useUiStore } from '@/store/ui';
 export function ClassicSidebar({ items }: { items: NavItem[] }) {
   const { t } = useTranslation();
   const collapsed = useUiStore((s) => s.sidebarCollapsed);
+  const focusLayout = useCockpitLayout((s) => s.layout === 'focus');
+  const onCockpit = useLocation().pathname.startsWith('/cockpit');
+  const focusCockpit = focusLayout && onCockpit;
   const toggle = useUiStore((s) => s.toggleSidebar);
   const combo = formatCombo(useBinding('toggleSidebar'));
   const toggleLabel = collapsed
@@ -72,10 +80,18 @@ export function ClassicSidebar({ items }: { items: NavItem[] }) {
           <NotificationBell />
           <NotificationToggle compact />
           <SoundToggle compact />
+          <LangToggle compact />
           <ThemeToggle />
         </div>
       </div>
-      <XpChip className={cn('px-4 pb-3 md:px-6', collapsed && 'md:hidden')} />
+      <XpChip
+        className={cn(
+          'px-4 pb-3 md:px-6',
+          collapsed && 'md:hidden',
+          // The Focus Cockpit on a phone gives the chat this row.
+          focusCockpit && 'max-md:hidden',
+        )}
+      />
       <div className={cn('hidden pb-4', collapsed ? 'md:flex md:justify-center' : 'px-4 md:block')}>
         <CommandButton compact={collapsed} />
       </div>
@@ -89,6 +105,7 @@ export function ClassicSidebar({ items }: { items: NavItem[] }) {
             <NavLink
               key={to}
               to={to}
+              data-tour={`nav:${to}`}
               {...(end ? { end } : {})}
               {...(collapsed ? { title: name } : {})}
               className={({ isActive }) =>
@@ -148,21 +165,26 @@ export function ClassicSidebar({ items }: { items: NavItem[] }) {
           <NotificationBell />
           <NotificationToggle compact />
           <SoundToggle compact />
+          <LangToggle compact />
         </div>
       ) : (
         <div className="hidden flex-col gap-2 px-6 py-4 md:flex">
           <div className="flex flex-col gap-0.5">
             <ConnectionIndicator />
             <AiStatusButton />
+            <BatonChip className="mt-1" />
           </div>
           <div className="-mx-2.5 flex items-center gap-1">
             <NotificationBell />
             <SoundToggle />
+            <LangToggle />
           </div>
           <div className="flex items-baseline justify-between gap-2">
             <span className="type-micro text-muted-foreground">{t('shell.localOnly')}</span>
             <AppVersion />
           </div>
+          <RelayUpdatePill className="self-start" />
+          <DownloadPill className="self-start" />
         </div>
       )}
     </aside>

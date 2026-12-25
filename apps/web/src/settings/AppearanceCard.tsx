@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { playSound } from '@/lib/sound/engine';
 import { LANGS } from '@/i18n';
+import { useSetLang } from '@/i18n/useSetLang';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
@@ -15,13 +16,20 @@ import {
   type Lang,
   type Theme,
 } from '@/store/ui';
+import { useBubbleStore } from '@/agentBubble/bubbleStore';
+import { LabHero } from '@/appearanceLab/LabHero';
+import { CockpitLayoutPicker } from './CockpitLayoutPicker';
 import { DropStylePicker } from './DropStylePicker';
 import { LoaderStylePicker } from './LoaderStylePicker';
 import { SectionCard } from './SectionCard';
+import { ToastStylePicker } from './ToastStylePicker';
 
 /** Browser-local UI preferences (Zustand, persisted in localStorage). */
 export function AppearanceCard() {
   const s = useUiStore();
+  const bubbleOn = useBubbleStore((b) => b.enabled);
+  const setBubbleOn = useBubbleStore((b) => b.setEnabled);
+  const setLang = useSetLang();
   const { t } = useTranslation();
   return (
     <SectionCard
@@ -29,6 +37,7 @@ export function AppearanceCard() {
       title="Appearance & 3D core"
       description={t('settings.descriptions.appearance')}
     >
+      <LabHero />
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="grid gap-1.5">
           {/* Both words, so the picker is findable whichever language is on screen. */}
@@ -36,13 +45,14 @@ export function AppearanceCard() {
             {t('settings.appearance.language')}
             {s.lang === 'en' ? ' · Bahasa' : ' · Language'}
           </Label>
-          <Select id="ap-lang" value={s.lang} onChange={(e) => s.setLang(e.target.value as Lang)}>
+          <Select id="ap-lang" value={s.lang} onChange={(e) => setLang(e.target.value as Lang)}>
             {LANGS.map((l) => (
               <option key={l.id} value={l.id}>
                 {l.label}
               </option>
             ))}
           </Select>
+          <p className="text-xs text-muted-foreground">{t('settings.appearance.languageHint')}</p>
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="ap-home">{t('settings.appearance.landing')}</Label>
@@ -81,6 +91,8 @@ export function AppearanceCard() {
         </div>
         <LoaderStylePicker />
         <DropStylePicker />
+        <ToastStylePicker />
+        <CockpitLayoutPicker />
         <div className="grid gap-1.5">
           <Label htmlFor="ap-scope">{t('settings.appearance.scope')}</Label>
           <Select
@@ -158,6 +170,15 @@ export function AppearanceCard() {
             <p className="text-xs text-muted-foreground">{t('settings.appearance.hapticsHint')}</p>
           </div>
           <Switch id="ap-haptics" checked={s.hapticsOn} onCheckedChange={s.setHapticsOn} />
+        </div>
+        <div className="flex items-center justify-between gap-3 sm:col-span-2">
+          <div className="grid gap-0.5">
+            <Label htmlFor="ap-agent-bubble">{t('settings.appearance.agentBubble')}</Label>
+            <p className="text-xs text-muted-foreground">
+              {t('settings.appearance.agentBubbleHint')}
+            </p>
+          </div>
+          <Switch id="ap-agent-bubble" checked={bubbleOn} onCheckedChange={setBubbleOn} />
         </div>
       </div>
     </SectionCard>

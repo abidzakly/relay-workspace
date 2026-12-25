@@ -74,6 +74,18 @@ export const FIGMA_WRITE_TOOLS = [
 /** Server name in the session's MCP config, so the tools are `mcp__figma_bridge__<tool>`. */
 export const FIGMA_MCP_NAME = 'figma_bridge';
 
+/**
+ * Figma MCP servers other than Relay's bridge that a user's Claude Code may load (the official plugin, the claude.ai
+ * connector). Agent sessions deny them: Figma goes through the bridge only.
+ */
+export const OTHER_FIGMA_MCP_SERVERS: readonly string[] = [
+  'mcp__plugin_figma_figma',
+  'mcp__claude_ai_Figma',
+];
+
+/** Claude Code plugins with their own Figma MCP server and skills, turned off for agent sessions. */
+export const OTHER_FIGMA_PLUGINS: readonly string[] = ['figma@claude-plugins-official'];
+
 export function figmaToolIsWrite(name: string): boolean {
   return (FIGMA_WRITE_TOOLS as readonly string[]).includes(name);
 }
@@ -93,3 +105,30 @@ export type FigmaToolsProfile = z.infer<typeof FigmaToolsProfileSchema>;
 
 /** Header the proxy MCP process sends with each call. */
 export const FIGMA_SESSION_TOKEN_HEADER = 'x-figma-session-token';
+
+/** A Figma file key, as in `figma.com/design/<key>/…`. */
+export const FigmaFileKeySchema = z.string().regex(/^[A-Za-z0-9]{10,64}$/);
+
+/** A session's Figma tools, as its chat shows and changes them. */
+export const SessionFigmaAccessSchema = z
+  .object({
+    /** false = the session has no Figma tools (not Claude, or started without them), so edits cannot be turned on. */
+    available: z.boolean(),
+    write: z.boolean(),
+    /** The files the edit tools may change; empty = any file open in the bridge. */
+    fileKeys: z.array(FigmaFileKeySchema),
+  })
+  .strict();
+export type SessionFigmaAccess = z.infer<typeof SessionFigmaAccessSchema>;
+
+/**
+ * Turn a running chat's Figma edits on or off. On, with `fileKeys`, the edit tools work on those files only. The agent
+ * stops and resumes the same conversation on its next message, so it picks up the new tools.
+ */
+export const SessionFigmaAccessPatchSchema = z
+  .object({
+    write: z.boolean(),
+    fileKeys: z.array(FigmaFileKeySchema).max(20).default([]),
+  })
+  .strict();
+export type SessionFigmaAccessPatch = z.infer<typeof SessionFigmaAccessPatchSchema>;

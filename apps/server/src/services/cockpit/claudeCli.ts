@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AI_CONCISE_STYLE } from '@relay/shared';
 import { killChild, launchSpec } from '../../util/platform';
+import { currentEnv } from './accountHome';
 import { CockpitHostError, type AiRunRequest } from './host';
 
 /**
@@ -81,12 +82,54 @@ export function runClaudeCli(req: AiRunRequest): Promise<{ text: string }> {
     return Promise.reject(new CockpitHostError('ai_bad_model', 'invalid model id', 422));
   }
   const effort = req.effort ? ['--effort', req.effort] : [];
+  if (req.images?.length) {
+    // Images go in as content blocks of one stream-json user message; the answer is the `result` event.
+    const message = {
+      type: 'user',
+      message: {
+        role: 'user',
+        content: [
+          ...req.images.map((i) => ({
+            type: 'image',
+            source: { type: 'base64', media_type: i.mediaType, data: i.dataBase64 },
+          })),
+          { type: 'text', text: req.prompt },
+        ],
+      },
+    };
+    return runJsonCli(
+      'claude',
+      CLAUDE_BIN,
+      [
+        '-p',
+        '--input-format',
+        'stream-json',
+        '--output-format',
+        'stream-json',
+        '--verbose',
+        '--model',
+        req.model,
+        ...LEAN_ARGS,
+        ...effort,
+      ],
+      { prompt: `${JSON.stringify(message)}\n`, timeoutMs: req.timeoutMs },
+      (o) => parseClaudeEnvelope(resultLine(o.stdout), 'claude'),
+    );
+  }
   return runJsonCli(
     'claude',
     CLAUDE_BIN,
     ['-p', '--output-format', 'json', '--model', req.model, ...LEAN_ARGS, ...effort],
     req,
   );
+}
+
+/** The `result` event of a stream-json run (the last one wins). */
+function resultLine(stdout: string): string {
+  const lines = stdout.split('\n').filter((l) => l.includes('"type":"result"'));
+  const last = lines.at(-1);
+  if (!last) throw new CockpitHostError('ai_bad_output', 'claude printed no result');
+  return last;
 }
 
 let aiDir: string | undefined;
@@ -120,7 +163,7 @@ export function runJsonCli(
   args: string[],
   req: Pick<AiRunRequest, 'prompt' | 'timeoutMs'>,
   parse: (out: CliOutput) => string = (o) => parseClaudeEnvelope(o.stdout, name),
-  env: NodeJS.ProcessEnv = process.env,
+  env: NodeJS.ProcessEnv = currentEnv(),
 ): Promise<{ text: string }> {
   return new Promise((resolve, reject) => {
     const l = launchSpec(bin, args);

@@ -79,7 +79,7 @@ export function registerMrActionRoutes(app: FastifyInstance, deps: { actions: Mr
   });
 
   // An image is up to 5 MB, ~6.7 MB as base64 JSON: above the app's 1 MB default.
-  app.post('/api/mrs/:repo/:iid/upload', { bodyLimit: 8 * 1024 * 1024 }, async (req) => {
+  app.post('/api/mrs/:repo/:iid/upload', { bodyLimit: 15 * 1024 * 1024 }, async (req) => {
     const { repo, iid } = parseWith(ReviewParamsSchema, req.params);
     const body = parseWith(MrUploadRequestSchema, req.body);
     return wrap(() => deps.actions.upload(repo, iid, body));

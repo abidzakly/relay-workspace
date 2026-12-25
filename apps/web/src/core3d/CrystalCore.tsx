@@ -1,6 +1,6 @@
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CoreMode } from '@/store/ui';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import type { Group } from 'three';
 import { useCrystalAssets } from '@/workspace/crystal/assets';
 import { Crystal } from '@/workspace/crystal/Crystal';
@@ -18,6 +18,9 @@ const SHARDS = 9;
  * Three views (Overview, View settings): Crystal is the above; Ring lays the shards on one tilted orbit, an ink ring
  * through them, which tightens as the cycle fills; Shatter opens the core into its fracture pieces, a study of the
  * glass, with the shards flung wider. Shards glide between the views.
+ *
+ * In any view a click on the core breaks it (the pieces burst out and hang in the air round the empty middle); a
+ * second click brings them home.
  */
 export function CrystalCore({
   fx,
@@ -35,6 +38,22 @@ export function CrystalCore({
   animate: boolean;
 }) {
   const assets = useCrystalAssets();
+  // Clicked open (or, in the Shatter view, clicked shut).
+  const [smashed, setSmashed] = useState(false);
+  const [hover, setHover] = useState(false);
+  useEffect(() => {
+    if (!hover) return;
+    document.body.style.cursor = 'pointer';
+    return () => {
+      document.body.style.cursor = '';
+    };
+  }, [hover]);
+  const opened = view === 'B';
+  const broken = opened !== smashed;
+  const toggle = (e: ThreeEvent<MouseEvent>) => {
+    e.stopPropagation();
+    setSmashed((s) => !s);
+  };
   const shards = useRef<Group>(null);
   const orbs = useRef<Group>(null);
   const layout = useMemo(
@@ -105,9 +124,21 @@ export function CrystalCore({
         animate={animate}
         seed={0.31}
         spin={0.4 + fx.spin}
-        state={view === 'B' ? 'broken' : 'whole'}
-        spread={0.32}
+        state={broken ? 'broken' : 'whole'}
+        spread={opened ? 0.32 : 0.55}
       />
+      {/* The core's hit area: it stays while broken, so the same spot mends it. */}
+      <mesh
+        onClick={toggle}
+        onPointerOver={(e) => {
+          e.stopPropagation();
+          setHover(true);
+        }}
+        onPointerOut={() => setHover(false)}
+      >
+        <sphereGeometry args={[1.45, 16, 12]} />
+        <meshBasicMaterial visible={false} />
+      </mesh>
       <group ref={ring}>
         {view === 'A' && (
           <mesh rotation={[Math.PI / 2, 0, 0]}>
@@ -140,6 +171,8 @@ export function CrystalCore({
                   animate={animate}
                   seed={rand(i + 77)}
                   spin={1.5}
+                  pool={false}
+                  sound={false}
                 />
               </group>
             );

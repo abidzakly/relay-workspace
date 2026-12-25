@@ -41,7 +41,16 @@ const WORD: Record<Stage['state'], string> = {
  * works, a failure cracks it, and a build that finishes while watched seals with a burst. The phase list below says
  * every phase's state in words, and the newest flutter line runs under it, so the picture is never the only signal.
  */
-export function BuildCrystal({ job, log }: { job: Job; log: BuildLog }) {
+export function BuildCrystal({
+  job,
+  log,
+  compact = false,
+}: {
+  job: Job;
+  log: BuildLog;
+  /** A small crystal with no phase list, for a build followed inside another panel (a quick fix's check). */
+  compact?: boolean;
+}) {
   const reduced = useReducedMotion();
   const uid = useId();
   const glowId = `${uid}-glow`;
@@ -103,7 +112,10 @@ export function BuildCrystal({ job, log }: { job: Job; log: BuildLog }) {
     <div className="grid gap-3">
       <svg
         viewBox={`0 0 ${W} ${H}`}
-        className="mx-auto block h-auto w-full max-w-xl overflow-visible select-none"
+        className={cn(
+          'mx-auto block h-auto w-full overflow-visible select-none',
+          compact ? 'max-w-xs' : 'max-w-xl',
+        )}
         role="img"
         aria-label={
           sealed
@@ -236,7 +248,10 @@ export function BuildCrystal({ job, log }: { job: Job; log: BuildLog }) {
         </text>
       </svg>
 
-      <ol className="flex flex-wrap gap-x-5 gap-y-1 text-xs" aria-label="Build phases">
+      <ol
+        className={cn('flex flex-wrap gap-x-5 gap-y-1 text-xs', compact && 'sr-only')}
+        aria-label="Build phases"
+      >
         {stages.map((s, i) => (
           <li
             key={s.label}

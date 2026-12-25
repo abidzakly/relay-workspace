@@ -34,7 +34,7 @@
   --emphasis: #3f3aa8; /* The dream violet as an ink: rare, for "look here" */
   --moss: #6f8f6a;
   --terracotta: #8a86e8; /* Dream orb violet: a fill for highlights, never an error */
-  /* Categorical pigments, for workspaces and categories: a fill, and an ink that meets AA as text. */
+  /* Categorical pigments, for workspaces: a fill, and an ink that meets AA as text. */
   --river: #6f8ea0;
   --river-ink: #2d4b5c;
   --plum: #8b7aa6;
@@ -67,9 +67,13 @@
   --ring: #121212;
   --elevation: 18 18 18;
   --halo: rgb(255 255 255 / 0.7);
+  /* The aura of a Board card with a Start draft: the river blue, lighter at night. */
+  --draft-aura: var(--river);
 
   /* The one glass treatment: the floating pill. Opaque enough that contrast never depends on what is behind it. */
   --glass-bg: color-mix(in oklch, var(--card) 82%, transparent);
+  /* Large glass that holds text (the AI bubble's panel): nearly solid, so the page behind is only a faint wash. */
+  --glass-bg-solid: color-mix(in oklch, var(--card) 95%, transparent);
   --glass-border: rgb(255 255 255 / 0.55);
   --glass-blur: blur(8px) saturate(1.2);
   --glass-blur-strong: blur(20px) saturate(1.4);
@@ -120,7 +124,9 @@
   --ring: #ecebe6;
   --elevation: 0 0 6;
   --halo: rgb(138 134 232 / 0.35);
+  --draft-aura: var(--river-ink);
   --glass-bg: color-mix(in oklch, var(--card) 70%, transparent);
+  --glass-bg-solid: color-mix(in oklch, var(--card) 94%, transparent);
   --glass-border: rgb(255 255 255 / 0.12);
   --glass-shadow:
     0 4px 20px rgb(0 0 0 / 0.4), inset 0 1px 0 rgb(255 255 255 / 0.12),
@@ -154,11 +160,13 @@
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   :root {
     --glass-bg: var(--card);
+    --glass-bg-solid: var(--card);
   }
 }
 @media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
   :root {
     --glass-bg: var(--card);
+    --glass-bg-solid: var(--card);
     --glass-blur: none;
     --glass-blur-strong: none;
   }
@@ -170,6 +178,7 @@
  */
 html[data-lite] {
   --glass-bg: var(--card);
+  --glass-bg-solid: var(--card);
   --glass-blur: none;
   --glass-blur-strong: none;
   scroll-behavior: auto;
@@ -210,21 +219,7 @@ html[data-lite]::view-transition-new(*) {
 
   --ease-editorial: cubic-bezier(0.22, 1, 0.36, 1);
 
-  --ease-press: linear(
-    0,
-    0.3475,
-    0.7844,
-    0.9987,
-    1.046,
-    1.0308,
-    1.0104,
-    1.0002,
-    1,
-    0.9986,
-    0.9995,
-    1,
-    1
-  );
+  --ease-press: linear(0, 0.4896, 0.8651, 0.9793, 1.0002, 1.0013, 1.0005, 1);
   --ease-settle: linear(
     0,
     0.1236,
@@ -247,29 +242,21 @@ html[data-lite]::view-transition-new(*) {
   );
   --ease-wobble: linear(
     0,
-    0.0911,
-    0.2981,
-    0.5396,
-    0.7613,
-    0.9339,
-    1.0482,
-    1.1085,
-    1.1263,
-    1.1158,
-    1.09,
-    1.0596,
-    1.0313,
-    1.0092,
-    0.9944,
-    0.9865,
-    0.9841,
-    0.9853,
-    0.9885,
-    0.9923,
-    0.9959,
+    0.1144,
+    0.3475,
+    0.5885,
+    0.7844,
+    0.9194,
     0.9987,
-    1.0006,
-    1.0017,
+    1.0359,
+    1.046,
+    1.0413,
+    1.0308,
+    1.0196,
+    1.0104,
+    1.004,
+    1.0002,
+    0.9984,
     1
   );
 }
@@ -353,6 +340,18 @@ html[data-lite]::view-transition-new(*) {
   body {
     overflow-x: clip;
   }
+  /*
+   * Scroll lock (Radix dialogs, sheets, drawers): react-remove-scroll hides body's overflow, but with html clipped
+   * that no longer reaches the viewport. Body would become its own scroller and the sticky sidebar would jump up by
+   * the page's scroll. Lock the root instead, so the viewport stays the scroller. A layered !important beats the
+   * unlayered one react-remove-scroll injects.
+   */
+  html:has(> body[data-scroll-locked]) {
+    overflow: hidden;
+  }
+  body[data-scroll-locked] {
+    overflow: visible !important;
+  }
   /* A grid item's min-width defaults to its content: long names would grow it past the screen and defeat truncate. */
   :where(.grid) > * {
     min-width: 0;
@@ -420,6 +419,14 @@ html[data-lite]::view-transition-new(*) {
   backdrop-filter: var(--glass-blur);
   box-shadow: var(--glass-shadow);
 }
+/*
+ * Add to `.glass` on a large panel that holds text: the nearly solid tint and the strong blur. The fallbacks above
+ * (more contrast, less transparency, Lightweight) still give a solid card, since both values come from :root.
+ */
+@utility glass-panel {
+  --glass-bg: var(--glass-bg-solid);
+  --glass-blur: var(--glass-blur-strong);
+}
 
 /* The page's 12 faint column rules, fixed behind everything (components/PaperGrid.tsx). */
 .paper-grid {
@@ -470,6 +477,181 @@ html[data-lite]::view-transition-new(*) {
   }
 }
 
+/*
+ * A Board card with a Start draft breathes a soft river-blue aura. It sits on ::before, so the tile's own rings
+ * (highlight, selected) and severity border stay as they are; only opacity moves. Reduced motion keeps it still.
+ */
+.draft-aura {
+  position: relative;
+}
+.draft-aura::before {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  pointer-events: none;
+  border: 1px solid color-mix(in oklch, var(--draft-aura) 55%, transparent);
+  box-shadow: 0 0 16px 1px color-mix(in oklch, var(--draft-aura) 38%, transparent);
+  animation: draft-aura-breathe 4s ease-in-out infinite;
+}
+@keyframes draft-aura-breathe {
+  0%,
+  100% {
+    opacity: 0.5;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .draft-aura::before {
+    animation: none;
+    opacity: 0.8;
+  }
+}
+
+/*
+ * Jarvis's glow around the window edges (VoiceAura.tsx), like Siri: a slowly turning, blurred gradient ring on
+ * ::before and a soft inner light on ::after. `--aura-level` (0..1) is set every frame from the voice loudness; the
+ * colours follow the phase and blend when it changes. Reduced motion: no turning, a fixed level.
+ */
+@property --aura-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+@property --aura-a {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
+@property --aura-b {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
+.voice-aura {
+  --aura-level: 0;
+  --aura-a: oklch(0.7 0.17 245);
+  --aura-b: oklch(0.82 0.13 205);
+  transition:
+    opacity 400ms ease,
+    --aura-a 600ms ease,
+    --aura-b 600ms ease;
+}
+.voice-aura[data-phase='thinking'] {
+  --aura-a: oklch(0.62 0.22 295);
+  --aura-b: oklch(0.72 0.18 320);
+}
+.voice-aura[data-phase='speaking'] {
+  --aura-a: oklch(0.75 0.13 185);
+  --aura-b: oklch(0.8 0.17 155);
+}
+.voice-aura::before,
+.voice-aura::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.voice-aura::before {
+  /* How far the light reaches in from each edge. A fading mask, not a blur: a mask would cut a blur off sharply. */
+  --aura-reach: calc(14px + var(--aura-level) * 46px);
+  background: conic-gradient(
+    from var(--aura-angle),
+    var(--aura-a),
+    var(--aura-b),
+    var(--aura-a),
+    var(--aura-b),
+    var(--aura-a)
+  );
+  mask:
+    linear-gradient(to right, #000, transparent var(--aura-reach)),
+    linear-gradient(to left, #000, transparent var(--aura-reach)),
+    linear-gradient(to bottom, #000, transparent var(--aura-reach)),
+    linear-gradient(to top, #000, transparent var(--aura-reach));
+  opacity: calc(0.6 + var(--aura-level) * 0.4);
+  animation: voice-aura-spin 6s linear infinite;
+}
+.voice-aura::after {
+  box-shadow: inset 0 0 calc(24px + var(--aura-level) * 56px)
+    color-mix(in oklch, var(--aura-a) calc(25% + var(--aura-level) * 30%), transparent);
+}
+@keyframes voice-aura-spin {
+  to {
+    --aura-angle: 360deg;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .voice-aura {
+    --aura-level: 0.5 !important;
+  }
+  .voice-aura::before {
+    animation: none;
+  }
+}
+
+/*
+ * "Accept all recommended" once every picked answer already is the suggestion: a wide violet halo breathes on
+ * ::before, and a light sheen sweeps across the face (a moving background image, so the halo is not clipped).
+ * Reduced motion keeps a still halo and no sheen.
+ */
+.accept-aura {
+  position: relative;
+  border-color: color-mix(in oklch, var(--emphasis) 60%, transparent);
+  background-image: linear-gradient(
+    110deg,
+    transparent 38%,
+    color-mix(in oklch, var(--emphasis) 22%, transparent) 50%,
+    transparent 62%
+  );
+  background-size: 260% 100%;
+  background-repeat: no-repeat;
+  animation: accept-aura-sheen 3.6s ease-in-out infinite;
+}
+.accept-aura::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: inherit;
+  pointer-events: none;
+  border: 1.5px solid color-mix(in oklch, var(--emphasis) 70%, transparent);
+  box-shadow:
+    0 0 10px 1px color-mix(in oklch, var(--emphasis) 55%, transparent),
+    0 0 26px 6px color-mix(in oklch, var(--emphasis) 30%, transparent);
+  animation: accept-aura-breathe 2.4s ease-in-out infinite;
+}
+@keyframes accept-aura-breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.03);
+  }
+}
+@keyframes accept-aura-sheen {
+  0%,
+  35% {
+    background-position: 130% 0;
+  }
+  100% {
+    background-position: -30% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .accept-aura {
+    animation: none;
+    background-image: none;
+  }
+  .accept-aura::before {
+    animation: none;
+    opacity: 0.85;
+  }
+}
+
 /* Words rise into place once, on arrival. Reduced motion shows them still. */
 @keyframes rise-in {
   from {
@@ -506,7 +688,7 @@ html[data-lite]::view-transition-new(*) {
 @layer components {
   .tactile {
     transition:
-      transform 400ms var(--ease-press),
+      transform 250ms var(--ease-press),
       background-color 150ms ease-out,
       border-color 150ms ease-out,
       color 150ms ease-out,
@@ -514,7 +696,7 @@ html[data-lite]::view-transition-new(*) {
   }
   .tactile:active:not(:disabled) {
     transform: scale(0.97);
-    transition-duration: 70ms, 150ms, 150ms, 150ms, 150ms;
+    transition-duration: 80ms, 150ms, 150ms, 150ms, 150ms;
   }
   /* Calm zones and destructive actions are never playful: the press still shows, without the squash. */
   .tactile-calm:active:not(:disabled),
@@ -540,16 +722,16 @@ html[data-lite]::view-transition-new(*) {
     }
   }
 }
-/* The XP chip: the bar fills on the settle spring, and a reward lands with a small wobble. */
+/* The XP chip: the bar fills on the settle spring, and a reward lands with one soft overshoot. */
 .xp-chip-fill {
   transition: width 550ms var(--ease-settle);
 }
 .xp-chip[data-pulse] {
-  animation: xp-chip-pulse 750ms var(--ease-wobble);
+  animation: xp-chip-pulse 500ms var(--ease-wobble);
 }
 @keyframes xp-chip-pulse {
   from {
-    scale: 1.14;
+    scale: 1.08;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -662,6 +844,9 @@ html[data-lite]::view-transition-new(*) {
   --reader-ink: var(--foreground);
   --sheet-pad: clamp(1.25rem, 5vw, 3.5rem);
   display: grid;
+  /* One column that never grows past the article: an `auto` track widens to the longest unbreakable run (a path in
+   * inline code, a long heading word) and pushes the sheets under the contents column. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 1.5rem;
   max-width: calc(66ch + 2 * var(--sheet-pad));
   font-size: var(--reader-size, 1.125rem);
@@ -675,6 +860,8 @@ html[data-lite]::view-transition-new(*) {
   --reader-ink: color-mix(in oklch, var(--foreground) 88%, var(--background));
 }
 .md.md-reader .reader-sheet {
+  min-width: 0;
+  scroll-margin-top: 1rem;
   padding: var(--sheet-pad);
   background: var(--card);
   border: 1px solid var(--hairline);
@@ -699,6 +886,7 @@ html[data-lite]::view-transition-new(*) {
 }
 .md.md-reader :is(h1, h2, h3, h4) {
   scroll-margin-top: 1.5rem;
+  overflow-wrap: anywhere;
   color: var(--foreground);
   text-wrap: balance;
 }
@@ -777,6 +965,7 @@ html[data-lite]::view-transition-new(*) {
   margin: 0;
 }
 .md.md-reader :not(pre) > code {
+  overflow-wrap: anywhere;
   font-family: var(--font-mono);
   font-size: 0.84em;
   padding: 0.12em 0.35em;
@@ -855,6 +1044,398 @@ html[data-lite]::view-transition-new(*) {
   font-size: 1em;
   font-style: italic;
   color: var(--reader-ink);
+}
+/*
+ * Quiet actions (reader/ReaderActions.tsx). Nothing here shows at rest: inline code hints that a click copies only on
+ * hover, a copied span glows once, sortable headers show their arrow only once sorted.
+ */
+.md.md-reader :not(pre) > code:hover {
+  cursor: copy;
+}
+.md.md-reader code.ra-copied {
+  animation: ra-copied 1.2s ease-out;
+}
+@keyframes ra-copied {
+  0%,
+  35% {
+    background: color-mix(in oklch, var(--moss) 18%, var(--muted));
+    box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--moss) 45%, transparent);
+  }
+}
+.md.md-reader th {
+  cursor: pointer;
+  user-select: none;
+}
+.md.md-reader th:hover {
+  color: var(--foreground);
+}
+.md.md-reader th[aria-sort='ascending']::after {
+  content: ' ↑';
+}
+.md.md-reader th[aria-sort='descending']::after {
+  content: ' ↓';
+}
+.md.md-reader :is(pre, .shiki, table, th):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.md.md-reader img {
+  cursor: zoom-in;
+}
+.md.md-reader li.reader-task {
+  list-style: none;
+  margin-left: -1.5em;
+}
+.md.md-reader li.reader-task > input[type='checkbox'] {
+  width: 1em;
+  height: 1em;
+  margin: 0 0.6em 0 0;
+  vertical-align: -0.12em;
+  accent-color: var(--foreground);
+  cursor: pointer;
+}
+.md.md-reader li.reader-task:has(> input:checked) {
+  color: var(--muted-foreground);
+}
+/*
+ * Reader originals (reader/files/): a PDF, Word or Excel file in its own layout. Pages stay paper white in either theme,
+ * set on the Reader's background like sheets. The PDF text layer is pdf.js's own (transparent runs over the canvas),
+ * trimmed to what selection needs.
+ */
+.reader-pdf .textLayer {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  caret-color: CanvasText;
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+.reader-pdf .textLayer :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  user-select: text;
+}
+.reader-pdf .textLayer > :not(.markedContent),
+.reader-pdf .textLayer .markedContent span:not(.markedContent) {
+  --font-height: 0;
+  --scale-x: 1;
+  --rotate: 0deg;
+  z-index: 1;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+.reader-pdf .textLayer .markedContent {
+  display: contents;
+}
+.reader-pdf .textLayer ::selection {
+  background: color-mix(in srgb, AccentColor, transparent 60%);
+  color: transparent;
+}
+.reader-pdf .textLayer br::selection {
+  background: transparent;
+}
+.reader-pdf .textLayer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  user-select: none;
+}
+.reader-pdf .textLayer.selecting .endOfContent {
+  top: 0;
+}
+.reader-docx .docx-wrapper {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  padding: 0;
+  background: transparent;
+}
+.reader-docx .docx-wrapper > section.docx {
+  margin: 0;
+  color: #1a1a1a;
+  box-shadow: var(--shadow-float);
+}
+.reader-xlsx th,
+.reader-xlsx td {
+  border-right: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--hairline);
+}
+.reader-xlsx .xl-head,
+.reader-xlsx .xl-corner,
+.reader-xlsx .xl-rownum {
+  position: sticky;
+  z-index: 1;
+  padding: 0.25rem 0.5rem;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: 400;
+}
+.reader-xlsx .xl-head {
+  top: 0;
+  text-align: center;
+}
+.reader-xlsx .xl-rownum {
+  left: 0;
+  text-align: right;
+}
+.reader-xlsx .xl-corner {
+  top: 0;
+  left: 0;
+  z-index: 2;
+}
+.reader-xlsx .xl-cell {
+  max-width: 0;
+  overflow: hidden;
+  padding: 0.25rem 0.5rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+.reader-xlsx .xl-cell[style*='pre-wrap'] {
+  max-width: none;
+  overflow-wrap: anywhere;
+}
+/*
+ * A document being made ready (reader/files/DocLoader.tsx): a ghost sheet in the shape it will take, a bar along its
+ * top edge, a line on what is happening, and the three steps (download, read, lay out) ticked as they finish.
+ */
+.doc-loader {
+  display: grid;
+  justify-items: center;
+  gap: 1rem;
+  padding: 1rem 0 3rem;
+}
+.doc-loader-sheet {
+  position: relative;
+  width: min(100%, 40rem);
+  overflow: hidden;
+  padding: clamp(1.25rem, 7%, 3rem);
+  border: 1px solid var(--hairline);
+  border-radius: 2px;
+  background: var(--card);
+  box-shadow: var(--shadow-float);
+}
+.doc-loader-sheet[data-shape='pdf'],
+.doc-loader-sheet[data-shape='docx'] {
+  max-height: 62vh;
+}
+.doc-loader-sheet[data-shape='xlsx'] {
+  width: 100%;
+  border-radius: var(--radius-surface, 0.5rem);
+  box-shadow: none;
+}
+.doc-loader-sheet[data-shape='text'] {
+  border-radius: var(--radius-surface, 0.5rem);
+  box-shadow: 0 1px 2px rgb(var(--elevation) / 0.04);
+}
+.doc-loader-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.9rem 1rem;
+}
+.doc-loader-caption {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-family: var(--font-accent);
+  font-style: italic;
+  font-size: 1.05rem;
+  color: var(--muted-foreground);
+}
+.doc-loader-steps {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.35rem 1.4rem;
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+.doc-loader-steps li {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  opacity: 0.55;
+  transition: opacity 200ms;
+}
+.doc-loader-steps li[data-state='now'],
+.doc-loader-steps li[data-state='done'] {
+  opacity: 1;
+}
+.doc-loader-steps li[data-state='now'] {
+  color: var(--foreground);
+}
+.doc-loader-dot {
+  display: grid;
+  place-items: center;
+  width: 0.9rem;
+  height: 0.9rem;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+}
+.doc-loader-steps li[data-state='done'] .doc-loader-dot {
+  border-color: var(--foreground);
+  background: var(--foreground);
+  color: var(--background);
+}
+.doc-loader-steps li[data-state='now'] .doc-loader-dot {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--primary) 22%, transparent);
+}
+.doc-loader-bar {
+  height: 3px;
+  overflow: hidden;
+  background: color-mix(in oklch, var(--primary) 14%, transparent);
+}
+.doc-loader-fill {
+  display: block;
+  height: 100%;
+  background: var(--primary);
+  transform-origin: 0 50%;
+  transform: scaleX(0.02);
+  transition: transform 220ms var(--ease-settle, ease-out);
+}
+.doc-loader-bar[data-indeterminate] .doc-loader-fill {
+  width: 35%;
+  transform: none;
+  animation: doc-loader-sweep 1.3s ease-in-out infinite;
+}
+@keyframes doc-loader-sweep {
+  from {
+    translate: -100% 0;
+  }
+  to {
+    translate: 300% 0;
+  }
+}
+/* A chat name AI is still choosing: the draft text, dimmed, with a soft light sweeping across it. The gradient is
+   drawn in the text's own color, so it fits every row state and theme. */
+.session-name-shimmer {
+  background-image: linear-gradient(
+    100deg,
+    color-mix(in oklch, currentColor 50%, transparent) 0%,
+    color-mix(in oklch, currentColor 50%, transparent) 38%,
+    currentColor 50%,
+    color-mix(in oklch, currentColor 50%, transparent) 62%,
+    color-mix(in oklch, currentColor 50%, transparent) 100%
+  );
+  background-size: 250% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: session-name-sweep 1.8s ease-in-out infinite;
+}
+@keyframes session-name-sweep {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .session-name-shimmer {
+    animation: none;
+    background-position: 50% 0;
+    background-image: none;
+    -webkit-text-fill-color: currentColor;
+    opacity: 0.6;
+  }
+}
+/* The old view, dimmed, stays under this while the other mode is drawn. */
+.doc-switch-chip {
+  position: absolute;
+  top: 3rem;
+  left: 50%;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.9rem;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--card) 92%, transparent);
+  box-shadow: var(--shadow-float);
+  backdrop-filter: blur(8px);
+  font-size: 0.875rem;
+}
+.doc-task {
+  display: grid;
+  gap: 0.5rem;
+}
+.doc-task .doc-loader-bar {
+  border-radius: 999px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .doc-loader-bar[data-indeterminate] .doc-loader-fill {
+    width: 100%;
+    animation: none;
+    opacity: 0.45;
+  }
+  .doc-loader-fill {
+    transition: none;
+  }
+}
+/* Two documents side by side (reader/SplitView.tsx): the handle between the panes. */
+.reader-split-handle {
+  position: relative;
+  width: 0.75rem;
+  cursor: col-resize;
+  touch-action: none;
+}
+.reader-split-handle::before {
+  content: '';
+  position: absolute;
+  inset: 0 calc(50% - 0.5px);
+  background: var(--hairline);
+  transition: background 120ms;
+}
+.reader-split-handle:hover::before,
+.reader-split-handle:focus-visible::before,
+.reader-split-handle[data-dragging]::before {
+  inset: 0 calc(50% - 1.5px);
+  background: var(--foreground);
+}
+.reader-split-handle:focus-visible {
+  outline: none;
+}
+/* A card or MR the text mentions (reader/entities.ts): a faint dotted underline, the peek opens on hover. */
+.md.md-reader [data-ra-entity] {
+  text-decoration-line: underline;
+  text-decoration-style: dotted;
+  text-decoration-color: color-mix(in oklch, currentColor 45%, transparent);
+  text-underline-offset: 0.25em;
+}
+.ra-chip {
+  animation: ra-chip-in 120ms ease-out;
+}
+@keyframes ra-chip-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ra-chip,
+  .md.md-reader code.ra-copied {
+    animation: none;
+  }
 }
 .md.md-reader ::selection {
   background: color-mix(in oklch, var(--terracotta) 32%, transparent);
@@ -1004,6 +1585,18 @@ html[data-lite]::view-transition-new(*) {
 }
 .md a.mr-ref:hover {
   background: var(--accent);
+}
+/* A known MR wears its state: open green, merged violet, closed red (the "(merged)" word says it too). */
+.md a.mr-ref-open {
+  color: var(--success);
+}
+.md a.mr-ref-merged {
+  color: var(--emphasis);
+}
+.md a.mr-ref-closed {
+  color: var(--destructive);
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
 }
 /* `@user`: a quiet ink chip; my own name wears the Dream violet so it is findable at a glance. */
 .md .mention {
@@ -1197,14 +1790,15 @@ html[data-lite]::view-transition-new(*) {
     inset -12px 0 24px -18px oklch(0 0 0 / 0.25);
 }
 
-/* Magnify: the lens grows out of the tapped point (--ox/--oy, set by the component) as a widening circle with a
-   slight overshoot, while the picture inside zooms up from scene size. Closing plays it back into the point. */
+/* Magnify: the lens grows out of the tapped point (--ox/--oy, set by the component) as a widening circle that comes to
+   rest without overshoot (it holds content), while the picture inside zooms up from scene size. Closing plays it back
+   into the point, faster than it opened. */
 .lens {
   transform-origin: var(--ox, 50%) var(--oy, 50%);
   clip-path: circle(150% at var(--ox, 50%) var(--oy, 50%));
   transition:
-    transform 520ms cubic-bezier(0.2, 1.3, 0.35, 1),
-    clip-path 480ms cubic-bezier(0.3, 0.9, 0.3, 1),
+    transform 380ms cubic-bezier(0.16, 1, 0.3, 1),
+    clip-path 380ms cubic-bezier(0.16, 1, 0.3, 1),
     opacity 220ms ease-out;
   will-change: transform, clip-path;
 }
@@ -1213,17 +1807,17 @@ html[data-lite]::view-transition-new(*) {
   clip-path: circle(26px at var(--ox, 50%) var(--oy, 50%));
   opacity: 0.6;
   transition:
-    transform 360ms cubic-bezier(0.5, 0, 0.75, 0),
-    clip-path 340ms cubic-bezier(0.5, 0, 0.75, 0),
-    opacity 360ms ease-in;
+    transform 220ms cubic-bezier(0.5, 0, 0.75, 0),
+    clip-path 210ms cubic-bezier(0.5, 0, 0.75, 0),
+    opacity 220ms ease-in;
 }
 .lens-zoom {
   transform-origin: 50% 50%;
-  transition: transform 600ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .lens[data-phase='from'] .lens-zoom {
   transform: scale(0.5);
-  transition-duration: 340ms;
+  transition-duration: 210ms;
 }
 .lens-backdrop {
   transition: opacity 300ms ease;

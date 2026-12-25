@@ -9,6 +9,7 @@ import type {
   RepoConfig,
   ReviewerStatus,
 } from '@relay/shared';
+import { count, inArray } from 'drizzle-orm';
 import type { AppDb } from '../db';
 import { links, mrs, notesCache } from '../db/schema';
 import { idKey } from './familyTree';
@@ -244,10 +245,20 @@ export function buildMrInbox(
       b.iid - a.iid,
   );
 
+  const openCounts = new Map(
+    app.db
+      .select({ repoId: mrs.repoId, n: count() })
+      .from(mrs)
+      .where(inArray(mrs.state, ['opened', 'locked']))
+      .groupBy(mrs.repoId)
+      .all()
+      .map((r) => [r.repoId, r.n] as const),
+  );
+
   return {
     generatedAt: now,
     items: all,
-    repos: repos.map((r) => ({ id: r.id, name: r.name })),
+    repos: repos.map((r) => ({ id: r.id, name: r.name, openCount: openCounts.get(r.id) ?? 0 })),
     reviewers: [...new Set(repos.flatMap((r) => r.reviewers))].sort((a, b) => a.localeCompare(b)),
     yoursCount: all.filter((m) => m.action.yours).length,
     stacks: layout.stacks.filter((st) => !query.repo || st.repoId === query.repo),

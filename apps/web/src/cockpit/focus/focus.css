@@ -1,0 +1,43 @@
+/*
+ * The Focus Cockpit (cockpit/focus/FocusFrame.tsx): an opaque reading pane beside a quieter rail, a composer that
+ * floats over the end of the chat, and messages that settle in as they arrive. Paper & Ink tokens only.
+ */
+
+.ck-pane {
+  background: var(--card);
+}
+
+/* The rail is the paper the pane sits on: a step quieter than the card, never a new colour. */
+.ck-rail {
+  background: color-mix(in oklch, var(--muted) 45%, var(--background));
+}
+.ck-drawer {
+  background: var(--background);
+  box-shadow: var(--shadow-float);
+}
+
+/* The composer dock floats over the chat's last lines: the text fades out under it instead of being cut. */
+.ck-float {
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    color-mix(in oklch, var(--card) 92%, transparent) 1.75rem,
+    var(--card) 3rem
+  );
+}
+
+/* A new block settles in from just below. Only on mount, so streaming text never re-animates. */
+.ck-arrive {
+  animation: ck-arrive 420ms var(--ease-settle) both;
+}
+@keyframes ck-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ck-arrive {
+    animation: none;
+  }
+}

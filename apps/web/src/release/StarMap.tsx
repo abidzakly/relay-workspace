@@ -249,7 +249,7 @@ export function StarMap({
                 transition={
                   active && !reduced
                     ? { duration: 1.4, repeat: Infinity, ease: 'easeInOut' }
-                    : { type: 'spring', visualDuration: 0.35, bounce: 0.45 }
+                    : SPRING.wobble
                 }
               />
               {bad && (

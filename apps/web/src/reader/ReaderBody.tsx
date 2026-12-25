@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { LANGS, languageFor, type Lang } from '@/review/languageFor';
 import { codeBlockHtml } from '@/review/highlight';
 import { renderReaderMarkdown } from '@/lib/markdown';
+import { enableTasks } from './enhance';
 import { cn } from '@/lib/utils';
 
 export interface Heading {
@@ -70,8 +71,9 @@ function wrapSheets(root: HTMLElement) {
 }
 
 /**
- * A document's body: sanitized Markdown (or plain text), then two passes on the inserted DOM: heading ids for the
- * table of contents (set here, never taken from the document), sheets per section, and shiki for fenced code.
+ * A document's body: sanitized Markdown (or plain text), then passes on the inserted DOM: heading ids for the table of
+ * contents (set here, never taken from the document), sheets per section, working task boxes, and shiki for fenced
+ * code.
  */
 export function ReaderBody({
   body,
@@ -105,6 +107,7 @@ export function ReaderBody({
     }
     onHeadings(heads);
     wrapSheets(root);
+    enableTasks(root);
 
     let alive = true;
     for (const code of root.querySelectorAll<HTMLElement>('pre > code')) {
@@ -118,7 +121,10 @@ export function ReaderBody({
           const tpl = document.createElement('template');
           tpl.innerHTML = out;
           const next = tpl.content.firstElementChild;
-          if (next) pre.replaceWith(next);
+          if (!(next instanceof HTMLElement)) return;
+          // Keep the fence's tag for the copy chip's label.
+          next.dataset.lang = tag ?? lang;
+          pre.replaceWith(next);
         })
         .catch(() => undefined);
     }

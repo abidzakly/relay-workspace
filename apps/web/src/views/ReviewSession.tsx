@@ -194,6 +194,7 @@ export function MrReviewSession() {
     <ReviewWorkspace
       back={<BackLink />}
       storageKey={`${mr.repoId}!${mr.iid}@${d.diffRefs?.headSha ?? 'unknown'}`}
+      viewerSource={{ kind: 'mr', repo: mr.repoId, iid: mr.iid }}
       assistSource={
         mr.repoId.startsWith('~') ? null : { kind: 'mr', repoId: mr.repoId, iid: mr.iid }
       }
@@ -345,6 +346,7 @@ export function CompareReviewSession() {
     <ReviewWorkspace
       back={<BackLink />}
       storageKey={`${d.repoId}:${d.from}...${d.to}@${d.commits[0]?.id ?? 'none'}`}
+      viewerSource={{ kind: 'compare', repo: d.repoId, from: d.from, to: d.to }}
       assistSource={
         d.repoId.startsWith('~')
           ? null

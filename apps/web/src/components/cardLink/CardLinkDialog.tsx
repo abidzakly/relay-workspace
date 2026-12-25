@@ -16,7 +16,8 @@ import { useStateSnapshot } from '@/lib/stateApi';
 import { cn } from '@/lib/utils';
 import '@/components/branches/branches.css';
 import '@/review/review.css';
-import { Spinner } from '@/components/loading';
+import { LoadingBlock, SkeletonRows, Spinner } from '@/components/loading';
+import { useTranslation } from 'react-i18next';
 
 const SHOWN = 40;
 
@@ -39,6 +40,7 @@ export function CardLinkDialog({
   linked?: boolean;
   onClose: () => void;
 }) {
+  const { t } = useTranslation();
   const state = useStateSnapshot();
   const link = useLinkCard();
   const unlink = useUnlinkCard();
@@ -95,8 +97,11 @@ export function CardLinkDialog({
 
         <ul className="cl-list" role="listbox" aria-label="Cards">
           {state.isPending && (
-            <li className="cl-empty">
-              <Spinner className="size-4" /> Reading cards…
+            <li>
+              <LoadingBlock
+                label={t('shell.loaders.cards')}
+                skeleton={<SkeletonRows count={4} />}
+              />
             </li>
           )}
           {!state.isPending && shown.length === 0 && (

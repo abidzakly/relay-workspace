@@ -34,6 +34,11 @@ export const MERGE_BLOCK_REASONS = [
    * ABSOLUTE: no override, no force, approvals do not matter. Merge one at a time, parent first.
    */
   'stack_parent_open',
+  /**
+   * Stacked MR whose parent got new pushes after this MR was built on it (e.g. a review fix). Merging now would land
+   * the parent's OLD commits without the fix. ABSOLUTE: restack this MR onto the parent's new head first.
+   */
+  'stack_parent_moved',
   /** The stack could not be established (commit list / open MRs unreadable): FAIL CLOSED. */
   'stack_unknown',
   /** Squash is on for this MR (or the project forces it): commits are merged as they are. */
@@ -70,7 +75,16 @@ export const MergeGateSchema = z.object({
   gitlabMergeStatus: z.string().nullable(),
   /** Open ancestors that block this merge (empty when none / unknown). */
   stackParents: z
-    .array(z.object({ iid: z.number().int().positive().nullable(), branch: z.string() }))
+    .array(
+      z.object({
+        iid: z.number().int().positive().nullable(),
+        branch: z.string(),
+        /** The parent got new pushes after this MR was built on it. */
+        moved: z.boolean().default(false),
+        /** That moved parent was already merged. */
+        merged: z.boolean().optional(),
+      }),
+    )
     .default([]),
   /**
    * Commits in `target...source` (shown for information, never a gate). null = unknown.
@@ -97,7 +111,13 @@ export interface MergeGateInput {
    */
   stack: {
     status: 'ok' | 'error';
-    openParents: readonly { iid: number | null; branch: string }[];
+    openParents: readonly {
+      iid: number | null;
+      branch: string;
+      moved?: boolean;
+      /** The moved parent was already merged: restack onto the target branch. */
+      merged?: boolean;
+    }[];
     commitCount: number | null;
     message?: string;
   };
@@ -168,13 +188,26 @@ export function evaluateMergeGate(i: MergeGateInput): MergeGate {
       `Could not verify whether this MR depends on another open MR${i.stack.message ? ` (${i.stack.message})` : ''}. Merge is blocked until it can.`,
     );
   } else if (i.stack.openParents.length > 0) {
-    const names = i.stack.openParents.map((p) =>
-      p.iid !== null ? `!${p.iid}` : `${p.branch} (no MR yet)`,
-    );
-    add(
-      'stack_parent_open',
-      `Waiting for ${names.join(', ')} to be merged first. Stacked MRs merge one at a time, parent first.`,
-    );
+    const name = (p: { iid: number | null; branch: string }) =>
+      p.iid !== null ? `!${p.iid}` : `${p.branch} (no MR yet)`;
+    const moved = i.stack.openParents.filter((p) => p.moved && !p.merged);
+    const merged = i.stack.openParents.filter((p) => p.merged);
+    const open = i.stack.openParents.filter((p) => !p.merged);
+    const why = [
+      moved.length > 0
+        ? `${moved.map(name).join(', ')} changed after this MR was built on it. Restack this MR onto the new head first: merging now would skip the parent's new commits.`
+        : null,
+      merged.length > 0
+        ? `${merged.map(name).join(', ')} was merged with commits this MR does not have (it changed after this MR was built on it). Restack this MR onto the target branch first.`
+        : null,
+    ].filter((x): x is string => !!x);
+    if (why.length > 0) add('stack_parent_moved', why.join(' '));
+    if (open.length > 0) {
+      add(
+        'stack_parent_open',
+        `Waiting for ${open.map(name).join(', ')} to be merged first. Stacked MRs merge one at a time, parent first.`,
+      );
+    }
   }
   // No squash.
   if (i.squash.mr === true) {
@@ -203,7 +236,15 @@ export function evaluateMergeGate(i: MergeGateInput): MergeGate {
     reviewers: [...i.reviewers],
     approvingReviewers,
     gitlabMergeStatus: i.gitlabMergeStatus,
-    stackParents: i.stack.status === 'ok' ? i.stack.openParents.map((p) => ({ ...p })) : [],
+    stackParents:
+      i.stack.status === 'ok'
+        ? i.stack.openParents.map((p) => ({
+            iid: p.iid,
+            branch: p.branch,
+            moved: p.moved ?? false,
+            ...(p.merged ? { merged: true } : {}),
+          }))
+        : [],
     commitCount: i.stack.commitCount,
     warnings: [],
   };

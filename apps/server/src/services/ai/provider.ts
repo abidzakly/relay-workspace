@@ -6,8 +6,10 @@ import {
   AI_JSON_INSTRUCTION,
   API_PROVIDER_PRESETS,
   ENGINE_CAPS,
+  agentReadsImages,
   apiProviderOf,
   type AiProvidersConfig,
+  type AccountRun,
   type AgentEffort,
   type CliKind,
   type AiEngine,
@@ -17,7 +19,7 @@ import { ANTIGRAVITY_MODEL } from '../cockpit/antigravityCli';
 import { CODEX_MODEL } from '../cockpit/codexCli';
 import { HERMES_MODEL } from '../cockpit/hermesCli';
 import { CURSOR_MODEL } from '../cockpit/cursorCli';
-import type { CockpitHost } from '../cockpit/host';
+import type { AiImage, CockpitHost } from '../cockpit/host';
 
 /**
  * AI engines. One interface:
@@ -61,6 +63,10 @@ export interface AiCompleteRequest<S extends z.ZodType> {
   model?: string | undefined;
   /** Claude engines: overrides the tier's effort (Settings > AI). */
   effort?: AgentEffort | undefined;
+  /** CLI engines: the account (login home or key) to answer as; unset = the CLI's own login. */
+  account?: AccountRun | undefined;
+  /** Images that go with the prompt. Engines that cannot read them refuse with `ai_unavailable`. */
+  images?: AiImage[] | undefined;
 }
 
 const effortOf = (req: { tier: AiTier; effort?: AgentEffort | undefined }): AgentEffort =>
@@ -114,6 +120,9 @@ async function completeOnHost<S extends z.ZodType>(
   req: AiCompleteRequest<S>,
   run: { engine: CliKind; model: string; timeoutMs: number },
 ): Promise<z.infer<S>> {
+  if (req.images?.length && !agentReadsImages(run.engine)) {
+    throw new AiError('ai_unavailable', `${run.engine} cannot read images here`);
+  }
   const schema = JSON.stringify(z.toJSONSchema(req.schema));
   const prompt = `${req.prompt}
 
@@ -123,6 +132,8 @@ ${schema}`;
     prompt,
     ...run,
     ...(ENGINE_CAPS[run.engine].effort ? { effort: effortOf(req) } : {}),
+    ...(req.account ? { account: req.account } : {}),
+    ...(req.images?.length ? { images: req.images } : {}),
   });
   const parsed = req.schema.safeParse(extractJson(text));
   if (!parsed.success) throw new AiError('ai_bad_output', 'the answer did not match the schema');
@@ -239,7 +250,24 @@ export class AnthropicApiProvider implements AiProvider {
         model: req.model ?? AI_MODELS[req.tier],
         max_tokens: 16000,
         system: AI_CONCISE_STYLE,
-        messages: [{ role: 'user', content: req.prompt }],
+        messages: [
+          {
+            role: 'user',
+            content: req.images?.length
+              ? [
+                  ...req.images.map((i) => ({
+                    type: 'image' as const,
+                    source: {
+                      type: 'base64' as const,
+                      media_type: i.mediaType,
+                      data: i.dataBase64,
+                    },
+                  })),
+                  { type: 'text' as const, text: req.prompt },
+                ]
+              : req.prompt,
+          },
+        ],
         output_config: {
           format: zodOutputFormat(req.schema as unknown as z.ZodObject),
           effort: effortOf(req),
@@ -266,6 +294,8 @@ export class AnthropicApiProvider implements AiProvider {
     req: AiCompleteRequest<S>,
   ): Promise<z.infer<S>> {
     const model = req.model ?? AI_MODELS[req.tier];
+    if (req.images?.length)
+      throw new AiError('ai_unavailable', `${this.name} cannot read images here`);
     const schema = JSON.stringify(z.toJSONSchema(req.schema));
     let res;
     try {

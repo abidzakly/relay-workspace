@@ -37,18 +37,24 @@ export function usePreviewWrite() {
 
 export function useApplyWrite() {
   const qc = useQueryClient();
-  return useMutation<CardStatusResult, Error, { request: WriteRequest; confirmToken: string }>({
-    mutationFn: ({ request: r, confirmToken }) =>
+  return useMutation<
+    CardStatusResult,
+    Error,
+    { request: WriteRequest; confirmToken: string; reason?: string }
+  >({
+    mutationFn: ({ request: r, confirmToken, reason }) =>
       r.kind === 'status'
         ? api<CardStatusResult>('PATCH', `/api/cards/${encodeURIComponent(r.cardId)}/status`, {
             status: r.to,
             confirmToken,
+            ...(reason ? { reason } : {}),
           })
         : post<CardStatusResult>('/api/sync/fix', {
             ruleId: r.ruleId,
             target: r.target,
             fixIndex: r.fixIndex,
             confirmToken,
+            ...(reason ? { reason } : {}),
           }),
     // The server updated its cache on success; on a refusal the page was stale, so refetch either way.
     onSettled: () => refreshBoard(qc),

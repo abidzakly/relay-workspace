@@ -141,6 +141,13 @@ export function arrivalPose(world: Pose): Pose {
   };
 }
 
+/** How a flight is flown. The defaults are the workspace's own; the tour's overture flies slower with a spring ease. */
+export interface FlightStyle {
+  /** Multiplies every leg's length (1 = as planned). */
+  scale?: number;
+  ease?: (t: number) => number;
+}
+
 export interface FlightSample {
   pose: Pose;
   state: CameraState;
@@ -155,20 +162,28 @@ export const planMs = (plan: FlightPlan): number => plan.segments.reduce((n, s) 
  * every intermediate pose rather than cutting corners. A flight is always started from the camera's current
  * pose, so a new target mid-flight (Back pressed halfway) just turns around: nothing snaps.
  */
-export function sampleFlight(from: Pose, plan: FlightPlan, elapsed: number): FlightSample {
+export function sampleFlight(
+  from: Pose,
+  plan: FlightPlan,
+  elapsed: number,
+  style: FlightStyle = {},
+): FlightSample {
+  const scale = style.scale ?? 1;
+  const ease = style.ease ?? easeInOutCubic;
   let start = from;
   let t0 = 0;
   for (const seg of plan.segments) {
-    if (seg.ms > 0 && elapsed < t0 + seg.ms) {
-      const t = (elapsed - t0) / seg.ms;
+    const ms = seg.ms * scale;
+    if (ms > 0 && elapsed < t0 + ms) {
+      const t = (elapsed - t0) / ms;
       return {
-        pose: lerpPose(start, seg.to, easeInOutCubic(Math.max(0, t))),
+        pose: lerpPose(start, seg.to, ease(Math.max(0, t))),
         state: seg.state,
         done: false,
       };
     }
     start = seg.to;
-    t0 += seg.ms;
+    t0 += ms;
   }
   return { pose: start, state: plan.arrive, done: true };
 }

@@ -67,6 +67,34 @@ export class GitlabReleaseApi {
     return null;
   }
 
+  /**
+   * A new branch with one commit on top of `startSha` (`POST /projects/:id/repository/commits`, documented, UNVERIFIED
+   * live): the files are written as given, nothing is cloned. 400 when the branch already exists. A WRITE: only
+   * through `guardedWrite`.
+   */
+  async createBranchCommit(input: {
+    branch: string;
+    startSha: string;
+    message: string;
+    files: readonly { path: string; content: string; isNew: boolean }[];
+  }): Promise<{ sha: string | null }> {
+    const path = `/projects/${this.projectId}/repository/commits`;
+    const res = await this.checked(path, () =>
+      this.client.write('POST', path, {
+        branch: input.branch,
+        start_sha: input.startSha,
+        commit_message: input.message,
+        actions: input.files.map((f) => ({
+          action: f.isNew ? 'create' : 'update',
+          file_path: f.path,
+          content: f.content,
+        })),
+      }),
+    );
+    const id = (res.json as { id?: unknown } | null)?.id;
+    return { sha: typeof id === 'string' ? id : null };
+  }
+
   /** Null when the MR was created but the answer could not be mapped: a look-up by source branch finds it. */
   async createMr(input: CreateMrInput): Promise<MrFields | null> {
     const path = `/projects/${this.projectId}/merge_requests`;

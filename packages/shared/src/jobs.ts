@@ -187,27 +187,63 @@ export const PreviewMrSchema = z.object({
 });
 export type PreviewMr = z.infer<typeof PreviewMrSchema>;
 
-/** QA preview: the open MRs merged locally in order, a local staging bump, nothing pushed. */
+/**
+ * One item merged into a QA preview, kept on the job as `state.integration`: an open MR (`iid`) or a plain branch
+ * (`iid: null`). Jobs from before branches were possible hold `PreviewMr`s, which read the same way.
+ */
+export const PreviewItemSchema = z.object({
+  iid: z.number().int().positive().nullable(),
+  branch: z.string().min(1),
+  title: z.string(),
+});
+export type PreviewItem = z.infer<typeof PreviewItemSchema>;
+
+/** What the picker sends, in merge order. */
+export const PreviewPickSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('mr'), iid: z.number().int().positive() }).strict(),
+  z.object({ kind: z.literal('branch'), name: z.string().min(1).max(255) }).strict(),
+]);
+export type PreviewPick = z.infer<typeof PreviewPickSchema>;
+
+/**
+ * QA preview: the picked MRs and branches merged locally in the order sent, a local staging bump, nothing pushed.
+ * `mrIids` is the older form (open MRs only, merged in Relay's order); send exactly one of the two.
+ */
 export const BuildPreviewRequestSchema = z
   .object({
     repo: RepoIdSchema,
-    mrIids: z.array(z.number().int().positive()).min(1).max(50),
+    items: z.array(PreviewPickSchema).min(1).max(50).optional(),
+    mrIids: z.array(z.number().int().positive()).min(1).max(50).optional(),
     flavor: FlavorSchema.nullish(),
   })
-  .strict();
+  .strict()
+  .refine((b) => (b.items === undefined) !== (b.mrIids === undefined), {
+    message: 'Send either items or mrIids',
+  });
 export type BuildPreviewRequest = z.infer<typeof BuildPreviewRequestSchema>;
 
-export interface PreviewCandidate extends PreviewMr {
+export interface PreviewCandidate {
+  kind: 'mr' | 'branch';
+  /** Null for a branch with no open MR on the base. */
+  iid: number | null;
+  branch: string;
+  /** The MR title; empty for a plain branch. */
+  title: string;
   draft: boolean;
   hasConflicts: boolean;
-  /** Position in merge order, from 1. */
+  /** Position in the default merge order, from 1. */
   order: number;
   parentBranch: string | null;
   webUrl: string | null;
+  /** The branch head's commit time (epoch ms), when known. */
+  committedAt: number | null;
 }
+/** Where the plain branches came from: GitLab, the bot clone's last fetch (may be stale), or nowhere. */
+export type PreviewBranchSource = 'gitlab' | 'clone' | 'none';
 export interface PreviewCandidates {
   baseBranch: string;
   items: PreviewCandidate[];
+  branchesSource: PreviewBranchSource;
 }
 
 /** Same-origin link to a file under `data/apks/`. Served on the private listener only. */
@@ -311,6 +347,11 @@ export const ReleaseStartRequestSchema = z
     version: z.string().min(1).max(100).nullish(),
     /** Default: the engine set in Settings. */
     engine: EngineSchema.optional(),
+    /**
+     * `mr` (default): a version branch and an MR into the base branch. `direct`: the version commit on the base branch
+     * itself, pushed; a protected branch refuses it.
+     */
+    flow: z.enum(['mr', 'direct']).optional(),
   })
   .strict();
 export type ReleaseStartRequest = z.infer<typeof ReleaseStartRequestSchema>;

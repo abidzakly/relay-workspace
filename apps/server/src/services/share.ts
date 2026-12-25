@@ -10,6 +10,7 @@ import {
   type Job,
   type RepoConfig,
   type ShareResult,
+  aiFixedOfState,
 } from '@relay/shared';
 import type { AuditWriter } from '../audit/auditLog';
 import type { ConfigStore } from '../config/store';
@@ -23,9 +24,9 @@ import { guardedWrite, type GuardedWriteDeps } from './dryRun';
 import type { JobStore } from './jobStore';
 import type { Notifier } from './notifier';
 import { getCard } from './notionStore';
-import { buildPendingReleases } from './releaseCheck';
+import { buildPendingReleases, releasedCards } from './releaseCheck';
 import { notedCards } from './releasePipeline';
-import { assertStagingOnly, isStagingOnly } from './shareRule';
+import { assertNotQaPreview, assertStagingOnly, isQaPreview, isStagingOnly } from './shareRule';
 
 /**
  * Drive upload + Share to QA, for staging builds only (`shareRule.ts`).
@@ -122,7 +123,13 @@ export class ShareService {
     const result = this.d.builds.result(job.id);
     const active = this.uploads.get(job.id);
     return {
-      eligible: job.status === 'succeeded' && result !== null && isStagingOnly(job, result),
+      // A quick fix's verify build and a QA preview are checks, never a release to QA.
+      eligible:
+        job.status === 'succeeded' &&
+        result !== null &&
+        isStagingOnly(job, result) &&
+        !isQaPreview(job) &&
+        job.state.verifyOf === undefined,
       uploading: active ? { sentBytes: active.sentBytes, totalBytes: active.totalBytes } : null,
       upload: this.storedUpload(job),
       uploadError: typeof job.state.uploadError === 'string' ? job.state.uploadError : null,
@@ -219,8 +226,12 @@ export class ShareService {
       repo: repo.name,
       version: job.version ?? result.version ?? '(no version)',
       drive: upload.webViewLink ?? NO_DRIVE_LINK,
-      changes: formatChanges(this.changesFor(job, repo)),
+      changes: formatChanges(this.changesFor(job, repo, job.version ?? result.version ?? null)),
     });
+    const aiFixed = aiFixedOfState(job.state);
+    if (aiFixed) {
+      message += `\nNote: this preview includes AI fixes not yet in the MRs: ${aiFixed.files.map((f) => f.path).join(', ')}`;
+    }
     const artifact = this.apkOf(result);
     if (options.includeLocalLink && artifact) {
       message += `\nLocal: ${options.localOrigin}${apkDownloadPath(job.repoId, artifact.fileName)}`;
@@ -359,6 +370,7 @@ export class ShareService {
       throw new ActionError(409, 'build_not_finished', 'This build has not succeeded');
     }
     assertStagingOnly(job, result);
+    assertNotQaPreview(job);
     return { job, result };
   }
 
@@ -392,9 +404,10 @@ export class ShareService {
   /**
    * The pending cards' titles and Notion links, as they are now. A version bump empties that list, so a build
    * from a release carries what was noted before the bump, in `state.qaChanges`. A release noted before links were kept
-   * has no link there, so those come from its cards.
+   * has no link there, so those come from its cards. A build made after a bump done outside Relay has neither: it
+   * lists the cards of the MRs that version shipped.
    */
-  private changesFor(job: Job, repo: RepoConfig): QaChange[] {
+  private changesFor(job: Job, repo: RepoConfig, version: string | null): QaChange[] {
     const noted = job.state.qaChanges;
     if (Array.isArray(noted)) {
       const links = this.releaseLinks(job);
@@ -407,13 +420,12 @@ export class ShareService {
         return [{ title, url: url ?? links.get(title) ?? null }];
       });
     }
-    const [pending] = buildPendingReleases(
-      this.d.store,
-      [repo],
-      this.d.config.getGlobalStored(),
-      this.now(),
-    );
-    return pending?.pendingCards.map(({ title, url }) => ({ title, url })) ?? [];
+    const global = this.d.config.getGlobalStored();
+    const [pending] = buildPendingReleases(this.d.store, [repo], global, this.now());
+    const cards = pending?.pendingCards.length
+      ? pending.pendingCards
+      : releasedCards(this.d.store, repo, global, version, this.now());
+    return cards.map(({ title, url }) => ({ title, url }));
   }
 
   /** Title -> Notion link of the cards noted by this build's release. */

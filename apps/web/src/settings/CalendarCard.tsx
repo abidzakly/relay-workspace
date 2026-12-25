@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { CalendarIdSchema, type CalendarStatus, type GlobalConfigPublic } from '@relay/shared';
 import { Field } from '@/components/Field';
 import { TimeAgo } from '@/components/TimeAgo';
@@ -19,6 +20,8 @@ import { PriorityRulesEditor } from '@/meetings/PriorityRulesEditor';
 import { OAuthConnect } from './OAuthConnect';
 import { ErrorAlert } from './SectionCard';
 import { CalendarChecklist, ClientJsonLoader } from './googleParts';
+import { MeetLinksSetup } from './MeetLinksSetup';
+import { PeopleSetup } from './PeopleSetup';
 import { Advanced, CopyLine, ExtLink } from './SetupGuide';
 
 const LEAD_CHOICES = [
@@ -85,6 +88,7 @@ function CalendarForm({
   settings: GlobalConfigPublic;
   advanced: boolean;
 }) {
+  const { t } = useTranslation();
   const save = useSaveCalendarConfig();
   const connect = useConnectCalendar();
   const disconnect = useDisconnectCalendar();
@@ -116,6 +120,7 @@ function CalendarForm({
   const featureOn = settings.features.calendar;
   const pushOn = settings.notifications.events.includes('meetingStarted');
   const remindOn = settings.notifications.events.includes('meetingTomorrow');
+  const dayOn = settings.notifications.events.includes('meetingDay');
 
   const onSave = () =>
     save.mutate({
@@ -128,7 +133,7 @@ function CalendarForm({
       ...(secret.trim() ? { clientSecret: secret.trim() } : {}),
     });
 
-  const setEvent = (event: 'meetingStarted' | 'meetingTomorrow', on: boolean) =>
+  const setEvent = (event: 'meetingStarted' | 'meetingTomorrow' | 'meetingDay', on: boolean) =>
     saveGlobal.mutate({
       patch: (s) => ({
         ...s,
@@ -161,6 +166,9 @@ function CalendarForm({
           disconnectNote="Signs Google out of Calendar and Drive together."
         />
       ) : null}
+
+      {!advanced && featureOn ? <MeetLinksSetup /> : null}
+      {!advanced && featureOn ? <PeopleSetup /> : null}
 
       {advanced ? (
         <Advanced summary="Your own Google OAuth client" open={!status.connected}>
@@ -251,7 +259,7 @@ function CalendarForm({
           label="Calendars"
           htmlFor="gc-ids"
           error={bad ? `“${bad}” is not a calendar id.` : undefined}
-          hint="“primary” is your own calendar. Add others by their id (Calendar settings > Integrate calendar), separated by commas. Public holidays: en.indonesian#holiday@group.v.calendar.google.com."
+          hint="“primary” is your own calendar. Add others by their id (Calendar settings > Integrate calendar), separated by commas. Public holidays (shown above the meetings, never as one): en.indonesian#holiday@group.v.calendar.google.com."
         >
           <Input id="gc-ids" value={idsRaw} onChange={(e) => setIdsRaw(e.target.value)} />
         </Field>
@@ -397,6 +405,18 @@ function CalendarForm({
           checked={remindOn}
           disabled={saveGlobal.isPending}
           onCheckedChange={(on) => setEvent('meetingTomorrow', on)}
+        />
+      </div>
+      <div className="flex items-center justify-between gap-4">
+        <div className="grid gap-1">
+          <Label htmlFor="gc-day">{t('settings.calendarDay.label')}</Label>
+          <p className="text-xs text-muted-foreground">{t('settings.calendarDay.hint')}</p>
+        </div>
+        <Switch
+          id="gc-day"
+          checked={dayOn}
+          disabled={saveGlobal.isPending}
+          onCheckedChange={(on) => setEvent('meetingDay', on)}
         />
       </div>
     </div>

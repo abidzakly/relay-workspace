@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ReviewDesk, ReviewTokenStatus } from '@relay/shared';
 import { get, post, put } from './api';
+import { i18n } from '@/i18n';
+import { onDone } from './actionToasts';
 
 /** Reviews (the reviewer's desk). The server pushes `reviews.changed` over SSE, so these rarely refetch on their own. */
 export const reviewsKeys = {
@@ -68,6 +70,11 @@ export function useReviewToken() {
 export function useSaveReviewToken() {
   const qc = useQueryClient();
   return useMutation({
+    meta: {
+      successToast: onDone<unknown, string | null>((_r, token) =>
+        i18n.t(token === null ? 'toast.actions.tokenRemoved' : 'toast.actions.tokenSaved'),
+      ),
+    },
     mutationFn: (token: string | null) => put<ReviewTokenStatus>('/api/reviews/token', { token }),
     onSuccess: (status) => {
       qc.setQueryData(reviewsKeys.token, status);

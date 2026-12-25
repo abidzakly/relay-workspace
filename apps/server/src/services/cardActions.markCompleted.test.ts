@@ -32,6 +32,7 @@ function notionPort(status: string | null): CardNotionPort {
     }),
     statusProperty: vi.fn() as unknown as CardNotionPort['statusProperty'],
     setPageStatus: vi.fn(async () => live('Completed')),
+    addPageComment: vi.fn(async () => {}),
   };
 }
 

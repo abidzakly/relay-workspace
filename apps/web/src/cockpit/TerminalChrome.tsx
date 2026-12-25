@@ -1,10 +1,9 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { useReducedMotion } from '@/workspace/useMedia';
 import { useEffect, useRef, useState } from 'react';
-import type { CockpitSession } from '@relay/shared';
 import type { TerminalMood } from '@/components/term/Terminal';
 import { cn } from '@/lib/utils';
-import { helperState } from './Helper';
+import { helperState, type HelperFields } from './Helper';
 
 /**
  * The agent terminal's chrome (playful by the user's choice, 2026-11-11): a cut crystal that hums while the agent
@@ -13,9 +12,7 @@ import { helperState } from './Helper';
  * under reduced motion, and the state is always also a word.
  */
 
-export function terminalMood(
-  s: Pick<CockpitSession, 'state' | 'waiting' | 'exitCode' | 'lastOutputAt'>,
-): TerminalMood {
+export function terminalMood(s: HelperFields): TerminalMood {
   switch (helperState(s)) {
     case 'start':
       return 'start';
@@ -23,6 +20,7 @@ export function terminalMood(
       return 'working';
     case 'needs-you':
       return 'waiting';
+    case 'done':
     case 'finished':
       return 'done';
     case 'failed':

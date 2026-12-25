@@ -15,6 +15,7 @@ import { settingsGroupLabel, settingsSectionTitle } from '@/i18n/labels';
 import { ChevronsDownUp, ChevronsUpDown, Search, X } from 'lucide-react';
 import { PlanningCard } from '@/settings/PlanningCard';
 import { AiPromptsCard } from '@/settings/AiPromptsCard';
+import { VoiceCard } from '@/voice/VoiceCard';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Input } from '@/components/ui/input';
 import { describeError } from '@/lib/api';
@@ -26,8 +27,11 @@ import { ShortcutsCard } from '@/settings/ShortcutsCard';
 import { VisualsCard } from '@/settings/VisualsCard';
 import { BackupCard } from '@/settings/BackupCard';
 import { AiCard } from '@/settings/AiCard';
+import { AccountsCard } from '@/settings/accounts/AccountsCard';
 import { toDriveDraft } from '@/settings/DriveCard';
 import { GoogleCard } from '@/settings/GoogleCard';
+import { CalendarAccountsCard } from '@/settings/CalendarAccountsCard';
+import { CalendarFeedsCard } from '@/settings/CalendarFeedsCard';
 import { GitlabCard, toGitlabDraft } from '@/settings/GitlabCard';
 import { NotificationsCard } from '@/settings/NotificationsCard';
 import { NotionCard, toNotionDraft } from '@/settings/NotionCard';
@@ -35,6 +39,7 @@ import { FeaturesCard } from '@/settings/FeaturesCard';
 import { ReposCard } from '@/settings/ReposCard';
 import { ReviewerCard } from '@/settings/ReviewerCard';
 import { ScriptsCard } from '@/settings/ScriptsCard';
+import { MentionFoldersCard } from '@/settings/MentionFoldersCard';
 import { SafetyCard } from '@/settings/SafetyCard';
 import { StorageCard } from '@/settings/StorageCard';
 import { WebhookHealthCard } from '@/settings/WebhookHealthCard';
@@ -70,10 +75,14 @@ function cards(s: GlobalConfigPublic): Record<string, ReactNode> {
     google: (
       <GoogleCard key={`gg:${JSON.stringify(toDriveDraft(s))}:${s.google.authMode}`} settings={s} />
     ),
+    'calendar-accounts': <CalendarAccountsCard settings={s} />,
+    'calendar-feeds': <CalendarFeedsCard settings={s} />,
     ai: <AiCard settings={s} />,
+    'ai-accounts': <AccountsCard settings={s} />,
     'ai-prompts': <AiPromptsCard settings={s} />,
     repos: <ReposCard settings={s} />,
     workspaces: <WorkspacesCard />,
+    'mention-folders': <MentionFoldersCard />,
     scripts: <ScriptsCard />,
     webhooks: <WebhookHealthCard settings={s} />,
     planning: <PlanningCard settings={s} />,
@@ -81,6 +90,7 @@ function cards(s: GlobalConfigPublic): Record<string, ReactNode> {
     backup: <BackupCard />,
     appearance: <AppearanceCard />,
     shortcuts: <ShortcutsCard />,
+    voice: <VoiceCard />,
     visuals: <VisualsCard />,
   };
 }

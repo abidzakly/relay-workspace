@@ -12,7 +12,7 @@
     "dev": "pnpm -r --parallel --filter @relay/server --filter @relay/web dev",
     "build": "pnpm -r build",
     "start": "pnpm --filter @relay/server start",
-    "agent": "pnpm --filter @relay/server agent",
+    "agent": "node apps/server/scripts/agent-supervisor.mjs",
     "typecheck": "pnpm -r typecheck",
     "push:keys": "pnpm --filter @relay/server push:keys",
     "test": "pnpm -r test",

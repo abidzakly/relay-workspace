@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import { TourReplay } from './TourReplay';
 import { useSaveGlobal } from '@/lib/settingsApi';
 import { useUnsupported } from '@/lib/systemApi';
 import { ErrorAlert, SectionCard } from './SectionCard';
@@ -77,6 +78,7 @@ export function FeaturesCard({ settings }: { settings: GlobalConfigPublic }) {
           <option value="no">No</option>
         </Select>
       </div>
+      <TourReplay />
       {FEATURE_GROUPS.map((g) => (
         <Fragment key={g.id}>
           <p className="type-micro text-muted-foreground">{g.label}</p>

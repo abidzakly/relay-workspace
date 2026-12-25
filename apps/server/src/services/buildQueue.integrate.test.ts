@@ -5,12 +5,14 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { BuildQueue } from './buildQueue';
 import { GitExec } from './gitExec';
+import { parseOriginBranches } from './previewPlan';
 
+type Item = { iid: number | null; branch: string; title: string };
 type Integrate = (
   run: unknown,
   repoId: string,
   clonePath: string,
-  mrs: { iid: number; branch: string; title: string }[],
+  mrs: Item[],
   dryRun: boolean,
 ) => Promise<void>;
 
@@ -28,8 +30,8 @@ const remoteBranch = (branch: string, fromBase: string) => {
   sh(['update-ref', `refs/remotes/origin/${branch}`, fromBase]);
 };
 
-const queue = () => {
-  const q = new BuildQueue({
+const makeQueue = () =>
+  new BuildQueue({
     config: {} as never,
     jobs: {} as never,
     git: new GitExec({ clonesRoot: root }),
@@ -39,6 +41,8 @@ const queue = () => {
     timeoutMs: 1000,
     passEnv: [],
   });
+const queue = () => {
+  const q = makeQueue();
   const run = {
     abort: new AbortController(),
     lines: [],
@@ -48,8 +52,7 @@ const queue = () => {
     unpersisted: '',
   };
   const integrate = (q as unknown as { integrate: Integrate }).integrate.bind(q);
-  return (mrs: { iid: number; branch: string; title: string }[], dryRun = false) =>
-    integrate(run, 'app', clone, mrs, dryRun);
+  return (mrs: Item[], dryRun = false) => integrate(run, 'app', clone, mrs, dryRun);
 };
 
 beforeEach(() => {
@@ -105,5 +108,37 @@ describe('BuildQueue QA preview merge', () => {
     await queue()([{ iid: 1, branch: 'feat-a', title: 'a' }], true);
     expect(sh(['status', '--porcelain']).trim()).toBe('');
     expect(readFileSync(join(clone, 'pubspec.yaml'), 'utf8')).toContain('alpha-4');
+  });
+
+  it('merges a plain branch with no MR next to an MR', async () => {
+    branchFrom('feat-a', () => commit('a.txt', 'a\n', 'a'));
+    branchFrom('spike', () => commit('s.txt', 's\n', 's'));
+    await queue()([
+      { iid: 1, branch: 'feat-a', title: 'a' },
+      { iid: null, branch: 'spike', title: '' },
+    ]);
+    expect(readFileSync(join(clone, 's.txt'), 'utf8')).toBe('s\n');
+    expect(readFileSync(join(clone, 'pubspec.yaml'), 'utf8')).toContain('1.0.0-alpha-5+7');
+  });
+
+  it('names a plain branch, without an MR number, when it conflicts', async () => {
+    branchFrom('feat-a', () => commit('shared.txt', 'from a\n', 'a'));
+    branchFrom('spike', () => commit('shared.txt', 'from spike\n', 's'));
+    const err = await queue()([
+      { iid: 1, branch: 'feat-a', title: 'a' },
+      { iid: null, branch: 'spike', title: '' },
+    ]).catch((e: unknown) => e as Error & { code: string });
+    expect(err).toMatchObject({ code: 'integration_conflict' });
+    expect(err?.message).toMatch(/^spike conflicts/);
+  });
+});
+
+describe('BuildQueue.originBranchLines', () => {
+  it('lists the origin branches not merged into the base', async () => {
+    branchFrom('feat-a', () => commit('a.txt', 'a\n', 'a'));
+    remoteBranch('main', 'main');
+    remoteBranch('old', 'main');
+    const lines = await makeQueue().originBranchLines('app', 'main');
+    expect(parseOriginBranches(lines ?? '').map((b) => b.name)).toEqual(['feat-a']);
   });
 });

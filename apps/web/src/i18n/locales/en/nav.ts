@@ -12,6 +12,8 @@ export const nav = {
   sync: 'Sync Health',
   release: 'Release',
   builds: 'Builds',
+  pipelines: 'Pipelines',
+  promote: 'Promote',
   kpi: 'KPI',
   sprints: 'Sprint Atelier',
   meetings: 'Meetings',

@@ -15,6 +15,7 @@ export function useScripts(enabled = true) {
 export function useSaveScripts() {
   const qc = useQueryClient();
   return useMutation({
+    meta: { successToast: 'toast.saved' },
     mutationFn: (values: Record<string, string | null>) =>
       put<ScriptsStatus>('/api/scripts', { values }),
     onSuccess: (s) => qc.setQueryData(scriptsKeys.status, s),

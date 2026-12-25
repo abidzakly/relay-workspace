@@ -85,15 +85,16 @@ export function useDropzone(
     return { items, rejected: reason !== null, reason };
   };
 
-  // A drag that ends somewhere else (or is dropped outside the page) never sends this area a leave.
+  // A drag that ends somewhere else (or is dropped outside the page, or on a nested area) never sends this area a leave.
   useEffect(() => {
     if (!drag) return;
     const clear = () => setDrag(null);
-    window.addEventListener('dragend', clear);
-    window.addEventListener('drop', clear);
+    // Capture: a nested area's drop stops the event before it bubbles up, and the outer area must still clear.
+    window.addEventListener('dragend', clear, true);
+    window.addEventListener('drop', clear, true);
     return () => {
-      window.removeEventListener('dragend', clear);
-      window.removeEventListener('drop', clear);
+      window.removeEventListener('dragend', clear, true);
+      window.removeEventListener('drop', clear, true);
     };
   }, [drag]);
 

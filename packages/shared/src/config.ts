@@ -48,12 +48,20 @@ export const NOTIFICATION_EVENTS = [
   'readyForMr',
   /** A cockpit agent session finished / waits for input. */
   'agentDone',
+  /** A chat's turn ended while its PR was still open. */
+  'chatUnmerged',
   /** Google Calendar: a meeting you have not declined has started. */
   'meetingStarted',
   /** Google Calendar: a Key meeting is tomorrow (24 hours ahead). */
   'meetingTomorrow',
+  /** Meetings: a morning look-ahead at the day's meetings. Off until switched on (Settings → Calendar). */
+  'meetingDay',
   /** Reviews: you were asked to review, or mentioned, on a merge request. */
   'reviewRequested',
+  /** A local build-queue job ended: succeeded, failed or was stopped. */
+  'buildFinished',
+  /** The pipeline of a tracked open MR passed. */
+  'pipelinePassed',
 ] as const;
 export const NotificationEventSchema = z.enum(NOTIFICATION_EVENTS);
 export type NotificationEvent = z.infer<typeof NotificationEventSchema>;
@@ -142,6 +150,11 @@ const notionFields = {
     .min(1)
     .default([...DEFAULT_CARD_STATUSES]),
   readyStatus: z.string().min(1).default('Ready to Test'),
+  /**
+   * Statuses a card can only be moved to with a reason (case/space-insensitive). Relay posts the reason as a comment
+   * on the Notion card before it changes the status, and the board shows it while the card stays there.
+   */
+  reasonStatuses: z.array(z.string().trim().min(1).max(100)).max(20).default(['Hold', 'Blocked']),
   /**
    * Extra spellings that identify ME on a card's Assignee (Notion display name, e-mail or user id), besides
    * `gitlab.myUsername`. Compared case/space/punctuation-insensitively. Used for `assigned_at_first_seen`.
@@ -234,7 +247,9 @@ const globalCommon = {
   mrTiming: MrTimingSchema.prefault({}),
   notifications: z
     .object({
-      events: z.array(NotificationEventSchema).default([...NOTIFICATION_EVENTS]),
+      events: z
+        .array(NotificationEventSchema)
+        .default(NOTIFICATION_EVENTS.filter((e) => e !== 'meetingDay')),
       ignoreOwn: z.boolean().default(true),
     })
     .prefault({}),
@@ -279,14 +294,27 @@ const globalCommon = {
   /** Interactive coding agent for new sessions started by "Fix with agent" / "Review" (Deck, Test Bench, MR threads). */
   agentPreference: AgentKindSchema.default('claude'),
   /**
+   * The language AI answers and agent sessions use with the user. Follows the web app's UI language (Appearance).
+   * Commit messages, MR text and code comments stay in English either way.
+   */
+  aiLanguage: z.enum(['en', 'id']).default('en'),
+  /**
    * Claude sessions plan on `planModel`; when a plan is approved the session switches to `execModel` (and
    * `execEffort`). Cursor runs in a TUI without an approval channel, so it keeps one model (`cursorModel`).
    */
   agentModels: AgentModelsSchema.prefault({}),
   /** Most cards one bulk start takes; each runs its own agent (Settings > AI > Agent sessions). */
   bulkStartMax: z.int().min(1).max(BULK_START_LIMIT).default(BULK_START_DEFAULT),
+  /** "Fix all threads" on an MR: the agent grills the user on open decisions before planning (default for the dialog). */
+  reviewThreads: z.object({ grillFirst: z.boolean().default(true) }).prefault({}),
   /** Storage cleanup (no AI): run the safe rules once a day. Branches, APKs and clones always wait for a click. */
-  storageCleanup: z.object({ auto: z.boolean().default(true) }).prefault({}),
+  storageCleanup: z
+    .object({
+      auto: z.boolean().default(true),
+      /** Cockpit marks a chat whose storage (Relay copy + agent transcript) is at least this many MB. */
+      chatBadgeMb: z.int().min(1).max(100_000).default(25),
+    })
+    .prefault({}),
   /** Which parts of the dashboard are switched on (Settings > General > Features). */
   features: FeaturesSchema.prefault({}),
   /**

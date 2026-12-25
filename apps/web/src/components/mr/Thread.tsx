@@ -1,13 +1,20 @@
 import { Check, ChevronDown, CornerDownRight, MessageSquare, RotateCcw } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useState } from 'react';
-import type { Discussion, DiscussionNote, MrRef } from '@relay/shared';
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import type {
+  Discussion,
+  DiscussionNote,
+  MrRef,
+  ThreadCode as ThreadCodeData,
+} from '@relay/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/Badge';
 import { Composer, type Person } from '@/components/composer/Composer';
 import { Markdown } from '@/components/Markdown';
 import { Avatar } from '@/components/mr/Avatar';
+import { openCodeViewer } from '@/review/viewer/store';
 import { useNoteEditing } from '@/components/mr/NoteEditing';
 import { useUserLabel } from '@/components/MrBits';
 import { ThreadAgentActions } from '@/components/ThreadAgentActions';
@@ -16,6 +23,7 @@ import { TimeAgo } from '@/components/TimeAgo';
 import { describeError } from '@/lib/api';
 import { SPRING } from '@/lib/motion/presets';
 import { useNote, useReply, useResolve, useUndo } from '@/lib/mrApi';
+import { useReplyDraft } from '@/components/mr/replyDraft';
 import { cn } from '@/lib/utils';
 import { ThreadCode } from '@/review/ThreadCode';
 import { useReducedMotion } from '@/workspace/useMedia';
@@ -106,10 +114,22 @@ function Note({
 
 /** Reply box + resolve toggle, GitLab's thread footer. Optimistic (`lib/mrApi.ts`); errors roll back and show here. */
 function ThreadFooter({ d, ctx }: { d: Discussion; ctx: ThreadContext }) {
+  const { t } = useTranslation();
   const reply = useReply(ctx.repo, ctx.iid);
   const resolve = useResolve(ctx.repo, ctx.iid);
   const undo = useUndo(ctx.repo, ctx.iid);
   const [open, setOpen] = useState(false);
+  // A reply an AI suggestion filled in: the box opens with it, to edit and send.
+  const draft = useReplyDraft((s) => s.byThread[d.id]);
+  const clearDraft = useReplyDraft((s) => s.clear);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!draft) return;
+    setOpen(true);
+    requestAnimationFrame(() =>
+      box.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }),
+    );
+  }, [draft?.n]);
   const busy = reply.isPending || resolve.isPending || undo.isPending;
   const undoable = resolve.data?.undoable && !undo.isSuccess ? resolve.data : null;
   const simulated =
@@ -121,28 +141,43 @@ function ThreadFooter({ d, ctx }: { d: Discussion; ctx: ThreadContext }) {
   return (
     <div className="grid gap-2 border-t border-hairline bg-muted/40 px-3 py-2.5 sm:px-4">
       {open ? (
-        <Composer
-          repo={ctx.repo}
-          iid={ctx.iid}
-          people={ctx.people}
-          placeholder="Reply… (markdown, @ to mention, ! for an MR)"
-          submitLabel="Reply"
-          pending={reply.isPending}
-          error={reply.error}
-          autoFocus
-          onCancel={() => setOpen(false)}
-          onSubmit={(body, done) =>
-            reply.mutate(
-              { discussionId: d.id, body },
-              {
-                onSuccess: () => {
-                  done();
-                  setOpen(false);
+        <div ref={box} className="grid gap-1.5">
+          <Composer
+            key={draft?.n ?? 0}
+            {...(draft ? { initialValue: draft.body } : {})}
+            repo={ctx.repo}
+            iid={ctx.iid}
+            people={ctx.people}
+            placeholder="Reply… (markdown, @ to mention, ! for an MR)"
+            submitLabel="Reply"
+            pending={reply.isPending}
+            error={reply.error}
+            autoFocus
+            onCancel={() => {
+              setOpen(false);
+              clearDraft(d.id);
+            }}
+            onSubmit={(body, done) =>
+              reply.mutate(
+                { discussionId: d.id, body },
+                {
+                  onSuccess: () => {
+                    done();
+                    setOpen(false);
+                    if (draft?.resolveAfter && d.resolvable && !d.resolved) {
+                      undo.reset();
+                      resolve.mutate({ discussionId: d.id, resolved: true });
+                    }
+                    clearDraft(d.id);
+                  },
                 },
-              },
-            )
-          }
-        />
+              )
+            }
+          />
+          {draft?.resolveAfter && (
+            <p className="text-xs text-muted-foreground">{t('mrDetail.suggest.resolvesAfter')}</p>
+          )}
+        </div>
       ) : (
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <button
@@ -198,6 +233,18 @@ function ThreadFooter({ d, ctx }: { d: Discussion; ctx: ThreadContext }) {
       {!pendingThread && <ThreadAgentActions repo={ctx.repo} iid={ctx.iid} discussionId={d.id} />}
     </div>
   );
+}
+
+/** The whole file a diff thread is on, in the code viewer, at the thread's line. */
+function openFull(ctx: ThreadContext, code: ThreadCodeData) {
+  openCodeViewer({ kind: 'mr', repo: ctx.repo, iid: ctx.iid }, code.path, {
+    oldPath: code.oldPath,
+    ...(code.newLine !== null
+      ? { line: code.newLine }
+      : code.oldLine !== null
+        ? { line: code.oldLine, side: 'old' as const }
+        : {}),
+  });
 }
 
 /**
@@ -277,7 +324,7 @@ export function Thread({ d, ctx }: { d: Discussion; ctx: ThreadContext }) {
           <motion.div key="body" {...fold} className="min-w-0 overflow-hidden">
             {d.code && (
               <div className="border-b border-hairline">
-                <ThreadCode code={d.code} />
+                <ThreadCode code={d.code} onOpenFile={() => openFull(ctx, d.code!)} />
               </div>
             )}
             {d.lineChanges && (

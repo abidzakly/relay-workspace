@@ -14,7 +14,10 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  relayActionsInstruction,
+  relayCalloutsInstruction,
   FLAVOR_RE,
+  type ChatMeta,
   type CockpitSession,
   type CursorTestModel,
   type AgentEffort,
@@ -23,31 +26,84 @@ import {
   FIGMA_MCP_NAME,
   FIGMA_READ_TOOLS,
   FIGMA_WRITE_TOOLS,
+  OTHER_FIGMA_MCP_SERVERS,
+  OTHER_FIGMA_PLUGINS,
   type FigmaToolsProfile,
+  MEETINGS_MCP_NAME,
+  MEETINGS_READ_TOOLS,
+  NOTION_MCP_NAME,
+  NOTION_READ_TOOLS,
+  MEETINGS_WRITE_TOOLS,
+  RELAY_MCP_NAME,
+  RELAY_TOOLS,
+  type MeetingsToolsProfile,
+  type NotionToolsProfile,
+  BENCH_MCP_NAME,
+  BENCH_READ_TOOLS,
+  type BenchToolsProfile,
+  type NotionEnv,
+  notionEnvVars,
   type RunTargets,
   type SessionKind,
   type TestRunProfile,
   type ConversationMode,
   ConversationCommandSchema,
   type ConversationCommand,
+  type ConversationEvent,
   type ClaudeBackendProfile,
   isConversationKind,
   ENGINE_CAPS,
+  type SessionAccountPlan,
+  type SessionAgentRef,
+  type SessionLadderStep,
+  summarizeTasks,
+  activePath,
+  type BranchFilesCheck,
+  type BranchTree,
+  buildBranches,
+  contextBefore,
+  pathThread,
+  type SessionBranchCheck,
+  type SessionBranchRequest,
+  type TurnCheckpoint,
+  turnAt,
 } from '@relay/shared';
 import type { Logger } from '../../util/logger';
 import { listEntrypoints } from '../flutterBuild';
 import { loadNodePty, type NodePtyModule, type NodePtyProcess } from '../ptyBackend';
+import { agentReachCommand, agentReachPrompt } from './agentReach';
 import { CLAUDE_BIN, CLAUDE_SESSION_MODEL } from './claudeCli';
-import { ClaudeConversation } from './claudeConversation';
+import { ClaudeConversation, claudeCliMode } from './claudeConversation';
 import { CursorConversation } from './cursorConversation';
+import { eventLine } from './eventLine';
+import {
+  contextEvent,
+  contextWindowFor,
+  estimateContextTokens,
+  parseEventLines,
+} from './contextWindow';
 import { ANTIGRAVITY_BIN, ANTIGRAVITY_MODEL } from './antigravityCli';
 import { AntigravityConversation } from './antigravityConversation';
 import { CODEX_BIN, CODEX_MODEL } from './codexCli';
 import { CodexConversation } from './codexConversation';
 import { CURSOR_BIN, CURSOR_MODEL } from './cursorCli';
-import { CockpitHostError } from './host';
+import { CockpitHostError, type SessionSwitchRequest, type SessionUpdate } from './host';
+import { accountEnv } from './accountHome';
+import { classifyLimit, simulatedLimit } from '../ai/accounts/limitDetect';
+import {
+  carryTranscript,
+  editBrief,
+  handoffBrief,
+  nextRung,
+  planWithoutKeys,
+  rungKey,
+} from './sessionSwitch';
+import { applyFiles, checkFiles, headOf } from './turnSnapshots';
+import { checkpoint } from './workspaceFs';
+import { ChatShipWatcher } from './chatShipWatch';
 import type { PersistedSpec, SessionStore } from './sessionStore';
 import { openAsks, staleReply, type AskEvent } from './staleAsks';
+import { BLOCK_QUESTIONS_TOOL } from './blockQuestions';
 import {
   PLAYWRIGHT_MCP_NAME,
   playwrightServer,
@@ -152,6 +208,27 @@ interface Live {
   ended?: boolean;
   /** Asks left open by a restart: their answers go to the resumed agent as messages. */
   staleAsks?: Map<string, AskEvent>;
+  /** The Notion env it started with, for a resume while this process runs (the spec on disk has none). */
+  notionEnv?: NotionEnv;
+  /** The account it runs as and who takes over at a limit (with keys; the spec on disk has none). */
+  plan?: SessionAccountPlan;
+  /** The last message the user sent: sent again to whoever takes over after a limit. */
+  lastPrompt?: string;
+  /** Told to the next agent with its first message after a change of agent. */
+  pendingBrief?: string;
+  /** A switch waiting for the running turn to end. */
+  pendingSwitch?: SessionSwitchRequest;
+  /** Accounts that hit their limit in this session, so the ladder skips them. */
+  spent?: Set<string>;
+  /** Its process is being stopped to free a slot (a paused chat): it no longer counts as running. */
+  pausing?: boolean;
+  /** Partial line of conversation output, for the limit watch. */
+  lineBuf?: string;
+  /** Chat ship watch: tool id to command line. */
+  shipTools?: Map<string, string>;
+  shipGitPending?: boolean;
+  /** The engine reported its context tokens, so no estimate is needed. */
+  contextReported?: boolean;
 }
 
 interface Spawned {
@@ -172,6 +249,13 @@ export interface StartInput {
   testRun?: TestRunProfile | undefined;
   /** `claude`, not a device test: the Figma bridge tools, proxied through Relay with this session's token. */
   figma?: FigmaToolsProfile | undefined;
+  /** Conversation kinds with MCP: Relay's meetings tools, proxied through Relay with this session's token. */
+  meetings?: MeetingsToolsProfile | undefined;
+  /** Conversation kinds with MCP: the read-only notion tools, proxied through Relay with this session's token. */
+  notion?: NotionToolsProfile | undefined;
+  bench?: BenchToolsProfile | undefined;
+  /** Conversation kinds: the Notion connection of Settings in the env (`NOTION_TOKEN`, ...), so `nts` works. Never on disk. */
+  notionEnv?: NotionEnv | undefined;
   /** Resolved `flutter` target. Required for that kind; the host fills it before `start`. */
   flutter?: { flavor: string | null; mode: FlutterRunMode; ios: boolean } | undefined;
   /** Resolved `web` run (install when needed, then `run <script>`) and its port. Required for that kind. */
@@ -190,6 +274,10 @@ export interface StartInput {
   claudeBackend?: ClaudeBackendProfile | undefined;
   /** The board card this session works on. */
   cardId?: string | undefined;
+  /** Agent sessions: the account to run as, and who takes over at a limit. */
+  accounts?: SessionAccountPlan | undefined;
+  /** A chat (not tied to a workspace): its folder, project and pin. */
+  chat?: ChatMeta | undefined;
 }
 
 /** Flavored `lib/main_*.dart`, and whether `lib/main.dart` is the only entrypoint. */
@@ -378,9 +466,28 @@ export function codexTestRunArgs(t: TestRunProfile): string[] {
   return out;
 }
 
-/** Relay's tool servers for a coding session (Figma): this repo's proxies with the session's token. */
+/**
+ * The MCP config of a plain Claude session with Relay's agent tools (0600, in the OS temp dir): one stdio server per
+ * tool set, this repo's proxies, which call Relay with the session's token. Passed without `--strict-mcp-config`, so
+ * the user's own MCP servers stay available. No Figma credential is in it.
+ */
+export function writeAgentToolsMcpConfig(p: {
+  figma?: FigmaToolsProfile | undefined;
+  meetings?: MeetingsToolsProfile | undefined;
+  notion?: NotionToolsProfile | undefined;
+  bench?: BenchToolsProfile | undefined;
+}): string {
+  const file = join(tmpdir(), `cockpit-tools-${randomUUID()}.json`);
+  writeFileSync(file, JSON.stringify({ mcpServers: agentToolsServers(p) }), { mode: 0o600 });
+  return file;
+}
+
+/** Relay's tool servers for a coding session (Figma, meetings, Notion, Test Bench): this repo's proxies with the session's token. */
 export function agentToolsServers(p: {
   figma?: FigmaToolsProfile | undefined;
+  meetings?: MeetingsToolsProfile | undefined;
+  notion?: NotionToolsProfile | undefined;
+  bench?: BenchToolsProfile | undefined;
 }): Record<string, McpStdioServer> {
   const serverRoot = serverPackageRoot();
   const servers: Record<string, McpStdioServer> = {};
@@ -388,6 +495,30 @@ export function agentToolsServers(p: {
     servers[FIGMA_MCP_NAME] = {
       ...tsxServer(serverRoot, join(serverRoot, 'src', 'agentTools', 'figmaMcp.ts')),
       env: { FIGMA_RELAY_URL: p.figma.url, FIGMA_SESSION_TOKEN: p.figma.token },
+    };
+  }
+  if (p.meetings) {
+    servers[MEETINGS_MCP_NAME] = {
+      ...tsxServer(serverRoot, join(serverRoot, 'src', 'agentTools', 'meetingsMcp.ts')),
+      env: { MEETINGS_RELAY_URL: p.meetings.url, MEETINGS_SESSION_TOKEN: p.meetings.token },
+    };
+  }
+  if (p.meetings?.relay) {
+    servers[RELAY_MCP_NAME] = {
+      ...tsxServer(serverRoot, join(serverRoot, 'src', 'agentTools', 'relayMcp.ts')),
+      env: { RELAY_RELAY_URL: p.meetings.url, RELAY_SESSION_TOKEN: p.meetings.token },
+    };
+  }
+  if (p.notion) {
+    servers[NOTION_MCP_NAME] = {
+      ...tsxServer(serverRoot, join(serverRoot, 'src', 'agentTools', 'notionMcp.ts')),
+      env: { NOTION_RELAY_URL: p.notion.url, NOTION_SESSION_TOKEN: p.notion.token },
+    };
+  }
+  if (p.bench) {
+    servers[BENCH_MCP_NAME] = {
+      ...tsxServer(serverRoot, join(serverRoot, 'src', 'agentTools', 'benchToolsMcp.ts')),
+      env: { BENCH_RELAY_URL: p.bench.url, BENCH_SESSION_TOKEN: p.bench.token },
     };
   }
   return servers;
@@ -400,7 +531,12 @@ interface McpStdioServer {
 }
 
 /** Which of Relay's tools a session gets, by server: the reads always, the writes only when the user allowed them. */
-function agentToolSets(t: { figmaWrite?: boolean | undefined }) {
+function agentToolSets(t: {
+  figmaWrite?: boolean | undefined;
+  meetingsWrite?: boolean | undefined;
+  notion?: boolean | undefined;
+  bench?: boolean | undefined;
+}) {
   const sets: {
     server: string;
     read: readonly string[];
@@ -415,6 +551,20 @@ function agentToolSets(t: { figmaWrite?: boolean | undefined }) {
       allowWrite: t.figmaWrite,
     });
   }
+  if (t.meetingsWrite !== undefined) {
+    sets.push({
+      server: MEETINGS_MCP_NAME,
+      read: MEETINGS_READ_TOOLS,
+      write: MEETINGS_WRITE_TOOLS,
+      allowWrite: t.meetingsWrite,
+    });
+  }
+  if (t.notion) {
+    sets.push({ server: NOTION_MCP_NAME, read: NOTION_READ_TOOLS, write: [], allowWrite: false });
+  }
+  if (t.bench) {
+    sets.push({ server: BENCH_MCP_NAME, read: BENCH_READ_TOOLS, write: [], allowWrite: false });
+  }
   return sets;
 }
 
@@ -425,7 +575,12 @@ function agentToolSets(t: { figmaWrite?: boolean | undefined }) {
  */
 export function codexAgentToolsArgs(
   servers: Record<string, McpStdioServer>,
-  t: { figmaWrite?: boolean | undefined },
+  t: {
+    figmaWrite?: boolean | undefined;
+    meetingsWrite?: boolean | undefined;
+    notion?: boolean | undefined;
+    bench?: boolean | undefined;
+  },
 ): string[] {
   const out: string[] = [];
   for (const set of agentToolSets(t)) {
@@ -452,10 +607,12 @@ export function codexAgentToolsArgs(
 }
 
 /** agy permission rules for Relay's tools: reads allowed, writes allowed only when the user said so, else denied. */
-export function antigravityAgentToolsPermissions(t: { figmaWrite?: boolean | undefined }): {
-  allow: string[];
-  deny: string[];
-} {
+export function antigravityAgentToolsPermissions(t: {
+  figmaWrite?: boolean | undefined;
+  meetingsWrite?: boolean | undefined;
+  notion?: boolean | undefined;
+  bench?: boolean | undefined;
+}): { allow: string[]; deny: string[] } {
   const allow: string[] = [];
   const deny: string[] = [];
   for (const set of agentToolSets(t)) {
@@ -545,6 +702,94 @@ export function addAntigravityAgentTools(
   };
 }
 
+/** Which of Relay's tool sets a session has, and whether each may write. */
+export interface AgentToolsFlags {
+  config: string;
+  /** Figma bridge tools; `true` = the edit tools too. Unset = no Figma server. */
+  figmaWrite?: boolean | undefined;
+  /** Meetings tools; `true` = link, instant call and schedule too (each asks). Unset = no meetings server. */
+  meetingsWrite?: boolean | undefined;
+  notion?: boolean | undefined;
+  bench?: boolean | undefined;
+  /** The voice assistant's chat: Relay's own lookup and (free) action tools. */
+  relay?: boolean | undefined;
+}
+
+/**
+ * Flags for a Claude session with Relay's tools. Reads never ask (they change nothing). Writes are never pre-approved:
+ * without the session's "Agent may edit Figma" they are blocked here and hidden by
+ * Relay; with it, each call asks the user.
+ */
+export function agentToolsArgs(
+  t: AgentToolsFlags,
+  alsoDenied: readonly string[] = [],
+  alsoAllowed: readonly string[] = [],
+): string[] {
+  const allowed: string[] = [...alsoAllowed];
+  const denied: string[] = [...alsoDenied];
+  if (t.figmaWrite !== undefined) {
+    const tool = (n: string) => `mcp__${FIGMA_MCP_NAME}__${n}`;
+    allowed.push(...FIGMA_READ_TOOLS.map(tool));
+    if (!t.figmaWrite) denied.push(...FIGMA_WRITE_TOOLS.map(tool));
+  }
+  if (t.meetingsWrite !== undefined) {
+    const tool = (n: string) => `mcp__${MEETINGS_MCP_NAME}__${n}`;
+    allowed.push(...MEETINGS_READ_TOOLS.map(tool));
+    if (!t.meetingsWrite) denied.push(...MEETINGS_WRITE_TOOLS.map(tool));
+  }
+  if (t.relay) allowed.push(...RELAY_TOOLS.map((n) => `mcp__${RELAY_MCP_NAME}__${n}`));
+  if (t.notion) allowed.push(...NOTION_READ_TOOLS.map((n) => `mcp__${NOTION_MCP_NAME}__${n}`));
+  if (t.bench) allowed.push(...BENCH_READ_TOOLS.map((n) => `mcp__${BENCH_MCP_NAME}__${n}`));
+  return [
+    '--mcp-config',
+    t.config,
+    ...(allowed.length > 0 ? ['--allowedTools', ...allowed] : []),
+    ...(denied.length > 0 ? ['--disallowedTools', ...denied] : []),
+  ];
+}
+
+/** What a Claude agent session is told about Figma, every time it starts or resumes. */
+export const FIGMA_BRIDGE_ONLY_PROMPT = `For anything about Figma, use only the Figma bridge tools (mcp__${FIGMA_MCP_NAME}__*), which reach the files open with the bridge plugin in Figma desktop. Never use another Figma MCP server or a Figma skill. If the bridge tools are missing, or list no file, say so and ask the user to open the bridge plugin in Figma desktop; do not switch to another Figma tool.`;
+
+/** What a Claude agent session is told about its task checklist, which Relay shows in the sidebar and chat header. */
+export const TASKS_PROMPT = `Task checklist: Relay shows the user your progress from your task tools. Before you start work that has 3 or more steps (for example creating or changing 3 or more files, or carrying out an approved plan), first create one task per step with TaskCreate (load it with ToolSearch if it is deferred). Mark each task in_progress with TaskUpdate when you start it and completed when it is done. Skip this only for quick questions and one-step changes.`;
+
+/**
+ * Flags every plain Claude agent session gets: Relay's tools when it has them, and Figma through the bridge only. The
+ * user's other Figma servers and plugins (official plugin, claude.ai connector) are turned off for the session alone;
+ * their other MCP servers stay.
+ */
+export function claudeAgentArgs(
+  tools: AgentToolsFlags | undefined,
+  /** Agent Reach's command when it is installed (`agentReach.ts`): pasted links are read with it. */
+  reach: string | null = agentReachCommand(),
+): string[] {
+  const settings = {
+    enabledPlugins: Object.fromEntries(OTHER_FIGMA_PLUGINS.map((p) => [p, false])),
+  };
+  // Reading a link never changes anything, so its commands do not ask.
+  const reachAllowed = reach ? [`Bash(${reach}:*)`] : [];
+  return [
+    ...(tools
+      ? agentToolsArgs(tools, OTHER_FIGMA_MCP_SERVERS, reachAllowed)
+      : [
+          '--disallowedTools',
+          ...OTHER_FIGMA_MCP_SERVERS,
+          ...(reachAllowed.length ? ['--allowedTools', ...reachAllowed] : []),
+        ]),
+    '--settings',
+    JSON.stringify(settings),
+    '--append-system-prompt',
+    [
+      FIGMA_BRIDGE_ONLY_PROMPT,
+      TASKS_PROMPT,
+      relayActionsInstruction(),
+      relayCalloutsInstruction(),
+      ...(reach ? [agentReachPrompt(reach)] : []),
+    ].join('\n\n'),
+  ];
+}
+
 function testRunMcpServers(t: TestRunProfile): Record<string, unknown> {
   const serverRoot = serverPackageRoot();
   const script = join(serverRoot, 'src', 'agentTools', 'benchMcp.ts');
@@ -574,40 +819,6 @@ function testRunMcpServers(t: TestRunProfile): Record<string, unknown> {
   return servers;
 }
 
-/** `apps/server`, found from this module whether it runs from `src/` (tsx) or the `dist/` bundle. */
-/**
- * The MCP config of a plain Claude session with the Figma bridge tools (0600, in the OS temp dir): one stdio server,
- * this repo's proxy, which calls Relay with the session's token. Passed without `--strict-mcp-config`, so the user's
- * own MCP servers stay available.
- */
-export function writeFigmaMcpConfig(p: FigmaToolsProfile): string {
-  const serverRoot = serverPackageRoot();
-  const file = join(tmpdir(), `cockpit-figma-${randomUUID()}.json`);
-  const servers = {
-    [FIGMA_MCP_NAME]: {
-      ...tsxServer(serverRoot, join(serverRoot, 'src', 'agentTools', 'figmaMcp.ts')),
-      env: { FIGMA_RELAY_URL: p.url, FIGMA_SESSION_TOKEN: p.token },
-    },
-  };
-  writeFileSync(file, JSON.stringify({ mcpServers: servers }), { mode: 0o600 });
-  return file;
-}
-
-/**
- * Flags for a Claude session with the Figma tools. Reads never ask (they change nothing). Edits are never
- * pre-approved: without "Agent may edit Figma" they are blocked here and hidden by Relay; with it, each call asks.
- */
-export function figmaArgs(config: string, write: boolean): string[] {
-  const tool = (n: string) => `mcp__${FIGMA_MCP_NAME}__${n}`;
-  return [
-    '--mcp-config',
-    config,
-    '--allowedTools',
-    ...FIGMA_READ_TOOLS.map(tool),
-    ...(write ? [] : ['--disallowedTools', ...FIGMA_WRITE_TOOLS.map(tool)]),
-  ];
-}
-
 /**
  * An MCP server that runs one of this repo's TypeScript files: this Node with tsx's CLI file. Not
  * `node_modules/.bin/tsx`: on Windows that is a sh shim next to `tsx.CMD`, and an MCP client starts neither without a
@@ -623,6 +834,7 @@ function tsxServer(serverRoot: string, script: string): { command: string; args:
   return { command: process.execPath, args: [join(dirname(pkgFile), cli), script] };
 }
 
+/** `apps/server`, found from this module whether it runs from `src/` (tsx) or the `dist/` bundle. */
 function serverPackageRoot(): string {
   let dir = dirname(fileURLToPath(import.meta.url));
   for (let i = 0; i < 6; i++) {
@@ -672,8 +884,8 @@ export function commandFor(
   cursorTestModel?: CursorTestModel,
   /** The model a plain agent session starts on (planning). */
   agentModel?: string,
-  /** A plain Claude session with the Figma tools: its MCP config file and whether edits are allowed. */
-  figma?: { config: string; write: boolean },
+  /** A plain Claude session with Relay's tools (Figma, meetings…): its MCP config file and what may write. */
+  tools?: AgentToolsFlags,
   web?: { steps: WebRunStep[]; script: string },
 ): { file: string; args: string[]; title: string } {
   switch (kind) {
@@ -725,7 +937,7 @@ export function commandFor(
           'plan',
           '--permission-prompt-tool',
           'stdio',
-          ...(figma ? figmaArgs(figma.config, figma.write) : []),
+          ...claudeAgentArgs(tools),
         ],
         title: 'Claude',
       };
@@ -814,6 +1026,7 @@ export class SessionManager {
   private readonly pty: NodePtyModule | null;
   private readonly sessions = new Map<string, Live>();
   private readonly timer: NodeJS.Timeout;
+  private readonly shipWatch: ChatShipWatcher;
 
   constructor(
     private readonly log: Logger,
@@ -823,6 +1036,18 @@ export class SessionManager {
     private readonly store: SessionStore | null = null,
   ) {
     this.pty = pty === undefined ? loadNodePty(log) : pty;
+    this.shipWatch = new ChatShipWatcher({
+      now: () => this.now(),
+      setShip: (id, ship) => {
+        const live = this.sessions.get(id);
+        if (live) this.setState(live, { ship });
+      },
+      record: (id, line) => {
+        const live = this.sessions.get(id);
+        if (live) this.record(live, line);
+      },
+    });
+    this.shipWatch.start(() => this.sessions.values());
     this.timer = setInterval(() => this.tick(), 1_000);
     this.timer.unref();
     this.restore();
@@ -848,6 +1073,7 @@ export class SessionManager {
         bytesSinceInput: 0,
         spec: p.spec,
         staleAsks: openAsks(p.events),
+        ...(p.spec.brief ? { pendingBrief: p.spec.brief } : {}),
       });
     }
   }
@@ -901,9 +1127,89 @@ export class SessionManager {
   }
 
   private checkCapacity(): void {
-    const alive = [...this.sessions.values()].filter((s) => s.info.state !== 'exited').length;
-    if (alive >= MAX_SESSIONS)
-      throw new CockpitHostError('too_many_sessions', 'Too many sessions: close one first.', 409);
+    const running = () =>
+      [...this.sessions.values()].filter((s) => s.info.state !== 'exited' && !s.pausing);
+    if (running().length < MAX_SESSIONS) return;
+    // A chat that is not working right now pauses to make room: its conversation resumes on its next message.
+    const idleChat = running()
+      .filter((s) => s.info.chat && s.spec && s.proc && s.info.state !== 'running')
+      .sort(
+        (a, b) =>
+          (a.info.lastOutputAt ?? a.info.startedAt) - (b.info.lastOutputAt ?? b.info.startedAt),
+      )[0];
+    if (idleChat) {
+      this.pause(idleChat.info.id);
+      return;
+    }
+    throw new CockpitHostError('too_many_sessions', 'Too many sessions: close one first.', 409);
+  }
+
+  /**
+   * Stops a kept session's process but keeps the session: the chat stays listed and its conversation resumes on the
+   * next message. A session that is not kept (terminal, run) cannot pause.
+   */
+  pause(id: string): void {
+    const s = this.live(id);
+    if (!s.spec || s.ended) {
+      throw new CockpitHostError('not_pausable', 'Only agent chats can be stopped and kept.', 409);
+    }
+    const proc = s.proc;
+    if (!proc) return;
+    s.pausing = true;
+    stopProcess(proc, () => s.proc === proc);
+  }
+
+  /**
+   * Turns a kept session's Figma edit tools on or off. Claude reads its tools when it starts, so a running agent
+   * stops (as on pause) and its next message resumes the same conversation with the new tools. Refused mid-turn.
+   */
+  setFigmaWrite(id: string, write: boolean): CockpitSession {
+    const s = this.live(id);
+    if (!s.spec || s.ended || !s.spec.figma) {
+      throw new CockpitHostError(
+        'figma_unavailable',
+        'This chat was started without the Figma tools. Start a new Claude chat to use Figma.',
+        409,
+      );
+    }
+    if (s.proc && s.info.state === 'running') {
+      throw new CockpitHostError(
+        'session_busy',
+        'The agent is working: wait for it to finish its turn, then try again.',
+        409,
+      );
+    }
+    if (s.spec.figma.write !== write) {
+      s.spec = { ...s.spec, figma: { ...s.spec.figma, write } };
+      this.persist(s);
+      if (s.proc) this.pause(id);
+    }
+    return s.info;
+  }
+
+  /** Renames a session, changes a chat's project or pin, or marks its finished turn seen. Kept sessions save it at once. */
+  update(id: string, patch: SessionUpdate): CockpitSession {
+    const s = this.live(id);
+    const next: Partial<CockpitSession> = {};
+    if (patch.title !== undefined) next.title = patch.title;
+    if (patch.titleSource !== undefined) next.titleSource = patch.titleSource;
+    // Only a finished turn can be seen: a question still needs an answer, and a working agent has nothing to see yet.
+    if (patch.seen && s.info.waiting && s.info.asking === false) next.seen = true;
+    if (patch.chat) {
+      if (!s.info.chat)
+        throw new CockpitHostError('not_a_chat', 'This session is not a chat.', 409);
+      const merged: Record<string, unknown> = { ...s.info.chat, ...patch.chat };
+      // null / undefined = take the field away (a chat leaves its project).
+      for (const k of Object.keys(merged)) if (merged[k] == null) delete merged[k];
+      next.chat = merged as ChatMeta;
+    }
+    if (patch.ship?.doneAt != null) {
+      if (!s.info.chat)
+        throw new CockpitHostError('not_a_chat', 'This session is not a chat.', 409);
+      next.ship = { prs: s.info.ship?.prs ?? [], ...s.info.ship, doneAt: patch.ship.doneAt };
+    }
+    this.setState(s, next);
+    return s.info;
   }
 
   start(i: StartInput): CockpitSession {
@@ -930,6 +1236,11 @@ export class SessionManager {
             ...(i.claudeBackend && i.kind === 'claude'
               ? { backend: i.claudeBackend.provider }
               : {}),
+            ...(i.figma ? { figma: i.figma } : {}),
+            ...(i.meetings ? { meetings: i.meetings } : {}),
+            ...(i.notion ? { notion: i.notion } : {}),
+            ...(i.bench ? { bench: i.bench } : {}),
+            ...(i.accounts ? { accounts: planWithoutKeys(i.accounts) } : {}),
           }
         : undefined;
     const s: Live = {
@@ -946,6 +1257,10 @@ export class SessionManager {
         cols: i.cols,
         rows: i.rows,
         ...(i.cardId ? { cardId: i.cardId } : {}),
+        ...(i.chat ? { chat: i.chat } : {}),
+        ...(i.accounts?.current.account
+          ? { account: { id: i.accounts.current.account.id, label: i.accounts.current.label } }
+          : {}),
         // Agents start in plan mode; a device test runs without one.
         ...(isConversationKind(i.kind) && ENGINE_CAPS[i.kind].planApproval && !i.testRun
           ? { planning: true }
@@ -956,6 +1271,10 @@ export class SessionManager {
       listeners: new Set(),
       bytesSinceInput: 0,
       ...(spec ? { spec } : {}),
+      ...(i.accounts ? { plan: i.accounts } : {}),
+      ...(i.notionEnv && isConversationKind(i.kind) && !i.testRun
+        ? { notionEnv: i.notionEnv }
+        : {}),
     };
     this.sessions.set(id, s);
     this.persist(s);
@@ -967,21 +1286,49 @@ export class SessionManager {
   /** Starts the program of a session. `resume` continues a kept conversation (`--resume`). */
   private spawn(
     i: StartInput,
-    resume?: { id: string | undefined; mode: ConversationMode | undefined },
+    resume?: {
+      id: string | undefined;
+      mode: ConversationMode | undefined;
+      /** Claude: resume `id` only up to this message, as a new session (an edited prompt). */
+      forkAt?: string | undefined;
+    },
   ): Spawned {
     const cursorTest = i.testRun && i.kind === 'cursor' ? i.testRun : null;
     const agyTest = i.testRun && i.kind === 'antigravity' ? i.testRun : null;
     const codexTest = i.testRun && i.kind === 'codex' ? i.testRun : null;
     const mcpConfig =
       i.testRun && i.kind === 'claude' ? writeTestRunMcpConfig(i.testRun) : undefined;
-    // Figma is for coding sessions; a device test keeps its own strict tool set.
+    // Relay's tools are for coding sessions; a device test keeps its own strict tool set.
     const wantTools =
-      !!i.figma && isConversationKind(i.kind) && ENGINE_CAPS[i.kind].mcp && !i.testRun;
-    const toolFlags = { figmaWrite: i.figma?.write };
-    const figmaConfig =
-      wantTools && i.kind === 'claude' && i.figma ? writeFigmaMcpConfig(i.figma) : undefined;
+      (i.figma || i.meetings || i.notion || i.bench) &&
+      isConversationKind(i.kind) &&
+      ENGINE_CAPS[i.kind].mcp &&
+      !i.testRun;
+    const toolFlags = {
+      figmaWrite: i.figma?.write,
+      meetingsWrite: i.meetings?.write,
+      relay: !!i.meetings?.relay,
+      notion: !!i.notion,
+      bench: !!i.bench,
+    };
+    const toolsConfig =
+      wantTools && i.kind === 'claude'
+        ? writeAgentToolsMcpConfig({
+            figma: i.figma,
+            meetings: i.meetings,
+            notion: i.notion,
+            bench: i.bench,
+          })
+        : undefined;
     const toolServers =
-      wantTools && i.kind !== 'claude' ? agentToolsServers({ figma: i.figma }) : null;
+      wantTools && i.kind !== 'claude'
+        ? agentToolsServers({
+            figma: i.figma,
+            meetings: i.meetings,
+            notion: i.notion,
+            bench: i.bench,
+          })
+        : null;
     // agy only reads them from the workspace: added for the session, taken out again in cleanup.
     const agyTools =
       toolServers && i.kind === 'antigravity' ? addAntigravityAgentTools(i.cwd, toolServers) : null;
@@ -994,7 +1341,7 @@ export class SessionManager {
       i.flutter,
       cursorTest?.cursorModel,
       i.model,
-      figmaConfig && i.figma ? { config: figmaConfig, write: i.figma.write } : undefined,
+      toolsConfig ? { config: toolsConfig, ...toolFlags } : undefined,
       i.web,
     );
     if (agyTest) {
@@ -1011,8 +1358,10 @@ export class SessionManager {
     }
     if (resume && i.kind === 'claude') {
       const at = cmd.args.indexOf('--permission-mode');
-      if (at >= 0 && resume.mode) cmd.args[at + 1] = resume.mode;
+      if (at >= 0 && resume.mode) cmd.args[at + 1] = claudeCliMode(resume.mode);
       if (resume.id) cmd.args.push('--resume', resume.id);
+      if (resume.id && resume.forkAt)
+        cmd.args.push('--resume-session-at', resume.forkAt, '--fork-session');
     }
     const cwd = cursorTest
       ? writeCursorTestRunDir(cursorTest)
@@ -1022,6 +1371,14 @@ export class SessionManager {
     const testDir = cursorTest ?? agyTest;
     // flutter and fvm are `.bat` launchers on Windows, which ConPTY cannot start directly.
     const ptyCmd = ptySpec(cmd.file, cmd.args);
+    // An agent runs as its session's account: that account's login home (or key) on top of the session env.
+    const run = i.accounts?.current.account;
+    // The Notion connection of Settings, for command-line Notion tools (`nts`); a device test gets none.
+    const notionVars = isConversationKind(i.kind) && !i.testRun ? notionEnvVars(i.notionEnv) : {};
+    const agentEnv = (base: Record<string, string>): Record<string, string> =>
+      run && isConversationKind(i.kind)
+        ? (accountEnv(i.kind, run, { ...base, ...notionVars }) as Record<string, string>)
+        : { ...base, ...notionVars };
     let proc: NodePtyProcess;
     try {
       proc =
@@ -1030,7 +1387,7 @@ export class SessionManager {
               file: cmd.file,
               args: cmd.args,
               cwd,
-              env: sessionEnv(),
+              env: agentEnv(sessionEnv()),
               ...(i.model ? { model: i.model } : {}),
               ...(codexTest
                 ? { startMode: 'acceptEdits' as const, readOnly: true }
@@ -1044,7 +1401,7 @@ export class SessionManager {
                 file: cmd.file,
                 args: cmd.args,
                 cwd,
-                env: sessionEnv(),
+                env: agentEnv(sessionEnv()),
                 ...(i.model ? { model: i.model } : {}),
                 ...(agyTest
                   ? { startMode: 'acceptEdits' as const, fixedSettings: ANTIGRAVITY_TEST_SETTINGS }
@@ -1061,7 +1418,7 @@ export class SessionManager {
                   file: cmd.file,
                   args: cmd.args,
                   cwd,
-                  env: sessionEnv(),
+                  env: agentEnv(sessionEnv()),
                   ...(i.model ? { model: i.model } : {}),
                   ...(cursorTest
                     ? { startMode: 'acceptEdits' as const }
@@ -1091,7 +1448,9 @@ export class SessionManager {
                       file: cmd.file,
                       args: cmd.args,
                       cwd: i.cwd,
-                      env: i.claudeBackend ? claudeBackendEnv(i.claudeBackend) : sessionEnv(),
+                      env: i.claudeBackend
+                        ? { ...claudeBackendEnv(i.claudeBackend), ...notionVars }
+                        : agentEnv(sessionEnv()),
                       ...(i.model ? { model: i.model } : {}),
                       ...(i.execModel ? { execModel: i.execModel } : {}),
                       ...(i.execEffort ? { execEffort: i.execEffort } : {}),
@@ -1110,7 +1469,7 @@ export class SessionManager {
       if (testDir) rmSync(cwd, { recursive: true, force: true });
       agyTools?.cleanup();
       if (mcpConfig) rmSync(mcpConfig, { force: true });
-      if (figmaConfig) rmSync(figmaConfig, { force: true });
+      if (toolsConfig) rmSync(toolsConfig, { force: true });
       if (i.testRun?.web) rmSync(webRunDir(i.testRun.runId), { recursive: true, force: true });
       throw new CockpitHostError(
         'spawn_failed',
@@ -1126,9 +1485,9 @@ export class SessionManager {
         if (testDir) rmSync(cwd, { recursive: true, force: true });
         // Relay's servers come out of the workspace's agy config; the user's own entries stay.
         agyTools?.cleanup();
-        // So does the Claude one's MCP config.
+        // So does the Claude one's MCP config (its tokens die with the session in Relay too).
         if (mcpConfig) rmSync(mcpConfig, { force: true });
-        if (figmaConfig) rmSync(figmaConfig, { force: true });
+        if (toolsConfig) rmSync(toolsConfig, { force: true });
         // The web test's browser folder: its guard and screenshots (evidence was copied on each mark).
         if (i.testRun?.web) rmSync(webRunDir(i.testRun.runId), { recursive: true, force: true });
       },
@@ -1139,13 +1498,24 @@ export class SessionManager {
     const proc = spawned.proc;
     s.proc = proc;
     if (isConversation(proc)) {
-      proc.onStatus(({ working, waiting }) =>
-        this.setState(s, { state: working ? 'running' : 'idle', waiting }),
-      );
+      proc.onStatus(({ working, waiting, asking }) => {
+        if (s.proc !== proc) return;
+        // `seen` belongs to one finished turn: a question, or any turn not finished, starts unseen again.
+        const seen = waiting && !asking && s.info.seen === true;
+        this.setState(s, { state: working ? 'running' : 'idle', waiting, asking, seen });
+        // A switch asked for "after this turn" happens once the agent stops working.
+        if (!working && s.pendingSwitch) {
+          const req = s.pendingSwitch;
+          delete s.pendingSwitch;
+          queueMicrotask(() => this.applySwitch(s, req, 'manual'));
+        }
+      });
       if (s.spec) {
         proc.onResumeId((resumeId) => {
           if (!s.spec || s.spec.resumeId === resumeId) return;
           s.spec = { ...s.spec, resumeId };
+          // In the log too: each prompt version keeps the thread it runs on (`promptBranches.ts`).
+          this.record(s, eventLine({ k: 'thread', kind: s.spec.kind, id: resumeId }, this.now()));
           this.persist(s);
         });
         proc.onMode((mode) => {
@@ -1161,6 +1531,7 @@ export class SessionManager {
       // Ignore a process that was replaced (a restart of a kept session).
       if (s.proc !== proc) return;
       watchUrl?.(data);
+      if (isConversation(proc)) this.watchLimit(s, data);
       s.bytesSinceInput += data.length;
       const wasIdle = s.info.state !== 'running';
       s.info = { ...s.info, lastOutputAt: this.now() };
@@ -1173,6 +1544,7 @@ export class SessionManager {
       spawned.cleanup();
       if (s.proc !== proc) return;
       s.proc = null;
+      delete s.pausing;
       this.setState(s, {
         state: 'exited',
         waiting: false,
@@ -1260,9 +1632,21 @@ export class SessionManager {
         execEffort: spec.execEffort,
         execSwitch: spec.execSwitch,
         planPermissions: spec.planPermissions,
+        // The same tools and tokens as at start: the resumed conversation keeps using them.
+        figma: spec.figma,
+        meetings: spec.meetings,
+        notion: spec.notion,
+        bench: spec.bench,
+        notionEnv: s.notionEnv,
+        accounts: this.reviveAccounts(s),
       },
-      { id: spec.resumeId, mode: spec.mode },
+      { id: spec.resumeId, mode: spec.mode, forkAt: spec.forkAt },
     );
+    // The fork is made: from here on the new session id is the one to resume.
+    if (spec.forkAt) {
+      const { forkAt: _f, ...kept } = spec;
+      s.spec = kept;
+    }
     const { restorable: _r, ...rest } = s.info;
     s.info = { ...rest, state: 'idle', waiting: false, exitCode: null };
     this.wire(s, spawned);
@@ -1273,6 +1657,14 @@ export class SessionManager {
 
   list(): CockpitSession[] {
     return [...this.sessions.values()].map((s) => s.info).sort((a, b) => a.startedAt - b.startedAt);
+  }
+
+  /** Agent sessions kept on disk, with how they resume (chat storage reads their transcripts). */
+  kept(): { info: CockpitSession; spec: PersistedSpec }[] {
+    const out: { info: CockpitSession; spec: PersistedSpec }[] = [];
+    for (const s of this.sessions.values())
+      if (s.spec && !s.ended) out.push({ info: s.info, spec: s.spec });
+    return out;
   }
 
   private live(id: string): Live {
@@ -1290,7 +1682,284 @@ export class SessionManager {
     if (s.info.waiting && !isConversation(proc)) {
       this.setState(s, { waiting: false });
     }
-    for (const d of this.settleStale(s, data) ?? [data]) proc.write(d);
+    // Whatever comes back from this input is a new turn the user has not seen yet.
+    if (s.info.seen) this.setState(s, { seen: false });
+    for (const d of this.settleStale(s, data) ?? [data]) {
+      const out = this.notePrompt(s, d);
+      if (out !== null) proc.write(out);
+    }
+  }
+
+  /**
+   * A prompt is remembered (sent again to whoever takes over after a limit), and after a change of agent the first
+   * one carries the handoff brief. A simulated limit (`RELAY_SIMULATE_LIMIT`) fails the turn here, like the CLI would.
+   */
+  private notePrompt(s: Live, data: string): string | null {
+    if (!isConversationKind(s.info.kind) || !data.startsWith('{')) return data;
+    let cmd: ConversationCommand | null = null;
+    try {
+      const parsed = ConversationCommandSchema.safeParse(JSON.parse(data));
+      if (parsed.success) cmd = parsed.data;
+    } catch {
+      return data;
+    }
+    if (cmd?.type !== 'prompt') return data;
+    // The checkpoint before this prompt goes in the log just ahead of it; the agent only gets the message.
+    const { checkpoint: cp, ...prompt } = cmd;
+    if (cp) this.record(s, eventLine({ k: 'checkpoint', n: cp.n, head: cp.head }, this.now()));
+    if (cp) data = JSON.stringify(prompt);
+    s.lastPrompt = cmd.text;
+    const sim = simulatedLimit(rungKey(s.plan?.current ?? { kind: s.info.kind, label: '' }));
+    if (sim) {
+      this.record(s, eventLine({ k: 'user', text: cmd.text }, this.now()));
+      queueMicrotask(() =>
+        this.record(s, eventLine({ k: 'turn', outcome: 'failed', message: sim }, this.now())),
+      );
+      return null;
+    }
+    if (!s.pendingBrief) return data;
+    const text = `${s.pendingBrief}\n\n---\n\n${cmd.text}`;
+    delete s.pendingBrief;
+    if (s.spec?.brief) {
+      const { brief: _b, ...kept } = s.spec;
+      s.spec = kept;
+      this.persist(s);
+    }
+    return JSON.stringify({ ...prompt, text });
+  }
+
+  /** Watches a conversation's output for a failed turn that is a spent limit. */
+  private watchLimit(s: Live, data: string): void {
+    const text = (s.lineBuf ?? '') + data;
+    const lines = text.split('\n');
+    s.lineBuf = lines.pop() ?? '';
+    if (s.lineBuf.length > 64 * 1024) s.lineBuf = '';
+    for (const line of lines) {
+      if (line.includes('"k":"tasks"')) {
+        this.watchTasks(s, line);
+        continue;
+      }
+      if (s.info.chat && (line.includes('"k":"tool') || line.includes('"k":"turn"'))) {
+        this.shipWatch.onLine(s, line);
+      }
+      if (line.includes('"k":"context"')) {
+        this.watchContext(s, line);
+        continue;
+      }
+      if (line.includes('"k":"turn"') && !line.includes('"failed"')) {
+        queueMicrotask(() => this.estimateContext(s));
+      }
+      if (!line.includes('"turn"') || !line.includes('"failed"')) continue;
+      let e: { k?: string; outcome?: string; message?: string };
+      try {
+        e = JSON.parse(line) as typeof e;
+      } catch {
+        continue;
+      }
+      if (e.k !== 'turn' || e.outcome !== 'failed') continue;
+      const hit = classifyLimit(e.message);
+      if (hit) queueMicrotask(() => this.onLimit(s, hit.resetsAt, e.message));
+    }
+  }
+
+  /** A context event: the session row keeps the latest fill, for the chat list. */
+  private watchContext(s: Live, line: string): void {
+    let e: ConversationEvent;
+    try {
+      e = JSON.parse(line) as ConversationEvent;
+    } catch {
+      return;
+    }
+    if (e.k !== 'context' || e.window <= 0) return;
+    if (!e.estimated) s.contextReported = true;
+    const next = { used: e.used, window: e.window, estimated: e.estimated };
+    if (JSON.stringify(s.info.context ?? null) === JSON.stringify(next)) return;
+    this.setState(s, { context: next });
+  }
+
+  /**
+   * After a turn of an engine that reports no tokens (Cursor, Antigravity; Codex while its log has none), the fill is
+   * estimated from the conversation's text and written to the document like a reported one.
+   */
+  private estimateContext(s: Live): void {
+    if (!s.spec || s.contextReported || s.info.kind === 'claude') return;
+    if (!isConversationKind(s.info.kind)) return;
+    const events = parseEventLines(s.ring.since(0).data);
+    const used = estimateContextTokens(events);
+    const window = contextWindowFor(s.info.kind, s.spec.model);
+    this.record(s, eventLine(contextEvent(used, window, true), this.now()));
+    this.setState(s, { context: { used, window, estimated: true } });
+  }
+
+  /** A task checklist event: the session row keeps its counts until the next list replaces them. */
+  private watchTasks(s: Live, line: string): void {
+    let e: ConversationEvent;
+    try {
+      e = JSON.parse(line) as ConversationEvent;
+    } catch {
+      return;
+    }
+    if (e.k !== 'tasks') return;
+    const tasks = summarizeTasks(e.items);
+    const was = s.info.tasks;
+    if (JSON.stringify(was ?? null) === JSON.stringify(tasks)) return;
+    if (tasks) {
+      this.setState(s, { tasks });
+    } else {
+      const { tasks: _gone, ...rest } = s.info;
+      s.info = rest;
+      this.setState(s, {});
+    }
+  }
+
+  private ref(step: SessionLadderStep): SessionAgentRef {
+    return { kind: step.kind, ...(step.account ? { id: step.account.id } : {}), label: step.label };
+  }
+
+  /** The account answering hit its limit: note it, then hand over (auto), ask, or stop (off). */
+  private onLimit(s: Live, resetsAt: number | undefined, message: string | undefined): void {
+    const plan = s.plan ?? this.reviveAccounts(s);
+    if (!plan || !s.spec) return;
+    const cur = plan.current;
+    (s.spent ??= new Set()).add(rungKey(cur));
+    const limits = [
+      ...(s.info.limits ?? []),
+      { id: rungKey(cur), at: this.now(), ...(resetsAt ? { resetsAt } : {}) },
+    ].slice(-20);
+    this.setState(s, { limits });
+    // Ask mode names the next rung too: the limit line offers it as a button.
+    const next = plan.autoSwitch === 'off' ? null : nextRung(plan, s.spent);
+    this.record(
+      s,
+      eventLine(
+        {
+          k: 'limit',
+          from: this.ref(cur),
+          ...(resetsAt ? { resetsAt } : {}),
+          next: next ? this.ref(next) : null,
+          mode: plan.autoSwitch,
+          ...(message ? { message: message.slice(0, 300) } : {}),
+        },
+        this.now(),
+      ),
+    );
+    if (!next || plan.autoSwitch !== 'auto') return;
+    const ladder = plan.ladder.filter((r) => rungKey(r) !== rungKey(next));
+    this.applySwitch(
+      s,
+      { to: next, plan: { ...plan, current: next, ladder }, when: 'now' },
+      'limit',
+      resetsAt,
+    );
+  }
+
+  /** The account plan to restart with: the live one (with keys), else the one kept on disk (no keys). */
+  private reviveAccounts(s: Live): SessionAccountPlan | undefined {
+    const plan = s.plan ?? s.spec?.accounts;
+    if (plan?.current.account?.method === 'apiKey' && !plan.current.account.key) {
+      throw new CockpitHostError(
+        'session_exited',
+        'This session ran on an API-key account, whose key is not kept on disk. Switch it to another account to continue.',
+        409,
+      );
+    }
+    return plan;
+  }
+
+  /** Moves an agent session to another account or agent (the user's pick, or the ladder after a limit). */
+  switchAgent(id: string, req: SessionSwitchRequest): CockpitSession {
+    const s = this.live(id);
+    if (!s.spec || s.ended || !isConversationKind(s.info.kind)) {
+      throw new CockpitHostError('validation', 'Only a kept agent session can change agent.', 422);
+    }
+    if (s.proc && s.info.state === 'running' && req.when === 'after_turn') {
+      s.pendingSwitch = req;
+      return s.info;
+    }
+    this.applySwitch(s, req, 'manual');
+    return s.info;
+  }
+
+  private applySwitch(
+    s: Live,
+    req: SessionSwitchRequest,
+    reason: 'limit' | 'manual',
+    resetsAt?: number,
+  ): void {
+    const spec = s.spec;
+    if (!spec || s.ended) return;
+    const fromKind = spec.kind;
+    const from = s.plan?.current ?? spec.accounts?.current ?? { kind: fromKind, label: fromKind };
+    const to = req.to;
+    const sameKind = to.kind === fromKind;
+    // The old process goes; its exit is ignored (`s.proc !== proc`).
+    const old = s.proc;
+    s.proc = null;
+    if (old) stopProcess(old, () => false);
+    const resumed = sameKind && carryTranscript(to.kind, from.account, to.account, spec.resumeId);
+    const brief = resumed ? undefined : handoffBrief(s.ring.since(0).data, from.label, reason);
+    // A new agent keeps nothing of the old one's model or resume id; the same agent keeps both.
+    const {
+      resumeId: _r,
+      model: _m,
+      execModel: _e,
+      execEffort: _x,
+      execSwitch: _w,
+      ...rest
+    } = spec;
+    s.spec = {
+      ...(sameKind ? spec : rest),
+      kind: to.kind,
+      ...(resumed ? {} : { resumeId: undefined }),
+      accounts: planWithoutKeys(req.plan),
+    };
+    if (!resumed) delete s.spec.resumeId;
+    s.plan = req.plan;
+    if (brief) s.pendingBrief = brief;
+    const { restorable: _gone, ...info } = s.info;
+    s.info = {
+      ...info,
+      kind: to.kind,
+      state: 'idle',
+      waiting: false,
+      exitCode: null,
+      restorable: true,
+      ...(to.account ? { account: { id: to.account.id, label: to.label } } : {}),
+    };
+    if (!to.account) delete s.info.account;
+    this.record(
+      s,
+      eventLine(
+        {
+          k: 'handoff',
+          from: this.ref(from),
+          to: this.ref(to),
+          reason,
+          ...(resetsAt ? { resetsAt } : {}),
+          ...(brief ? { brief } : {}),
+          resumed,
+        },
+        this.now(),
+      ),
+    );
+    this.persist(s);
+    this.emit(s, { t: 'state', session: s.info });
+    this.log.info(
+      { id: s.info.id, from: rungKey(from), to: rungKey(to), reason },
+      'cockpit session switched',
+    );
+    // After a limit the work goes on at once: the new agent gets the message that failed.
+    if (reason === 'limit' && s.lastPrompt) {
+      const prompt = s.lastPrompt;
+      try {
+        this.input(s.info.id, JSON.stringify({ type: 'prompt', text: prompt }));
+      } catch (e) {
+        this.record(
+          s,
+          `${JSON.stringify({ k: 'notice', level: 'error', text: `Could not start ${to.label}: ${(e as Error).message}` })}\n`,
+        );
+      }
+    }
   }
 
   /**
@@ -1307,21 +1976,186 @@ export class SessionManager {
     } catch {
       return null;
     }
-    const done = (id: string, outcome: string) =>
-      this.record(s, `${JSON.stringify({ k: 'ask_done', id, outcome })}\n`);
+    const done = (
+      id: string,
+      outcome: Extract<ConversationEvent, { k: 'ask_done' }>['outcome'],
+      answers?: Record<string, string>,
+    ) =>
+      this.record(
+        s,
+        eventLine({ k: 'ask_done', id, outcome, ...(answers ? { answers } : {}) }, this.now()),
+      );
     if (cmd?.type === 'answer') {
       const ask = open.get(cmd.id);
       if (!ask) return null;
       open.delete(cmd.id);
       const reply = staleReply(ask, cmd);
-      done(cmd.id, reply.outcome);
+      done(cmd.id, reply.outcome, reply.outcome === 'answered' ? cmd.answers : undefined);
       return reply.commands.map((c) => JSON.stringify(c));
     }
     if (cmd?.type === 'prompt') {
-      for (const id of open.keys()) done(id, 'cancelled');
-      open.clear();
+      // A Relay question card stays open across other messages, as it does before a restart.
+      for (const [id, ask] of open) {
+        if (ask.tool === BLOCK_QUESTIONS_TOOL) continue;
+        done(id, 'cancelled');
+        open.delete(id);
+      }
     }
     return null;
+  }
+
+  // ── prompt versions: edit a prompt, switch between its versions (`promptBranches.ts`)
+
+  /** The session's whole log as events: the copy on disk for a kept session (the ring may have dropped its start). */
+  private eventsOf(s: Live): ConversationEvent[] {
+    const kept = s.spec && !s.ended && this.store ? this.store.readEvents(s.info.id) : '';
+    return parseEventLines(kept || s.ring.since(0).data);
+  }
+
+  private branchable(s: Live): PersistedSpec {
+    if (!s.spec || s.ended || !isConversationKind(s.info.kind)) {
+      throw new CockpitHostError(
+        'validation',
+        'Only a kept agent chat can edit its messages.',
+        422,
+      );
+    }
+    return s.spec;
+  }
+
+  /** The checkpoint a files choice goes back to: before the prompt at `turn`, else how the version shown was left. */
+  private filesTarget(tree: BranchTree, turn: number | undefined): TurnCheckpoint | null {
+    if (turn === undefined) return tree.tail.end;
+    const t = turnAt(tree, turn);
+    return t ? t.versions[t.active]!.start : null;
+  }
+
+  /** How the working copy compares with the point an edit (or the first message after a switch) goes back to. */
+  async branchCheck(id: string, req: SessionBranchCheck): Promise<BranchFilesCheck> {
+    const s = this.live(id);
+    const spec = this.branchable(s);
+    const tree = buildBranches(this.eventsOf(s));
+    if (req.turn !== undefined && !turnAt(tree, req.turn)) {
+      throw new CockpitHostError('validation', 'That message is not in this conversation.', 422);
+    }
+    const none: BranchFilesCheck = {
+      available: false,
+      dirty: false,
+      dropped: 0,
+      restored: 0,
+      pushed: false,
+      canReset: false,
+      branch: null,
+    };
+    // A chat's folder is not a workspace: it has no checkpoints.
+    if (s.info.chat) return none;
+    return checkFiles(spec.cwd, spec.wsId, this.filesTarget(tree, req.turn)).catch(() => none);
+  }
+
+  /**
+   * An edit of a prompt (its new text follows as a normal message), a switch to another version of it, or only the files
+   * of the version shown. A running turn stops first. Claude forks its own session at the prompt; the other agents start
+   * a fresh thread told about the conversation before it. Each version keeps its thread, so a switch continues it.
+   */
+  async branch(id: string, req: SessionBranchRequest): Promise<CockpitSession> {
+    const s = this.live(id);
+    const spec = this.branchable(s);
+    const workspace = !s.info.chat;
+    const tree = buildBranches(this.eventsOf(s));
+    if (req.op === 'files') {
+      if (req.files !== 'keep' && workspace)
+        await applyFiles(spec.cwd, spec.wsId, tree.tail.end, req.files);
+      return s.info;
+    }
+    const t = turnAt(tree, req.turn);
+    if (!t)
+      throw new CockpitHostError('validation', 'That message is not in this conversation.', 422);
+    if (req.op === 'switch') {
+      if (req.version > t.versions.length)
+        throw new CockpitHostError('validation', 'That version does not exist.', 422);
+      if (req.version === t.active + 1) return s.info;
+    }
+    if (req.op === 'edit' && req.files !== 'keep' && !workspace) {
+      throw new CockpitHostError('validation', 'A chat has no workspace files to bring back.', 422);
+    }
+    this.stopForBranch(s);
+    // How the version shown leaves the files, so switching back to it can bring them back.
+    if (workspace) {
+      try {
+        const n = await checkpoint(spec.cwd, spec.wsId);
+        const head = await headOf(spec.cwd);
+        this.record(s, eventLine({ k: 'checkpoint', n, head, end: true }, this.now()));
+      } catch (e) {
+        this.log.warn({ id, err: (e as Error).message }, 'checkpoint before a prompt edit failed');
+      }
+    }
+    if (req.op === 'edit') {
+      if (req.files !== 'keep') {
+        await applyFiles(spec.cwd, spec.wsId, t.versions[t.active]!.start, req.files);
+      }
+      const ctx = contextBefore(tree, req.turn);
+      // Logs from before thread events: the session's one resume id is the thread.
+      const thread =
+        ctx.thread ??
+        (!tree.threads && spec.resumeId ? { kind: spec.kind, id: spec.resumeId } : null);
+      const { resumeId: _r, forkAt: _f, brief: _b, ...rest } = spec;
+      if (spec.kind === 'claude' && thread?.kind === 'claude' && ctx.msg) {
+        s.spec = { ...rest, resumeId: thread.id, forkAt: ctx.msg };
+      } else {
+        const brief = ctx.events.some((e) => e.k === 'user') ? editBrief(ctx.events) : undefined;
+        s.spec = { ...rest, ...(brief ? { brief } : {}) };
+        if (brief) s.pendingBrief = brief;
+      }
+      const version = t.versions.length + 1;
+      this.record(s, eventLine({ k: 'branch', turn: req.turn, version, of: version }, this.now()));
+    } else {
+      this.record(
+        s,
+        eventLine(
+          { k: 'branch', turn: req.turn, version: req.version, of: t.versions.length },
+          this.now(),
+        ),
+      );
+      // The version now shown goes on in its own thread; one never reported starts fresh, told what came before.
+      const after = buildBranches(this.eventsOf(s));
+      const thread = pathThread(after);
+      const { resumeId: _r, forkAt: _f, brief: _b, ...rest } = spec;
+      if (thread && thread.kind === spec.kind) {
+        s.spec = { ...rest, resumeId: thread.id };
+      } else {
+        const events = activePath(after).events;
+        const brief = events.some((e) => e.k === 'user') ? editBrief(events) : undefined;
+        s.spec = { ...rest, ...(brief ? { brief } : {}) };
+        if (brief) s.pendingBrief = brief;
+      }
+    }
+    this.persist(s);
+    this.emit(s, { t: 'state', session: s.info });
+    this.log.info({ id, op: req.op, turn: req.turn }, 'cockpit prompt version');
+    return s.info;
+  }
+
+  /** The agent stops for a version change: its turn ends as stopped, open asks close, the next message starts it again. */
+  private stopForBranch(s: Live): void {
+    const old = s.proc;
+    const running = s.info.state === 'running';
+    s.proc = null;
+    if (old) stopProcess(old, () => false);
+    if (running && old) this.record(s, eventLine({ k: 'turn', outcome: 'stopped' }, this.now()));
+    for (const askId of openAsks(s.ring.since(0).data).keys()) {
+      this.record(s, eventLine({ k: 'ask_done', id: askId, outcome: 'cancelled' }, this.now()));
+    }
+    s.staleAsks?.clear();
+    delete s.pendingBrief;
+    delete s.pendingSwitch;
+    const { restorable: _r, ...info } = s.info;
+    s.info = {
+      ...info,
+      state: 'idle',
+      waiting: false,
+      exitCode: null,
+      restorable: true,
+    };
   }
 
   resize(id: string, cols: number, rows: number): void {
@@ -1338,7 +2172,11 @@ export class SessionManager {
       this.store?.remove(id);
       if (s.info.restorable) s.info = { ...s.info, restorable: false };
     }
-    if (!s.proc) {
+    // A chat is deleted at once: it leaves the list now, its process stops behind it (its exit is not watched).
+    if (!s.proc || s.info.chat) {
+      const proc = s.proc;
+      s.proc = null;
+      if (proc) stopProcess(proc, () => false);
       this.emit(s, { t: 'exit', exitCode: s.info.exitCode });
       this.sessions.delete(id);
       return;

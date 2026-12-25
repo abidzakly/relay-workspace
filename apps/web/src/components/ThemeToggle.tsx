@@ -21,8 +21,17 @@ function Orb({ dark }: { dark: boolean }) {
   );
 }
 
-/** Compact text toggle for tight bars: `● Wake`. Cycles Wake, Dream, Auto (same order as the `t` key). */
-export function ThemeToggle({ className }: { className?: string }) {
+/**
+ * Compact text toggle for tight bars: `● Wake`. Cycles Wake, Dream, Auto (same order as the `t` key). `iconOnly`
+ * drops the word (a folded rail); the name stays in its label and tooltip.
+ */
+export function ThemeToggle({
+  className,
+  iconOnly = false,
+}: {
+  className?: string;
+  iconOnly?: boolean;
+}) {
   const theme = useUiStore((s) => s.theme);
   const setTheme = useUiStore((s) => s.setTheme);
   const { t, label } = useThemeLabel();
@@ -34,12 +43,13 @@ export function ThemeToggle({ className }: { className?: string }) {
       aria-label={t('shell.theme.current', { name: label(theme) })}
       onClick={() => setTheme(nextTheme(theme))}
       className={cn(
-        'tactile inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 type-micro text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring',
+        'tactile inline-flex h-8 items-center gap-1.5 rounded-full type-micro text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring',
+        iconOnly ? 'w-8 justify-center' : 'px-2.5',
         className,
       )}
     >
       <Orb dark={resolveDark(theme)} />
-      {label(theme)}
+      {!iconOnly && label(theme)}
     </button>
   );
 }

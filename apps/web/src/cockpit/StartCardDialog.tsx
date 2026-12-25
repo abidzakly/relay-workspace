@@ -1,7 +1,8 @@
 import { ListPlus, Rocket, Sparkles } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isSafeBranchName, type Workspace, type AgentKind } from '@relay/shared';
+import { AiInfo } from '@/components/AiInfo';
 import { agentOptions, useInstalledAgents } from '@/lib/agentPicker';
 import { PickRow, PickTag } from '@/components/PickRow';
 import { Button } from '@/components/ui/button';
@@ -30,14 +31,28 @@ import {
   briefAttachments,
   CardBrief,
   EMPTY_BRIEF,
-  figmaLinkProblem,
+  briefFigmaProblem,
+  figmaRequest,
   figmaWriteRequest,
+  notionRequest,
   type Brief,
 } from './CardBrief';
+import { useNotionProblems } from '@/components/notion/NotionDocsField';
 import { BranchFix } from './BranchFix';
 import { DirtyTreePanel } from './DirtyTreePanel';
 import { StartProgress } from './StartProgress';
-import { branchOverrideFor, readDraft, writeDraft } from './startDraft';
+import { GrillToggle } from './GrillToggle';
+import {
+  branchOverrideFor,
+  clearStartDraft,
+  draftBriefIsEmpty,
+  loadCardDraftFiles,
+  readStartDraft,
+  toDraftBrief,
+  writeStartDraft,
+  type StartDraft,
+} from './startDraft';
+import { revokePreviews } from './attachments';
 import { ExistingBranchPrompt } from './ExistingBranchPrompt';
 import { RunningSessionPrompt, runningCardSession, sessionHref } from './RunningSessionPrompt';
 import { useNavigate } from 'react-router';
@@ -73,6 +88,8 @@ export function StartCardDialog({
   const enqueue = useEnqueueCardStart();
   const insert = useInsertBefore();
   const [mode, setMode] = useState<OrderMode>('branch');
+  /** "Grill me first": off on a fresh start, kept in the card's draft once turned on. */
+  const [grill, setGrill] = useState(false);
   const [targetCardId, setTargetCardId] = useState<string | null>(null);
   // Whichever start this order uses: its error and pending state drive the panels below.
   const start = mode === 'after' ? enqueue : mode === 'before' ? insert : direct;
@@ -90,6 +107,7 @@ export function StartCardDialog({
   const card = allCards?.find((c) => c.id === cardId) ?? null;
   const resuming = /in progress/i.test(card?.status ?? '');
   const [brief, setBrief] = useState<Brief>(EMPTY_BRIEF);
+  const [notionProblem] = useNotionProblems([brief.notion ?? []]);
   const [encoding, setEncoding] = useState(false);
   const [encodeError, setEncodeError] = useState<string | null>(null);
   /** The id of the start in flight, for its live steps. */
@@ -101,42 +119,168 @@ export function StartCardDialog({
   const [branchOverride, setBranchOverride] = useState<string | null>(null);
   const branchOk = branchOverride === null || isSafeBranchName(branchOverride);
   const branch = branchOverride ?? card?.branchName ?? '';
-  // Instructions and files belong to one card. Typed instructions come back from the card's draft.
+  /** The card's saved draft, read on arrival: the effects below take their fields from it. */
+  const restore = useRef<{ cardId: string; draft: StartDraft } | null>(null);
+  /** The card whose draft is fully back (files included): saving waits for it, or it would save an empty start. */
+  const [restoredFor, setRestoredFor] = useState<string | null>(null);
+  const [restoringFiles, setRestoringFiles] = useState(false);
+  const [hasDraft, setHasDraft] = useState(false);
+  /** A save not yet written (typing debounce): written when the dialog closes. */
+  const pendingSave = useRef<(() => void) | null>(null);
+  /** The restored base still has to be found in the workspace's branches. */
+  const checkBase = useRef(false);
+  const draftOf = (id: string | null | undefined) =>
+    id && restore.current?.cardId === id ? restore.current.draft : null;
+
+  // Everything belongs to one card: it comes back from the card's draft (files load from IndexedDB).
   useEffect(() => {
-    setBrief(cardId ? { ...EMPTY_BRIEF, extraPrompt: readDraft(cardId) } : EMPTY_BRIEF);
     setEncodeError(null);
     setProgressId(null);
     setStatusError(null);
+    setRestoredFor(null);
+    setRestoringFiles(false);
+    const d = open && cardId ? readStartDraft(cardId) : null;
+    restore.current = d && cardId ? { cardId, draft: d } : null;
+    setHasDraft(!!d);
+    setBrief(d ? { ...EMPTY_BRIEF, ...d.brief, files: [] } : EMPTY_BRIEF);
+    setAgent(d?.agent ?? null);
+    setMode(d?.mode ?? 'branch');
+    setGrill(d?.grill === true);
+    if (!open || !cardId) return;
+    if (!d || d.fileIds.length === 0) {
+      setRestoredFor(cardId);
+      return;
+    }
+    let live = true;
+    setRestoringFiles(true);
+    void loadCardDraftFiles(cardId, d).then((files) => {
+      if (!live) return revokePreviews(files);
+      setBrief((b) => ({ ...b, files }));
+      setRestoringFiles(false);
+      setRestoredFor(cardId);
+    });
+    return () => {
+      live = false;
+    };
   }, [cardId, open]);
   useEffect(() => {
-    setBranchOverride(branchOverrideFor(card));
+    const auto = branchOverrideFor(card);
+    const saved = draftOf(card?.id)?.branchOverride;
+    // The saved fix counts only while the card's own name still needs one.
+    setBranchOverride(auto !== null && saved != null ? saved : auto);
   }, [card?.id, card?.branchName, open]);
-  /** Typing updates the card's draft, kept until the card has started. */
-  const changeBrief = (b: Brief) => {
-    setBrief(b);
-    if (cardId) writeDraft(cardId, b.extraPrompt);
-  };
 
-  // A card from the Board opens in the workspace of its repo.
-  useEffect(() => {
-    if (!open) return;
+  /** The workspace a card opens in: a card from the Board opens in the workspace of its repo. */
+  const defaultWorkspaceId = useMemo(() => {
     const fit = givenCardId
       ? workspaces.find((w) => w.repoId && card?.domainRepoIds.includes(w.repoId))
       : null;
-    setWorkspaceId(fit?.id ?? ws.id);
+    return fit?.id ?? ws.id;
+  }, [givenCardId, workspaces, card?.domainRepoIds, ws.id]);
+  useEffect(() => {
+    if (!open) return;
+    const saved = draftOf(card?.id)?.workspaceId;
+    setWorkspaceId(saved && workspaces.some((w) => w.id === saved) ? saved : defaultWorkspaceId);
     // Only on arrival: a state refresh must not undo a workspace the user picked.
   }, [open, givenCardId, card?.id, workspaces, ws.id]);
 
   const bases = useBases(open ? workspaceId : null);
-  // The answer belongs to one card in one workspace: it must not carry over.
+  // The answer belongs to one card in one workspace: it must not carry over (unless the draft saved it for this one).
   useEffect(() => {
-    setBase('');
-    setTargetCardId(null);
+    const d = draftOf(cardId);
+    const own = !!d && d.workspaceId === workspaceId;
+    setBase(own ? (d.base ?? '') : '');
+    setTargetCardId(own ? (d.targetCardId ?? null) : null);
+    checkBase.current = own && !!d.base;
     suggest.reset();
     direct.reset();
     enqueue.reset();
     insert.reset();
   }, [workspaceId, cardId, open]);
+  // A saved base that is gone from the workspace is dropped once its branches are known.
+  useEffect(() => {
+    if (!checkBase.current || !bases.data) return;
+    checkBase.current = false;
+    if (base && !bases.data.some((b) => b.name === base)) setBase('');
+  }, [bases.data, base]);
+
+  // Saved as the user goes (debounced), and forgotten when nothing is left to keep.
+  useEffect(() => {
+    if (!open || !cardId || restoredFor !== cardId) return;
+    const keep =
+      !draftBriefIsEmpty(brief, brief.files) ||
+      base !== '' ||
+      mode !== 'branch' ||
+      grill ||
+      picked !== null ||
+      workspaceId !== defaultWorkspaceId ||
+      branchOverride !== branchOverrideFor(card);
+    const save = () => {
+      pendingSave.current = null;
+      if (!keep) {
+        if (hasDraft) {
+          clearStartDraft(cardId);
+          setHasDraft(false);
+        }
+        return;
+      }
+      writeStartDraft(
+        cardId,
+        {
+          workspaceId,
+          ...(picked !== null ? { agent: picked } : {}),
+          base,
+          mode,
+          grill,
+          targetCardId,
+          branchOverride,
+          brief: toDraftBrief(brief),
+        },
+        brief.files,
+      );
+      setHasDraft(true);
+    };
+    pendingSave.current = save;
+    const id = setTimeout(save, 400);
+    return () => clearTimeout(id);
+  }, [
+    open,
+    cardId,
+    restoredFor,
+    workspaceId,
+    picked,
+    base,
+    mode,
+    grill,
+    targetCardId,
+    branchOverride,
+    brief,
+    hasDraft,
+  ]);
+  // Closing (or leaving the page) writes what the debounce still held.
+  useEffect(() => {
+    if (!open) pendingSave.current?.();
+  }, [open]);
+  useEffect(() => () => pendingSave.current?.(), []);
+
+  /** Back to a fresh start for this card, with its draft forgotten. */
+  const discardDraft = () => {
+    if (!cardId) return;
+    pendingSave.current = null;
+    clearStartDraft(cardId);
+    restore.current = null;
+    checkBase.current = false;
+    setHasDraft(false);
+    revokePreviews(brief.files);
+    setBrief(EMPTY_BRIEF);
+    setAgent(null);
+    setMode('branch');
+    setGrill(false);
+    setBase('');
+    setTargetCardId(null);
+    setBranchOverride(branchOverrideFor(card));
+    setWorkspaceId(defaultWorkspaceId);
+  };
 
   const workspace = workspaces.find((w) => w.id === workspaceId) ?? ws;
   const cards = useMemo(() => {
@@ -174,8 +318,10 @@ export function StartCardDialog({
     try {
       const attachments = await briefAttachments(brief.files);
       return {
+        ...(grill ? { grill: true } : {}),
         ...(brief.extraPrompt.trim() ? { extraPrompt: brief.extraPrompt.trim() } : {}),
-        ...(brief.figmaUrl.trim() ? { figmaUrl: brief.figmaUrl.trim() } : {}),
+        ...figmaRequest(brief),
+        ...notionRequest(brief),
         ...(attachments.length > 0 ? { attachments } : {}),
         ...figmaWriteRequest(brief, agent),
       };
@@ -208,7 +354,9 @@ export function StartCardDialog({
       ws: string,
       status?: { outcome: string; error: string | null } | null,
     ) => {
-      writeDraft(card.id, '');
+      pendingSave.current = null;
+      clearStartDraft(card.id);
+      setHasDraft(false);
       onStarted(sessionId, ws);
       // The agent runs; a status that did not move is said before closing.
       if (status?.outcome === 'failed') setStatusError(status.error ?? '');
@@ -344,7 +492,13 @@ export function StartCardDialog({
         <div className="grid gap-2 sm:grid-cols-2">
           <label className="grid gap-1 text-xs text-muted-foreground">
             {t('cockpit.startCard.workspace')}
-            <Select value={workspaceId} onChange={(e) => setWorkspaceId(e.target.value)}>
+            <Select
+              value={workspaceId}
+              onChange={(e) => {
+                restore.current = null;
+                setWorkspaceId(e.target.value);
+              }}
+            >
               {workspaces.map((w) => (
                 <option key={w.id} value={w.id}>
                   {w.name}
@@ -416,6 +570,7 @@ export function StartCardDialog({
                 )}
                 {t('cockpit.startCard.analyze')}
               </Button>
+              <AiInfo feature="base-suggest" />
             </div>
             <div className="grid max-h-52 gap-1.5 overflow-y-auto p-0.5">
               {(bases.data ?? []).map((b) => (
@@ -444,14 +599,36 @@ export function StartCardDialog({
             )}
           </fieldset>
         )}
+        {agent && <GrillToggle checked={grill} onChange={setGrill} disabled={busy} />}
         {agent && (
           <CardBrief
             cardId={card?.id ?? null}
-            value={brief}
-            onChange={changeBrief}
-            disabled={busy}
+            workspaceId={workspaceId}
             agent={agent}
+            value={brief}
+            onChange={setBrief}
+            disabled={busy}
           />
+        )}
+        {restoringFiles && (
+          <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Spinner className="size-3.5" aria-hidden />
+            {t('cockpit.draft.restoring')}
+          </p>
+        )}
+        {hasDraft && !busy && (
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span className="flex-1">{t('cockpit.draft.saved')}</span>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-7 px-2 text-xs"
+              onClick={discardDraft}
+            >
+              {t('cockpit.draft.discard')}
+            </Button>
+          </div>
         )}
         <Button
           disabled={
@@ -461,7 +638,7 @@ export function StartCardDialog({
             !targetOk ||
             (mode === 'after' && !agent) ||
             busy ||
-            (!!agent && !!figmaLinkProblem(brief.figmaUrl))
+            (!!agent && (!!briefFigmaProblem(brief) || !!notionProblem))
           }
           onClick={() => void go()}
         >

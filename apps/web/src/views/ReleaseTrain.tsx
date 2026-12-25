@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import type { PendingRelease, RepoConfigPublic } from '@relay/shared';
@@ -18,7 +19,7 @@ import { isActive, pipelineStages, strandedMerge, UNKNOWN_REASON_TEXT } from '@/
 import { PipelineStrip } from '@/release/PipelineStrip';
 import { StartForm } from '@/release/StartForm';
 import { PageTitle } from '@/components/PageTitle';
-import { PageLoader, Spinner } from '@/components/loading';
+import { LoadingBlock, PageLoader, SkeletonRows } from '@/components/loading';
 
 function PendingLists({ release }: { release: PendingRelease }) {
   const { pendingMrs, pendingCards } = release;
@@ -111,6 +112,7 @@ function RepoRelease({
   repo: RepoConfigPublic | undefined;
   dryRun: boolean;
 }) {
+  const { t } = useTranslation();
   const job = useReleaseJob(release.repoId);
   const [formOpen, setFormOpen] = useState(false);
   const view = job.data ?? null;
@@ -167,15 +169,14 @@ function RepoRelease({
         {formOpen && !active && (
           <StartForm
             repo={release.repoId}
+            baseBranch={release.baseBranch}
             dryRun={dryRun}
             strandedWarning={stranded !== null}
             onClose={() => setFormOpen(false)}
           />
         )}
         {job.isPending && (
-          <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Spinner className="size-4" /> Loading the latest release…
-          </p>
+          <LoadingBlock label={t('release.loadingLatest')} skeleton={<SkeletonRows count={3} />} />
         )}
         {view && repo && (
           <JobPanel

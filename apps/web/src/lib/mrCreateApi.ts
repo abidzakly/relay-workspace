@@ -11,6 +11,8 @@ import type {
 } from '@relay/shared';
 import { get, post } from './api';
 import { mrKeys } from './mrApi';
+import { i18n } from '@/i18n';
+import { unlessDryRun } from './actionToasts';
 
 /** "Ready for MR" + Create MR. SSE `cockpit.changed {what:'ready'}` refreshes. */
 export const readyKeys = {
@@ -88,6 +90,13 @@ export function useMrChat() {
 export function useCreateMr() {
   const qc = useQueryClient();
   return useMutation<MrCreateResult, Error, MrCreateRequest>({
+    meta: {
+      successToast: unlessDryRun<MrCreateResult>((r) =>
+        r.existed
+          ? { type: 'info', title: i18n.t('toast.actions.mrExisted') }
+          : i18n.t('toast.actions.mrCreated', { iid: r.iid ?? '' }),
+      ),
+    },
     mutationFn: (b) => post('/api/mr-create', b),
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: ['cockpit', 'ready'] });

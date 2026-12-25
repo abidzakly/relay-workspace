@@ -13,17 +13,18 @@ import {
 } from 'three';
 
 /**
- * A photo studio, built in code, for the crystals to reflect and refract: a black room with hard softboxes, thin
- * strips and a few coloured gels. Foil and glass show nothing but their surroundings, so this room is the look:
- * the black between the panels draws the dark streaks, the strips the sharp glints, the gels the warm and cool
- * fringes. HDR values (well above 1), so highlights stay white after tone mapping.
+ * A photo studio, built in code, for the crystals to reflect: a pale paper room, lit like a still-life table. Clear ice
+ * shows mostly what is behind it (the transmission pass) and reflects this room at its rims, so the room is kept soft
+ * and bright: a big overhead softbox, two long side strips that draw the bright rim lines, a paper bounce in front, and
+ * faint warm and cool gels low down that tint the edges. At night the same room in deep violet.
+ * HDR values (above 1) for the lights, so highlights stay white after tone mapping.
  * Generated locally: a preset HDR would be an outbound request, which the CSP refuses.
  */
 function studioScene(dark: boolean): Scene {
   const scene = new Scene();
   const room = new Mesh(
     new BoxGeometry(20, 12, 20),
-    new MeshBasicMaterial({ color: new Color(dark ? '#020207' : '#050506'), side: BackSide }),
+    new MeshBasicMaterial({ color: new Color(dark ? '#0d0b1f' : '#8f8c86'), side: BackSide }),
   );
   scene.add(room);
   const panel = (w: number, h: number, color: string, k: number, at: [number, number, number]) => {
@@ -35,43 +36,33 @@ function studioScene(dark: boolean): Scene {
     m.lookAt(0, 0, 0);
     scene.add(m);
   };
-  const L = dark ? 0.6 : 1;
-  // key softbox overhead, a paper-coloured bounce in front (the page the crystal floats over), a floor
-  panel(8, 3.5, '#ffffff', 7 * L, [0, 6, 1]);
-  panel(9, 4, dark ? '#24244a' : '#ecebe6', dark ? 0.6 : 1.4, [0, -1, 9.8]);
-  panel(10, 10, dark ? '#0c0c22' : '#cfcdc6', dark ? 0.25 : 0.55, [0, -6, 0]);
-  // long edge strips: the bright lines down the rims
-  panel(0.5, 9, '#ffffff', 12 * L, [-9, 1, 3]);
-  panel(0.4, 9, '#ffffff', 9 * L, [9, 0.5, -1.5]);
-  panel(0.3, 7, '#ffffff', 8 * L, [-4, 2, -9]);
-  // gels: warm on one side, cool and pink on the other, for the fringes
-  panel(2.5, 4, '#ff8a3d', 5 * L, [7, -1.5, 6]);
-  panel(2, 3, '#ff5fae', 3.5 * L, [-7, -2.5, -5]);
-  panel(3, 3, dark ? '#8f7bff' : '#48c8ff', 4 * L, [-6, 3, 7]);
-  panel(4, 2, dark ? '#6d5cff' : '#bfe3ff', 2.5 * L, [2, 1.5, -9.8]);
-  // thin strips all round: every chip and fold catches one
-  const strips: [number, number, number, number][] = [
-    [6, 4, 6, 0.12],
-    [-7, -2, 5, 0.1],
-    [3, 3, -8, 0.14],
-    [-3, 5, 7, 0.08],
-    [8, -3, 2, 0.1],
-    [-8, 4, -3, 0.12],
-    [1, -4, -8, 0.1],
-    [5, 5, -5, 0.08],
-  ];
-  for (const [x, y, z, w] of strips) panel(w, 4, '#ffffff', 14 * L, [x, y, z]);
+  const L = dark ? 0.55 : 1;
+  // the key: a big soft box overhead, a little forward
+  panel(12, 6, '#ffffff', 4 * L, [0, 5.9, 1.5]);
+  // paper bounce in front (the page the crystals float over) and the floor
+  panel(16, 8, dark ? '#2a2550' : '#f1efe9', dark ? 0.7 : 1.5, [0, 0, 9.8]);
+  panel(18, 18, dark ? '#141030' : '#e4e1da', dark ? 0.5 : 1.1, [0, -5.9, 0]);
+  // long side strips: the clean bright lines down the rims
+  panel(1.2, 10, '#ffffff', 7 * L, [-9.8, 0.5, 2]);
+  panel(1, 10, '#ffffff', 6 * L, [9.8, 0.5, -1]);
+  panel(0.6, 8, '#ffffff', 5 * L, [-3, 1, -9.8]);
+  // black flags, as a photographer sets them: they draw the dark lines along the rims that give the ice its edge
+  panel(3, 10, dark ? '#000000' : '#151517', 1, [-8.5, 0, -5]);
+  panel(2.5, 10, dark ? '#000000' : '#18181a', 1, [8.5, 0, 4.5]);
+  panel(14, 1.6, dark ? '#000000' : '#1c1c1f', 1, [0, -3.2, -9.6]);
+  // gels: warm low right, cool upper left, a lilac behind — they colour the dispersion at the edges
+  panel(4, 3, '#ffb27a', 2.2 * L, [7.5, -2.5, 6]);
+  panel(4, 3, dark ? '#8f7bff' : '#9fd8ff', 2.2 * L, [-7, 3, 6]);
+  panel(5, 2.5, dark ? '#6d5cff' : '#e3d4ff', 1.6 * L, [3, 2, -9.8]);
   return scene;
 }
 
-/** PMREM face size, and its roughest mip (three keeps 8-px faces at the bottom: log2(512) - 3). */
+/** PMREM face size. */
 const STUDIO_SIZE = 512;
-export const STUDIO_MAX_LOD = Math.log2(STUDIO_SIZE) - 3;
 
 /**
- * Sets the studio as the scene's environment: a PMREM cubemap with GGX-blurred mips, which the standard materials
- * and the foil shader (`foil.ts`, by mip level) both read. 512 faces and no pre-blur, so mirror-sharp reflections
- * stay crisp bands. Rebuilt when Wake/Dream changes.
+ * Sets the studio as the scene's environment: a PMREM cubemap with GGX-blurred mips, which the glass and the
+ * emblems read. 512 faces and no pre-blur, so the rim lines stay crisp. Rebuilt when Wake/Dream changes.
  */
 export function StudioEnvironment({ dark }: { dark: boolean }) {
   const gl = useThree((s) => s.gl);

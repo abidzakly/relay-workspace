@@ -16,6 +16,7 @@ import type {
 import { CSRF_HEADER_NAME, CSRF_HEADER_VALUE } from '@relay/shared';
 import { i18n } from '@/i18n';
 import { del, get, patch, post, put } from './api';
+import type { SuccessToast } from './queryClient';
 
 /** Test Bench + device bridge. SSE `testbench.changed` refreshes `testBenchKeys.branch`. */
 export const testBenchKeys = {
@@ -66,10 +67,12 @@ function useBenchMutation<TVars, TOut>(
   repo: string,
   branch: string,
   fn: (v: TVars) => Promise<TOut>,
+  successToast?: SuccessToast,
 ) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
+    ...(successToast ? { meta: { successToast } } : {}),
     onSettled: () => qc.invalidateQueries({ queryKey: testBenchKeys.branch(repo, branch) }),
   });
 }
@@ -159,6 +162,16 @@ export function useFixWithAi(repo: string, branch: string) {
   );
 }
 
+/** Sends findings to one Cockpit session (the chat they were logged from); they move to "fixing". */
+export function useFixInSession(repo: string, branch: string) {
+  return useBenchMutation(repo, branch, (v: { findingIds: string[]; sessionId: string }) =>
+    post<{ workspaceId: string; sessionId: string; findings: number; returnTo: string }>(
+      '/api/test-bench/fix',
+      { repo, branch, ...v },
+    ),
+  );
+}
+
 // ── AI device test (D3)
 
 export function useStartAiRun(repo: string, branch: string) {
@@ -171,6 +184,7 @@ export function useStartAiRun(repo: string, branch: string) {
         cursorModel: CursorTestModel;
       },
     ) => post<TestRun>('/api/test-bench/ai-run', { repo, branch, ...v }),
+    'toast.actions.aiRunStarted',
   );
 }
 export function useResumeAiRun(repo: string, branch: string) {
@@ -179,8 +193,11 @@ export function useResumeAiRun(repo: string, branch: string) {
   );
 }
 export function useStopAiRun(repo: string, branch: string) {
-  return useBenchMutation(repo, branch, (runId: string) =>
-    post<TestRun>(`/api/test-bench/ai-run/${e(runId)}/stop`),
+  return useBenchMutation(
+    repo,
+    branch,
+    (runId: string) => post<TestRun>(`/api/test-bench/ai-run/${e(runId)}/stop`),
+    'toast.actions.aiRunStopped',
   );
 }
 export function useAiRunSession(runId: string | null) {
@@ -196,6 +213,11 @@ export function useAiRunSession(runId: string | null) {
     staleTime: 60_000,
   });
 }
+/** An image a tester attached to a finding. */
+/** `marked`: the copy with the image's marks drawn and labelled. */
+export const findingImageUrl = (findingId: string, imageId: string, marked = false) =>
+  `/api/test-bench/findings/${e(findingId)}/images/${e(imageId)}${marked ? '?marked=1' : ''}`;
+
 export const evidenceUrl = (path: string) =>
   `/api/test-bench/evidence/${path.split('/').map(e).join('/')}`;
 

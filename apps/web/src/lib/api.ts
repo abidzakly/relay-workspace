@@ -1,4 +1,5 @@
 import { CSRF_HEADER_NAME, CSRF_HEADER_VALUE } from '@relay/shared';
+import { pinHeaders } from './agentPin';
 
 /** Error body shape of the server's uniform handler: `{ error, message?, issues? }` (see http/errors.ts). */
 export interface ApiIssue {
@@ -56,7 +57,8 @@ export async function api<T>(
   body?: unknown,
   init: { signal?: AbortSignal } = {},
 ): Promise<T> {
-  const headers: Record<string, string> = { accept: 'application/json' };
+  // The agent picked next to the text box this request comes from (`agentPin.ts`).
+  const headers: Record<string, string> = { accept: 'application/json', ...pinHeaders(path) };
   if (STATE_CHANGING.has(method)) headers[CSRF_HEADER_NAME] = CSRF_HEADER_VALUE;
   let payload: string | undefined;
   if (body !== undefined) {
@@ -115,6 +117,38 @@ export async function postForBlob(path: string): Promise<{ blob: Blob; fileName:
   }
   const match = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '');
   return { blob: await res.blob(), fileName: match?.[1] ?? null };
+}
+
+/** POST that answers with a stream (spoken audio): same CSRF header and errors as `api()`, the body left unread. */
+export async function postForStream(
+  path: string,
+  body: unknown,
+  signal: AbortSignal,
+): Promise<Response> {
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method: 'POST',
+      headers: { [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      credentials: 'same-origin',
+      cache: 'no-store',
+      signal,
+    });
+  } catch (e) {
+    if (e instanceof DOMException && e.name === 'AbortError') throw e;
+    throw new ApiError(0, 'network', 'Cannot reach the dashboard server (is `pnpm dev` running?)');
+  }
+  if (!res.ok) {
+    let parsed: unknown;
+    try {
+      parsed = await res.json();
+    } catch {
+      parsed = undefined;
+    }
+    throw toApiError(res.status, parsed);
+  }
+  return res;
 }
 
 export const get = <T>(path: string, init?: { signal?: AbortSignal }) =>

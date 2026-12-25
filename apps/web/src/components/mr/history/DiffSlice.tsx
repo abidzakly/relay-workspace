@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState, type CSSProperties } from 'react';
 import type { DiffFile } from '@relay/shared';
-import { DiffFileView, type CommentSlots } from '@/review/DiffFile';
+import { DiffFileView, type CommentSlots, type DiffMode } from '@/review/DiffFile';
 import { parseDiff, type Hunk } from '@/review/parseDiff';
 import '@/review/review.css';
 
@@ -27,12 +27,18 @@ function toggled(set: ReadonlySet<string>, path: string): Set<string> {
 export function DiffSlice({
   files,
   anchorPrefix,
+  mode = 'inline',
   className,
+  reveal,
 }: {
   files: readonly DiffFile[];
   /** Unique per slice: file anchors must not clash with another slice in the drawer. */
   anchorPrefix: string;
+  /** Inline (default) or side by side. */
+  mode?: DiffMode;
   className?: string;
+  /** Mount every line now, never folded (the code viewer scrolls to any line of a whole file). */
+  reveal?: boolean;
 }) {
   const parsed = useMemo(
     () => files.map((file) => ({ file, hunks: file.diff ? parseDiff(file.diff) : ([] as Hunk[]) })),
@@ -55,7 +61,7 @@ export function DiffSlice({
           anchorId={`${anchorPrefix}-${encodeURIComponent(file.path)}`}
           file={file}
           hunks={hunks}
-          mode="inline"
+          mode={mode}
           wrap
           collapsed={collapsed.has(file.path)}
           viewed={viewed.has(file.path)}
@@ -63,6 +69,7 @@ export function DiffSlice({
           onViewed={onViewed}
           threads={undefined}
           slots={NO_COMMENTS}
+          {...(reveal ? { reveal } : {})}
         />
       ))}
     </div>

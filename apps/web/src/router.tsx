@@ -10,6 +10,11 @@ const Audit = lazy(() => import('@/views/Audit').then((m) => ({ default: m.Audit
 const Changelog = lazy(() => import('@/views/Changelog').then((m) => ({ default: m.Changelog })));
 const Board = lazy(() => import('@/views/Board').then((m) => ({ default: m.Board })));
 const Builds = lazy(() => import('@/views/Builds').then((m) => ({ default: m.Builds })));
+const Pipelines = lazy(() => import('@/views/Pipelines').then((m) => ({ default: m.Pipelines })));
+const RestackResolve = lazy(() =>
+  import('@/views/RestackResolve').then((m) => ({ default: m.RestackResolve })),
+);
+const Promote = lazy(() => import('@/views/Promote').then((m) => ({ default: m.Promote })));
 const CodeReview = lazy(() =>
   import('@/views/CodeReview').then((m) => ({ default: m.CodeReview })),
 );
@@ -41,6 +46,9 @@ const SprintHarbor = lazy(() =>
 );
 const Meetings = lazy(() => import('@/views/Meetings').then((m) => ({ default: m.Meetings })));
 const Reader = lazy(() => import('@/views/Reader').then((m) => ({ default: m.Reader })));
+const AppearanceLab = lazy(() =>
+  import('@/views/AppearanceLab').then((m) => ({ default: m.AppearanceLab })),
+);
 const Settings = lazy(() => import('@/views/Settings').then((m) => ({ default: m.Settings })));
 const NotionSetup = lazy(() =>
   import('@/views/NotionSetup').then((m) => ({ default: m.NotionSetup })),
@@ -85,7 +93,6 @@ function HomeIndex() {
 }
 
 export const router = createBrowserRouter([
-  // The full-screen Notion setup (Connect mode): no layout.
   {
     path: '/setup/google',
     element: (
@@ -102,6 +109,16 @@ export const router = createBrowserRouter([
       </Suspense>
     ),
   },
+  // The Appearance Lab: a full-screen stage, no layout.
+  {
+    path: '/appearance',
+    element: (
+      <Suspense fallback={null}>
+        <AppearanceLab />
+      </Suspense>
+    ),
+  },
+  // The full-screen Notion setup (Connect mode): no layout.
   {
     path: '/setup/notion',
     element: (
@@ -123,6 +140,8 @@ export const router = createBrowserRouter([
         element: page(MrInbox),
         children: [{ path: ':repo/:iid', element: drawer(MrDetail) }],
       },
+      { path: 'mrs/:repo/:iid/restack', element: page(RestackResolve) },
+      { path: 'mrs/:repo/:iid/conflicts', element: page(RestackResolve) },
       { path: 'review', element: page(CodeReview) },
       { path: 'reviews', element: page(ReviewDesk) },
       { path: 'review/:repo/mr/:iid', element: page(MrReviewSession) },
@@ -136,10 +155,15 @@ export const router = createBrowserRouter([
       { path: 'sync', element: page(SyncHealth) },
       { path: 'release', element: page(ReleaseTrain) },
       { path: 'builds', element: page(Builds) },
+      { path: 'pipelines', element: page(Pipelines) },
+      { path: 'pipelines/:repo', element: page(Pipelines) },
+      { path: 'promote', element: page(Promote) },
+      { path: 'promote/:repo', element: page(Promote) },
       { path: 'kpi', element: page(Kpi) },
       { path: 'sprints', element: page(SprintHarbor) },
       { path: 'meetings', element: page(Meetings) },
       { path: 'reader', element: page(Reader) },
+      { path: 'toast-lab', element: <Navigate to="/appearance?topic=toasts" replace /> },
       { path: 'settings', element: page(Settings) },
       { path: 'changelog', element: page(Changelog) },
       { path: 'audit', element: page(Audit) },

@@ -32,7 +32,7 @@ describe('registry', () => {
     expect(objectForPath('/review/group%2Frepo/mr/12')).toBe('review');
     expect(objectForPath('/review/group%2Frepo/compare')).toBe('review');
   });
-  it('keeps the original eleven tabs and adds the Code Review gateway beside them', () => {
+  it('keeps the original tabs and adds the Code Review gateway beside them', () => {
     const routes = OBJECTS.map((o) => o.route);
     for (const r of [
       '/mrs',
@@ -48,7 +48,7 @@ describe('registry', () => {
     ])
       expect(routes).toContain(r);
     expect(routes).toContain('/review');
-    expect(OBJECTS).toHaveLength(12);
+    expect(OBJECTS).toHaveLength(11);
   });
   it('treats every path but / as a page', () => {
     expect(isPagePath('/')).toBe(false);
@@ -256,5 +256,25 @@ describe('darts', () => {
     expect(buildSceneData(base).signals.kpi.summary).toBe(
       'Completion 50% · SLA 90% · Bugs within limit · Research 1/2.',
     );
+  });
+});
+
+describe('easeSpring', () => {
+  it('runs from 0 to 1 and never overshoots', async () => {
+    const { easeSpring } = await import('./layout');
+    expect(easeSpring(0)).toBe(0);
+    expect(easeSpring(1)).toBe(1);
+    let prev = 0;
+    for (let i = 1; i <= 100; i++) {
+      const v = easeSpring(i / 100);
+      expect(v).toBeGreaterThanOrEqual(prev);
+      expect(v).toBeLessThanOrEqual(1);
+      prev = v;
+    }
+  });
+  it('leaves rest gently and covers most of the way early', async () => {
+    const { easeSpring } = await import('./layout');
+    expect(easeSpring(0.02)).toBeLessThan(0.02); // slower than linear at first
+    expect(easeSpring(0.5)).toBeGreaterThan(0.7); // then fast, settling in the second half
   });
 });

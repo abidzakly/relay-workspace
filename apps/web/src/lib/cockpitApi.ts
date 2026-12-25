@@ -6,22 +6,28 @@ import {
   type AiEngineInfo,
   type AiEngineStatus,
   type AiUsageResponse,
+  type CardStartAttachment,
   type CommitMessageResult,
   type ConnectionTestResult,
   type DiffFile,
   type FolderPickResult,
+  type SaveAttachmentsResult,
   type Workspace,
   type WorkspaceCreate,
+  type WsBranch,
   type WsFile,
+  type WsRunResult,
   type WsStatusView,
 } from '@relay/shared';
 import { del, get, post, put } from './api';
+import { connectionTested } from './actionToasts';
 
 /** Cockpit workspaces + files. SSE `cockpit.changed` refreshes. */
 export const cockpitKeys = {
   workspaces: ['cockpit', 'workspaces'] as const,
   status: (id: string) => ['cockpit', 'workspaces', id, 'status'] as const,
   tree: (id: string) => ['cockpit', 'workspaces', id, 'tree'] as const,
+  branches: (id: string) => ['cockpit', 'workspaces', id, 'branches'] as const,
   file: (id: string, path: string) => ['cockpit', 'workspaces', id, 'file', path] as const,
   ai: ['cockpit', 'ai'] as const,
 };
@@ -90,6 +96,7 @@ export function useRefreshAiUsage() {
 export function useTestAi() {
   const qc = useQueryClient();
   return useMutation({
+    meta: { successToast: connectionTested },
     mutationFn: () => post<ConnectionTestResult>('/api/ai/test'),
     onSettled: () => qc.invalidateQueries({ queryKey: cockpitKeys.ai }),
   });
@@ -139,6 +146,17 @@ export function useWsStatus(id: string | null) {
   });
 }
 
+/** Runs one shell command in the workspace (Cockpit run bar), then refreshes its git status. */
+export function useWsRun(workspaceId: string | null) {
+  const qc = useQueryClient();
+  return useMutation<WsRunResult, Error, string>({
+    mutationFn: (command) => post(`/api/cockpit/ws/${e(workspaceId!)}/run`, { command }),
+    onSettled: () => {
+      if (workspaceId) void qc.invalidateQueries({ queryKey: cockpitKeys.status(workspaceId) });
+    },
+  });
+}
+
 /** `useWsStatus` for several workspaces at once (same cache entries), in the order of `ids`. */
 export function useWsStatuses(ids: string[]) {
   return useQueries({
@@ -150,12 +168,30 @@ export function useWsStatuses(ids: string[]) {
   });
 }
 
+/** Saves files in a workspace for its agent; the paths go into the message (a plan answer). */
+export function saveWsAttachments(id: string, attachments: CardStartAttachment[]) {
+  return post<SaveAttachmentsResult>(`/api/cockpit/workspaces/${e(id)}/attachments`, {
+    attachments,
+  });
+}
+
 export function useWsTree(id: string | null) {
   return useQuery({
     queryKey: cockpitKeys.tree(id ?? ''),
     queryFn: () => get<{ paths: string[]; truncated: boolean }>(`/api/cockpit/ws/${e(id!)}/tree`),
     enabled: !!id,
     staleTime: 30_000,
+  });
+}
+
+/** Branch names of a workspace's repo (local + origin), for `@branch:` mentions. */
+export function useWsBranches(id: string | null) {
+  return useQuery({
+    queryKey: cockpitKeys.branches(id ?? ''),
+    queryFn: () => get<{ branches: WsBranch[] }>(`/api/cockpit/ws/${e(id!)}/branches`),
+    enabled: !!id,
+    staleTime: 30_000,
+    retry: false,
   });
 }
 

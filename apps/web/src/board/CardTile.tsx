@@ -1,5 +1,6 @@
 import type { KpiCardRow, StateMr } from '@relay/shared';
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   CornerDownRight,
   ExternalLink,
@@ -22,8 +23,10 @@ import { EffortChip } from '@/components/EffortChip';
 import type { WriteRequest } from '@/lib/cardApi';
 import { useSettings } from '@/lib/settingsApi';
 import { cn, safeHref } from '@/lib/utils';
-import { WRAP_BADGE } from '@/components/MrBits';
 import type { CardTileModel, LinkKind, OrphanMrModel } from './model';
+import { WRAP_BADGE } from '@/components/MrBits';
+import { useDraftCardIds } from '@/cockpit/startDraft';
+import { CardAgentCell } from './CardAgentCell';
 
 /** The agent action per Board column; columns not listed have none. */
 const AGENT_LABEL: Partial<Record<CardTileModel['column'], string>> = {
@@ -175,6 +178,8 @@ export function CardTile({
   const { card, mr, link, severity, family, parentChip, statusMismatch } = tile;
   const chip = LINK_CHIP[link];
   const headline = statusMismatch ?? tile.verdicts.find((v) => v.severity !== 'ok') ?? null;
+  const { t } = useTranslation();
+  const hasDraft = useDraftCardIds().has(card.id);
 
   return (
     <article
@@ -183,6 +188,7 @@ export function CardTile({
       className={cn(
         'flex flex-col gap-2 rounded-lg border bg-card p-3 text-sm text-card-foreground shadow-xs',
         tileTone(severity),
+        hasDraft && 'draft-aura',
         highlighted && 'ring-2 ring-ring',
         select?.checked && 'ring-2 ring-foreground/70',
       )}
@@ -207,6 +213,11 @@ export function CardTile({
             <Badge variant="outline">no type</Badge>
           )}
           <EffortChip point={card.point} />
+          {hasDraft && (
+            <Badge variant="secondary" title={t('cockpit.draft.badgeHint')}>
+              {t('cockpit.draft.badge')}
+            </Badge>
+          )}
         </div>
         <SeverityBadge
           severity={severity}
@@ -229,6 +240,15 @@ export function CardTile({
         )}
       </div>
 
+      {card.statusReason && (
+        <p
+          className="line-clamp-2 text-xs break-words text-muted-foreground"
+          title={card.statusReason}
+        >
+          {t('shell.statusReason.tile', { reason: card.statusReason })}
+        </p>
+      )}
+
       {sla ? (
         <div data-slot="sla">
           <SlaSlot row={sla} />
@@ -237,7 +257,7 @@ export function CardTile({
         <div data-slot="sla" aria-hidden className="min-h-4" />
       )}
 
-      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-md border bg-border text-xs">
+      <div className="grid grid-cols-3 gap-px overflow-hidden rounded-md border bg-border text-xs">
         <div className="bg-card p-2">
           <div className="mb-1 type-micro text-muted-foreground">Notion</div>
           <Badge variant="secondary" className={WRAP_BADGE}>
@@ -267,6 +287,7 @@ export function CardTile({
             )}
           </div>
         </div>
+        <CardAgentCell cardId={card.id} />
       </div>
 
       {headline && (

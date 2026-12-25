@@ -17,7 +17,6 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import {
   deckCoverage,
   fileCoverage,
-  aiGeneratedByLabel,
   type DeckCard,
   type DeckCardState,
   type DeckNote,
@@ -29,6 +28,8 @@ import {
   type DeckStatus,
   type DeckSummary,
 } from '@relay/shared';
+import { AiInfo } from '@/components/AiInfo';
+import { Stamp } from '@/components/Stamp';
 import { Badge } from '@/components/Badge';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -51,16 +52,19 @@ import { mrCreatePath } from '@/lib/mrCreateApi';
 import { reviewOrigin } from '@/lib/reviewApi';
 import { isSwitchable, ReviewModeSwitch } from '@/review/ReviewModeSwitch';
 import { useReducedMotion } from '@/workspace/useMedia';
-import { GeneratedBy } from '@/components/GeneratedBy';
+import { GeneratedBy, generatedByWho } from '@/components/GeneratedBy';
 import { BossCard, QuizCardView } from './BossCard';
 import { CardBack } from './CardBack';
 import { CoverageRing } from './CoverageRing';
 import { ExplainableDiff } from './ExplainableDiff';
+import { DeckLoading } from './DeckLoading';
 import { IssueSheet } from './IssueSheet';
 import { SkipReviewDialog } from './SkipReviewDialog';
 import { SwipeCard, type SwipeDir } from './SwipeCard';
 import '../review.css';
 import { Spinner } from '@/components/loading';
+import { openCodeViewer, type ViewerSource } from '../viewer/store';
+import { toastCopied } from '@/components/toast';
 
 const TIER_BADGE = {
   trivial: { variant: 'secondary', label: 'trivial' },
@@ -165,7 +169,11 @@ function PromptDialog({
           </Button>
         )}
         {!prompt?.sent && (
-          <Button onClick={() => void navigator.clipboard?.writeText(prompt?.prompt ?? '')}>
+          <Button
+            onClick={() =>
+              void navigator.clipboard?.writeText(prompt?.prompt ?? '').then(toastCopied)
+            }
+          >
             Copy prompt
           </Button>
         )}
@@ -235,7 +243,10 @@ function SummaryScreen({
       {notes.length > 0 && (
         <div className="grid gap-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-sm font-medium">Notes</p>
+            <p className="flex items-center gap-1 text-sm font-medium">
+              Notes
+              <AiInfo feature={['request-change', 'request-change-batch']} />
+            </p>
             {open.length > 1 && (
               <Button
                 size="sm"
@@ -384,6 +395,21 @@ function Deck({
   const [flipped, setFlipped] = useState(false);
   const [issueOpen, setIssueOpen] = useState(false);
   const [fullFile, setFullFile] = useState<string | null>(null);
+  /** MR and compare decks open the code viewer (whole file, tabs, go to a class); a local deck shows the diff. */
+  const viewFullFile = (path: string, header: string) => {
+    const vs: ViewerSource | null =
+      source.kind === 'mr'
+        ? { kind: 'mr', repo: source.repoId, iid: source.iid }
+        : source.kind === 'compare'
+          ? { kind: 'compare', repo: source.repoId, from: source.from, to: source.to }
+          : null;
+    if (!vs) return setFullFile(path);
+    const at = /\+(\d+)/.exec(header);
+    openCodeViewer(vs, path, {
+      line: at ? Number(at[1]) : null,
+      cockpitWorkspace: d.agentTarget?.workspaceId ?? null,
+    });
+  };
   const [pending, setPending] = useState<SwipeDir | null>(null);
   const [prompt, setPrompt] = useState<DeckRequestChangeResult | null>(null);
   const complete = useCompleteDeck(d.deckId);
@@ -425,6 +451,10 @@ function Deck({
 
   const aiReady = d.ai.engine !== 'none';
   const cards = d.cards;
+  const deckFiles = useMemo(
+    () => [...new Set(cards.flatMap((c) => (c.kind === 'hunk' ? [c.hunk.file] : [])))],
+    [cards],
+  );
   const cursor = Math.min(state.cursor, cards.length);
   const card = cards[cursor] as DeckCard | undefined;
   // This card and the next hunk card: their "Explain" is ready before it is asked for. Trivial hunks are skipped.
@@ -652,9 +682,12 @@ function Deck({
       )}
       {(d.ai.triageBy || d.ai.quizBy) && (
         <p className="text-2xs text-muted-foreground">
-          {d.ai.triageBy && `Triage by ${aiGeneratedByLabel(d.ai.triageBy)}`}
+          {d.ai.triageBy && t('deck.aiBy.triage', { who: generatedByWho(d.ai.triageBy, t) })}
           {d.ai.triageBy && d.ai.quizBy && ' / '}
-          {d.ai.quizBy && `Quiz by ${aiGeneratedByLabel(d.ai.quizBy)}`}
+          {d.ai.quizBy && t('deck.aiBy.quiz', { who: generatedByWho(d.ai.quizBy, t) })}
+          {(d.ai.quizBy ?? d.ai.triageBy)?.at != null && ' · '}
+          <Stamp at={(d.ai.quizBy ?? d.ai.triageBy)?.at} />
+          <AiInfo feature={['triage', 'quiz-cards']} className="ml-1 align-middle" />
         </p>
       )}
       {d.truncated && (
@@ -716,7 +749,7 @@ function Deck({
                   )}
                   <button
                     type="button"
-                    onClick={() => setFullFile(card.hunk.file)}
+                    onClick={() => viewFullFile(card.hunk.file, card.hunk.header)}
                     className="justify-self-start text-xs text-primary-ink underline-offset-4 hover:underline"
                   >
                     View full file
@@ -821,6 +854,8 @@ function Deck({
           onSave={saveIssue}
           canSend={d.agentTarget !== null}
           sending={requestChange.isPending}
+          deckId={d.deckId}
+          files={deckFiles}
         />
       )}
 
@@ -891,16 +926,7 @@ export function DeckView() {
       </Alert>
     );
   }
-  if (q.isPending) {
-    return (
-      <div className="grid h-[60dvh] place-items-center text-sm text-muted-foreground">
-        <div className="grid justify-items-center gap-2">
-          <Spinner className="size-6" />
-          <p>Preparing the deck… (AI triage + quiz can take about a minute the first time)</p>
-        </div>
-      </div>
-    );
-  }
+  if (q.isPending) return <DeckLoading />;
   if (q.isError) {
     return (
       <Alert variant="destructive" className="m-4">

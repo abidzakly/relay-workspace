@@ -1,11 +1,21 @@
-import { Printer, Download } from 'lucide-react';
-import type { BuildView, JobStatus } from '@relay/shared';
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Printer, Download, Sparkles } from 'lucide-react';
+import {
+  diagnosisOfState,
+  previewItemsOfState,
+  type BuildView,
+  type JobStatus,
+} from '@relay/shared';
+import { AiInfo } from '@/components/AiInfo';
 import { Badge } from '@/components/Badge';
 import { TimeAgo } from '@/components/TimeAgo';
 import { Button } from '@/components/ui/button';
 import { ShareControls } from './ShareControls';
 import { SigningUpload } from './SigningUpload';
 import { WRAP_BADGE } from '@/components/MrBits';
+import { DiagnosisPanel, signingAnchor } from './DiagnosisPanel';
+import { AiFixedNote, AiRetryButton, isPreviewConflict } from './AiFixBits';
 
 const STATUS: Record<
   JobStatus,
@@ -18,16 +28,6 @@ const STATUS: Record<
   failed: { label: 'failed', variant: 'destructive' },
   cancelled: { label: 'cancelled', variant: 'outline' },
 };
-
-function previewMrsOf(state: Record<string, unknown>): { iid: number }[] {
-  const raw = state.integration;
-  if (!Array.isArray(raw)) return [];
-  return raw.flatMap((m: unknown) =>
-    typeof m === 'object' && m !== null && 'iid' in m && typeof m.iid === 'number'
-      ? [{ iid: m.iid }]
-      : [],
-  );
-}
 
 function formatSize(bytes: number): string {
   const mb = bytes / (1024 * 1024);
@@ -49,6 +49,7 @@ export function BuildRow({
   onCancel,
   onRetryFlavor,
   newestOfRepo,
+  baseBranch,
 }: {
   view: BuildView;
   repoName: string;
@@ -62,12 +63,21 @@ export function BuildRow({
   onRetryFlavor: (() => void) | null;
   /** Only the repo's latest job offers fixes for its failure: older ones in the history are over. */
   newestOfRepo: boolean;
+  /** The repo's base branch, named on "Fix on <base>". */
+  baseBranch: string;
 }) {
+  const { t } = useTranslation();
   const { job, artifacts, cancelling, queuePosition } = view;
+  // A diagnosis kept on the job opens again after a reload.
+  const [analyzing, setAnalyzing] = useState(
+    () => job.status === 'failed' && diagnosisOfState(job.state) !== null,
+  );
   const status = STATUS[job.status];
   const active = job.status === 'queued' || job.status === 'running';
   const ended = job.finishedAt ?? job.updatedAt;
-  const preview = previewMrsOf(job.state);
+  const preview = previewItemsOfState(job.state);
+  // A preview's own conflict: AI fixes it locally right here; the analysis stays one click away.
+  const fixable = isPreviewConflict(job) && newestOfRepo && job.parentJobId === null;
 
   return (
     <li className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 border-b py-3 last:border-b-0">
@@ -86,7 +96,7 @@ export function BuildRow({
         )}
         {job.dryRun && <Badge variant="warning">dry run</Badge>}
         {job.parentJobId && <Badge variant="secondary">from a release</Badge>}
-        {preview.length > 0 && <Badge variant="warning">QA preview</Badge>}
+        {preview.length > 0 && <Badge variant="warning">{t('builds.row.qaPreview')}</Badge>}
         <span className="text-xs text-muted-foreground">
           {queuePosition !== null && `#${queuePosition} in line, `}
           {active ? (
@@ -100,14 +110,30 @@ export function BuildRow({
             </>
           )}
         </span>
-        <span className="ml-auto flex gap-2">
+        <span className="ml-auto flex flex-wrap items-start gap-2">
+          {fixable && <AiRetryButton job={job} />}
+          {job.status === 'failed' && (
+            <Button
+              size="sm"
+              variant={analyzing ? 'secondary' : fixable ? 'outline' : 'default'}
+              aria-expanded={analyzing}
+              title={t('builds.row.analyzeHint')}
+              onClick={() => setAnalyzing((on) => !on)}
+            >
+              <Sparkles className="size-3.5" aria-hidden />
+              {analyzing ? t('builds.row.hideAnalysis') : t('builds.row.analyze')}
+            </Button>
+          )}
+          {job.status === 'failed' && (
+            <AiInfo feature={['build-diagnose', 'build-diagnose-chat']} className="self-center" />
+          )}
           <Button
             size="sm"
             variant={selected ? 'secondary' : 'outline'}
             aria-pressed={selected}
             onClick={onShowLog}
           >
-            Log
+            {t('builds.row.log')}
           </Button>
           {active && (
             <Button
@@ -116,18 +142,24 @@ export function BuildRow({
               disabled={cancelling || cancelPending}
               onClick={onCancel}
             >
-              Cancel
+              {t('builds.row.cancel')}
             </Button>
           )}
         </span>
       </div>
       {preview.length > 0 && (
         <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
-          Local merge, not pushed: {preview.map((m) => `!${m.iid}`).join(', ')}
+          {t('builds.row.previewLocal', {
+            items: preview.map((m) => (m.iid === null ? m.branch : `!${m.iid}`)).join(', '),
+          })}
         </p>
       )}
       {job.error && (
         <p className="text-sm [overflow-wrap:anywhere] text-destructive">{job.error}</p>
+      )}
+      <AiFixedNote job={job} />
+      {analyzing && job.status === 'failed' && (
+        <DiagnosisPanel view={view} baseBranch={baseBranch} onChooseFlavor={onRetryFlavor} />
       )}
       {onRetryFlavor && (
         <div>
@@ -137,11 +169,13 @@ export function BuildRow({
         </div>
       )}
       {job.status === 'failed' && newestOfRepo && (
-        <SigningUpload
-          repo={job.repoId}
-          error={job.error}
-          next={job.parentJobId ? 'Resume the release in Release.' : 'Build again.'}
-        />
+        <div id={signingAnchor(job.id)} className="scroll-mt-24">
+          <SigningUpload
+            repo={job.repoId}
+            error={job.error}
+            next={job.parentJobId ? 'Resume the release in Release.' : 'Build again.'}
+          />
+        </div>
       )}
       {job.status === 'succeeded' && artifacts.length === 0 && (
         <p className="text-sm text-muted-foreground">

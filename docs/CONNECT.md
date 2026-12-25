@@ -56,6 +56,28 @@ Drive with a sign-in uploads as you. A repo with no Drive folder set gets a fold
 named "Relay builds · <repo>". To use an existing folder, open it in Drive, then share it with the folder Relay made,
 or keep the service account for that repo.
 
+## Outlook / Microsoft 365 (Calendar accounts)
+
+Settings > Calendar accounts can add Outlook calendars (a school or work account, often where an LMS puts the class
+schedule). Reading uses `Calendars.Read`; "Also save meetings to it" adds `Calendars.ReadWrite`.
+
+1. Open <https://entra.microsoft.com>, then **App registrations > New registration**.
+   - Supported account types: **Accounts in any organizational directory and personal Microsoft accounts** (keeps
+     `common` working for school, work and outlook.com accounts).
+2. Under **Authentication > Add a platform**, pick **Mobile and desktop applications** and add the custom redirect
+   `http://127.0.0.1/api/calendar/microsoft/callback`. Microsoft ignores the port of a loopback redirect for this
+   platform, so it matches Relay on any port. Turn on **Allow public client flows**.
+3. Under **API permissions**, add Microsoft Graph delegated `Calendars.ReadWrite`, `User.Read` and `offline_access`.
+4. Put the Application (client) ID in `.env`:
+
+   ```sh
+   MICROSOFT_OAUTH_CLIENT_ID=00000000-0000-0000-0000-000000000000
+   # MICROSOFT_OAUTH_TENANT=common     # or organizations, consumers, or one tenant id
+   ```
+
+No secret is needed (PKCE). A school or company tenant may block apps its admin has not approved: the sign-in then
+says an admin must allow it. Without that, publish the calendar as an iCal link and add it under Calendar feeds.
+
 ## GitLab
 
 1. In GitLab, open **User settings > Applications**. On a company instance, an admin can add the same thing under
@@ -125,4 +147,3 @@ but ignored until you switch back.
 - **Figma:** needs no login. It uses the bridge plugin in the Figma desktop app.
 - **Web Push and ntfy:** these are not sign-ins (see [Reference](REFERENCE.md#web-push-vapid)).
 - **GitLab webhooks** still need a public URL (ngrok).
-- **Postrack** (company edition) has its own Connect button already.

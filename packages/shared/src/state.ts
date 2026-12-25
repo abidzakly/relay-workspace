@@ -117,6 +117,8 @@ export const StateCardSchema = CardSchema.extend({
   domainRepoId: z.string().nullable(),
   /** Every connected repo serving the card's Product Domain (a domain may be shared by several repos). */
   domainRepoIds: z.array(z.string()).default([]),
+  /** Why the card sits in its status (one of `notion.reasonStatuses`): the latest reason Relay recorded for it. */
+  statusReason: z.string().nullable().default(null),
 });
 export type StateCard = z.infer<typeof StateCardSchema>;
 

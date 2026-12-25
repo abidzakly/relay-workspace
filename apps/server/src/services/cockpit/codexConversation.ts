@@ -1,18 +1,31 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import {
   ConversationCommandSchema,
   type ConversationCommand,
   type ConversationEvent,
   type ConversationMode,
+  relayShipInstruction,
+  relayActionsInstruction,
+  relayCalloutsInstruction,
+  relayTasksInstruction,
+  parseRelayTasks,
 } from '@relay/shared';
+import { eventLine } from './eventLine';
 import type { NodePtyProcess } from '../ptyBackend';
-import { launchSpec, signalTree } from '../../util/platform';
+import { launchSpec, stopTree } from '../../util/platform';
 import { isModelUnavailable, modelUnavailableReason } from '../ai/modelFallback';
 import { AGENT_RULES } from './agentRules';
 import { isBenignExit } from './benignExit';
+import { refusedTarget } from './readOnlyTools';
 import { toolSummary, type ConversationStatus } from './claudeConversation';
 import { CockpitHostError } from './host';
+import { discussNote } from './discuss';
+import { BlockQuestions } from './blockQuestions';
+import { BlockTasks } from './blockTasks';
+import { codexThreadContext, contextEvent, contextWindowFor } from './contextWindow';
 
 /**
  * A Codex session as a document, like `CursorConversation`: every turn is one `codex exec --json` run, the first one
@@ -48,6 +61,15 @@ export function attachedImages(text: string): string[] {
     .map((l) => /^- (\/.+)$/.exec(l.trim())?.[1] ?? null)
     .filter((p): p is string => p !== null && IMAGE_RE.test(p));
 }
+
+/** Chat mode, on Codex: the read-only sandbox, and the agent is told so before the user's message. */
+const ASK_NOTE =
+  'Chat mode: you are in a read-only sandbox. Read, search and answer; do not try to edit files or run commands that ' +
+  'change things. If a change is needed, say what you would change; the user can switch to "Allow everything".';
+
+/** A write the read-only sandbox stopped: an edit, or a command that failed on the read-only file system. */
+const SANDBOX_REFUSAL =
+  /read-only file system|operation not permitted|permission denied|EROFS|EPERM/i;
 
 /** A `command_execution` shown like Claude's Bash: the zsh wrapper Codex adds is taken off. */
 function commandOf(cmd: string): string {
@@ -126,6 +148,10 @@ export class CodexConversation implements NodePtyProcess {
   private exited = false;
   /** The plan waiting for the user, by ask id. */
   private pendingPlan: string | null = null;
+  /** Cards from the agent's ` ```relay-questions ` blocks. */
+  private readonly questions = new BlockQuestions('codex', (e) => this.emit(e));
+  /** The task checklist: Codex's own `todo_list`, else ` ```relay-tasks ` blocks. */
+  private readonly tasks = new BlockTasks((e) => this.emit(e));
   private plans = 0;
   /** Turns started: Codex numbers items per turn (`item_1`…), so ids carry the turn. */
   private turns = 0;
@@ -196,18 +222,30 @@ export class CodexConversation implements NodePtyProcess {
     this.finish(0);
   }
 
+  /** How full the thread's context is, from its session log; nothing when the log has no token counts. */
+  private emitContext(): void {
+    if (!this.threadId) return;
+    const home = this.o.env.CODEX_HOME?.trim() || join(homedir(), '.codex');
+    const c = codexThreadContext(home, this.threadId);
+    if (!c) return;
+    this.emit(contextEvent(c.used, c.window ?? contextWindowFor('codex', this.o.model), false));
+  }
+
   private emit(e: ConversationEvent): void {
-    const line = `${JSON.stringify(e)}\n`;
+    this.questions.see(e);
+    this.tasks.see(e);
+    const line = eventLine(e);
     if (this.dataListener) this.dataListener(line);
     else this.backlog.push(line);
   }
 
   private status(): void {
-    const needsUser = this.pendingPlan !== null;
+    const needsUser = this.pendingPlan !== null || this.questions.pending;
     const working = this.child !== null || this.queue.length > 0;
     this.statusListener?.({
       working: working && !needsUser,
       waiting: needsUser || (this.turnEnded && !working),
+      asking: needsUser,
     });
   }
 
@@ -245,6 +283,11 @@ export class CodexConversation implements NodePtyProcess {
   }
 
   private answer(cmd: Extract<ConversationCommand, { type: 'answer' }>): void {
+    const reply = this.questions.answer(cmd);
+    if (reply !== undefined) {
+      if (reply) this.enqueue(reply, this.mode);
+      return;
+    }
     if (cmd.id !== this.pendingPlan) {
       throw new CockpitHostError(
         'ask_gone',
@@ -264,6 +307,11 @@ export class CodexConversation implements NodePtyProcess {
     const note = cmd.message?.trim();
     if (!note) {
       this.emit({ k: 'ask_done', id: cmd.id, outcome: 'rejected' });
+      return;
+    }
+    if (cmd.discuss) {
+      this.emit({ k: 'ask_done', id: cmd.id, outcome: 'discussed' });
+      this.enqueue(discussNote('plan', note), 'plan');
       return;
     }
     this.emit({ k: 'ask_done', id: cmd.id, outcome: 'revised' });
@@ -293,7 +341,8 @@ export class CodexConversation implements NodePtyProcess {
     this.stopped = false;
     this.stderr = '';
     this.shownTools.clear();
-    const sandbox = this.o.readOnly || mode === 'plan' ? 'read-only' : 'danger-full-access';
+    const sandbox =
+      this.o.readOnly || mode === 'plan' || mode === 'ask' ? 'read-only' : 'danger-full-access';
     const images = attachedImages(text).flatMap((p) => ['-i', p]);
     const args = [
       'exec',
@@ -308,9 +357,11 @@ export class CodexConversation implements NodePtyProcess {
       ...images,
       '-',
     ];
+    // Chat mode is said on every turn: the mode can change between turns of the same thread.
+    const ask = mode === 'ask' && !this.o.readOnly ? `${ASK_NOTE}\n\n` : '';
     const prompt = this.threadId
-      ? text
-      : `${AGENT_RULES}\n${mode === 'plan' && !this.o.readOnly ? 'Plan first: you are in a read-only sandbox until the user approves your plan. End with the plan.\n' : ''}\n${text}`;
+      ? `${ask}${text}`
+      : `${ask}${AGENT_RULES}\n${relayTasksInstruction()}\n${relayShipInstruction()}\n${relayActionsInstruction()}\n${relayCalloutsInstruction()}\n\n${mode === 'plan' && !this.o.readOnly ? 'Plan first: you are in a read-only sandbox until the user approves your plan. End with the plan.\n' : ''}\n${text}`;
     const start =
       this.o.spawnChild ??
       ((file, a, opts) => {
@@ -359,7 +410,7 @@ export class CodexConversation implements NodePtyProcess {
     const child = this.child;
     if (!child?.pid) return;
     this.stopped = true;
-    signalTree(child.pid, 'SIGTERM', () => child.kill('SIGTERM'));
+    stopTree(child);
   }
 
   private onLine(line: string): void {
@@ -378,6 +429,9 @@ export class CodexConversation implements NodePtyProcess {
         break;
       case 'item.started':
         this.onItem(rec(e.item), false);
+        break;
+      case 'item.updated':
+        if (rec(e.item).type === 'todo_list') this.onItem(rec(e.item), false);
         break;
       case 'item.completed':
         this.onItem(rec(e.item), true);
@@ -399,6 +453,24 @@ export class CodexConversation implements NodePtyProcess {
 
   private onItem(item: Json, done: boolean): void {
     const id = `codex-${this.turns}-${str(item.id) ?? ''}`;
+    if (item.type === 'todo_list') {
+      const list = Array.isArray(item.items) ? item.items : [];
+      this.tasks.native(
+        list.flatMap((raw) => {
+          const t = rec(raw);
+          const text = str(t.text);
+          return text
+            ? [
+                {
+                  text: text.slice(0, 500),
+                  status: t.completed === true ? 'done' : 'pending',
+                } as const,
+              ]
+            : [];
+        }),
+      );
+      return;
+    }
     if (item.type === 'agent_message') {
       const text = str(item.text);
       if (done && text) {
@@ -443,10 +515,32 @@ export class CodexConversation implements NodePtyProcess {
       ok,
       ...(output ? { output: output.slice(0, TOOL_OUTPUT_MAX) } : {}),
     });
+    if (
+      !ok &&
+      this.turnMode === 'ask' &&
+      !this.o.readOnly &&
+      (item.type === 'file_change' || SANDBOX_REFUSAL.test(output))
+    ) {
+      const t = codexTool(item, this.o.cwd);
+      const paths = (Array.isArray(item.changes) ? item.changes.map(rec) : [])
+        .map((c) => str(c.path))
+        .filter((p): p is string => p !== null);
+      const target = refusedTarget(
+        item.type === 'command_execution'
+          ? { command: commandOf(str(item.command) ?? '') }
+          : { path: paths.join(', ') },
+        this.o.cwd,
+        t?.name ?? 'a change',
+      );
+      if (t) this.emit({ k: 'refused', tool: t.name, summary: target });
+    }
   }
 
   private onTurnDone(): void {
+    this.emitContext();
     this.emit({ k: 'turn', outcome: 'done' });
+    // A turn that asks questions is not a plan.
+    if (this.questions.turnDone()) return;
     if (this.turnMode === 'plan' && !this.o.readOnly && this.lastMessage) {
       const id = `codex-plan-${++this.plans}`;
       this.pendingPlan = id;
@@ -457,7 +551,7 @@ export class CodexConversation implements NodePtyProcess {
         tool: 'plan',
         summary: 'The plan is ready for your review',
         detail: null,
-        plan: this.lastMessage.slice(0, TEXT_MAX),
+        plan: parseRelayTasks(this.lastMessage).rest.slice(0, TEXT_MAX),
         questions: [],
         canRemember: false,
       });

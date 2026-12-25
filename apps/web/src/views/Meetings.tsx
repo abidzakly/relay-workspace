@@ -1,6 +1,8 @@
 import { motion } from 'motion/react';
 import { CalendarOff, DoorOpen, Flag, Headset, LayoutList, RotateCw, Waves } from 'lucide-react';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import type { TFunction } from 'i18next';
+import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { effectivePhase, meetingLead } from '@relay/shared';
 import { PageTitle } from '@/components/PageTitle';
@@ -8,12 +10,24 @@ import { TimeAgo } from '@/components/TimeAgo';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { describeError } from '@/lib/api';
-import { useCalendarStatus, useMeetings, useNow, useRefreshMeetings } from '@/lib/calendarApi';
+import {
+  useCalendarFeeds,
+  useCalendarStatus,
+  useMeetings,
+  useNow,
+  useRefreshMeetings,
+} from '@/lib/calendarApi';
 import { SPRING } from '@/lib/motion/presets';
 import { cn } from '@/lib/utils';
-import { HolidayStrip } from '@/meetings/HolidayStrip';
 import { Horizon } from '@/meetings/Horizon';
+import { ImportDialog } from '@/meetings/ImportDialog';
+import { MeetingDialog } from '@/meetings/MeetingDialog';
 import { MeetingList } from '@/meetings/MeetingList';
+import { useMeetStore, type SchedulePrefill } from '@/meetings/meetStore';
+import { NewMenu } from '@/meetings/NewMenu';
+import { HolidayStrip } from '@/meetings/HolidayStrip';
+import { JustEnded } from '@/meetings/JustEnded';
+import { YourLinks } from '@/meetings/YourLinks';
 import { NextUp } from '@/meetings/NextUp';
 import {
   DAY_MS,
@@ -33,25 +47,40 @@ import { PageLoader } from '@/components/loading';
  * says why.
  */
 
-function rangeLabel(days: number | undefined): string {
-  if (!days || days === 1) return '24 hours';
-  if (days === 7) return 'week';
-  if (days === 31) return 'month';
-  if (days % 7 === 0) return `${days / 7} weeks`;
-  return `${days} days`;
+function rangeLabel(t: TFunction, days: number | undefined): string {
+  if (!days || days === 1) return t('meetings.page.range.day');
+  if (days === 7) return t('meetings.page.range.week');
+  if (days === 31) return t('meetings.page.range.month');
+  if (days % 7 === 0) return t('meetings.page.range.weeks', { count: days / 7 });
+  return t('meetings.page.range.days', { count: days });
 }
 
-const VIEWS: { id: MeetingsView; label: string; icon: typeof Waves }[] = [
-  { id: 'horizon', label: 'Horizon', icon: Waves },
-  { id: 'list', label: 'List', icon: LayoutList },
+const VIEWS: { id: MeetingsView; label: 'horizon' | 'list'; icon: typeof Waves }[] = [
+  { id: 'horizon', label: 'horizon', icon: Waves },
+  { id: 'list', label: 'list', icon: LayoutList },
 ];
 
 export function Meetings() {
+  const { t } = useTranslation();
   const q = useMeetings();
   const status = useCalendarStatus();
+  const feeds = useCalendarFeeds();
   const refresh = useRefreshMeetings();
   const [view, setView] = useMeetingsView();
   const [focus, setFocus] = useState<{ id: string; n: number } | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [prefill, setPrefill] = useState<SchedulePrefill | null>(null);
+  // "Schedule" asked elsewhere (the palette, a link just made): open the dialog here, filled in.
+  const scheduleAsk = useMeetStore((s) => s.schedule);
+  const scheduleOpened = useMeetStore((s) => s.scheduleOpened);
+  useEffect(() => {
+    if (!scheduleAsk) return;
+    const { seq: _seq, ...p } = scheduleAsk;
+    setPrefill(p);
+    setAdding(true);
+    scheduleOpened();
+  }, [scheduleAsk, scheduleOpened]);
+  const [importing, setImporting] = useState(false);
   const list = q.data;
   const skew = list ? list.now - q.dataUpdatedAt : 0;
   const now = useNow(1_000, skew);
@@ -87,30 +116,48 @@ export function Meetings() {
     };
   }, [rows, now]);
 
-  const connected = list?.connected ?? status.data?.connected ?? false;
+  const googleOn = list?.connected ?? status.data?.connected ?? false;
+  // Any source on (Google or a feed): the page has something to read.
+  const connected = googleOn || (list?.sources.length ?? 0) > 0;
   const loading = q.isPending || status.isPending;
   const lookAheadDays = list?.lookAheadDays ?? 1;
+  const range = rangeLabel(t, lookAheadDays);
+  const failingFeeds = (feeds.data ?? []).filter((f) => f.enabled && f.lastError);
+  const newMenu = (
+    <NewMenu
+      onSchedule={() => {
+        setPrefill(null);
+        setAdding(true);
+      }}
+      onImport={() => setImporting(true)}
+    />
+  );
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
-          <PageTitle>Meetings</PageTitle>
+          <PageTitle>{t('meetings.page.title')}</PageTitle>
           <p className="text-sm text-muted-foreground">
             {connected && rows.length > 0 ? (
               <>
-                <span className="text-foreground">{summary.thisWeek}</span> this week
+                <span className="text-foreground">{summary.thisWeek}</span>{' '}
+                {t('meetings.page.thisWeek')}
                 {summary.keys ? (
                   <>
                     {' · '}
-                    <span className="text-emphasis">◆ {summary.keys} Key</span>
+                    <span className="text-emphasis">
+                      {t('meetings.page.key', { count: summary.keys })}
+                    </span>
                   </>
                 ) : null}
-                {summary.next ? <> · next {until(summary.next.start - now)}</> : null}
-                {` · showing the next ${rangeLabel(lookAheadDays)}`}
+                {summary.next ? (
+                  <> · {t('meetings.page.next', { in: until(summary.next.start - now) })}</>
+                ) : null}
+                {` · ${t('meetings.page.showing', { range })}`}
               </>
             ) : (
-              `What is left on your Google Calendar over the next ${rangeLabel(lookAheadDays)}.`
+              t('meetings.page.lede', { range })
             )}
           </p>
           {connected ? <TodayTally t={summary.today} /> : null}
@@ -118,9 +165,10 @@ export function Meetings() {
         </div>
         {connected ? (
           <div className="flex flex-wrap items-center gap-3">
+            {newMenu}
             {status.data?.lastSyncAt ? (
               <span className="text-xs text-muted-foreground">
-                Read <TimeAgo at={status.data.lastSyncAt} />
+                {t('meetings.page.read')} <TimeAgo at={status.data.lastSyncAt} />
               </span>
             ) : null}
             <Button
@@ -133,9 +181,13 @@ export function Meetings() {
                 className={cn('size-4', refresh.isPending && 'motion-safe:animate-spin')}
                 aria-hidden
               />
-              {refresh.isPending ? 'Reading…' : 'Read now'}
+              {refresh.isPending ? t('meetings.page.reading') : t('meetings.page.readNow')}
             </Button>
-            <div role="radiogroup" aria-label="View" className="glass inline-flex rounded-full p-1">
+            <div
+              role="radiogroup"
+              aria-label={t('meetings.page.view')}
+              className="glass inline-flex rounded-full p-1"
+            >
               {VIEWS.map((v) => {
                 const on = view === v.id;
                 return (
@@ -158,7 +210,7 @@ export function Meetings() {
                       />
                     ) : null}
                     <v.icon className="relative size-3.5" aria-hidden />
-                    <span className="relative">{v.label}</span>
+                    <span className="relative">{t(`meetings.page.${v.label}`)}</span>
                   </button>
                 );
               })}
@@ -169,33 +221,48 @@ export function Meetings() {
 
       {q.error || refresh.error ? (
         <Alert variant="destructive">
-          <AlertTitle>Could not load meetings</AlertTitle>
+          <AlertTitle>{t('meetings.page.loadFailed')}</AlertTitle>
           <AlertDescription>{describeError(q.error ?? refresh.error)}</AlertDescription>
         </Alert>
       ) : null}
       {status.data?.lastError ? (
         <Alert variant="destructive">
-          <AlertTitle>Could not read the calendar</AlertTitle>
+          <AlertTitle>{t('meetings.page.googleFailed')}</AlertTitle>
           <AlertDescription>{status.data.lastError}</AlertDescription>
         </Alert>
       ) : null}
+      {failingFeeds.map((f) => (
+        <Alert key={f.id} variant="destructive">
+          <AlertTitle>{t('meetings.page.feedFailed', { name: f.label })}</AlertTitle>
+          <AlertDescription>{f.lastError}</AlertDescription>
+        </Alert>
+      ))}
+
+      <YourLinks />
+      <JustEnded meetings={list?.ended ?? []} />
 
       {loading ? (
         <PageLoader skeleton="rows" />
       ) : !connected ? (
         <Empty
-          title="Google Calendar is not connected"
-          body="Connect it once and your meetings show up here, with a floating alert while one is under way."
+          title={t('meetings.page.noSourceTitle')}
+          body={t('meetings.page.noSourceBody')}
           action={
-            <Button asChild size="sm">
-              <Link to="/settings#google">Open Calendar settings</Link>
-            </Button>
+            <div className="flex flex-wrap justify-center gap-2">
+              {newMenu}
+              <Button asChild size="sm" variant="outline">
+                <Link to="/settings#google">{t('meetings.page.connectGoogle')}</Link>
+              </Button>
+              <Button asChild size="sm" variant="outline">
+                <Link to="/settings#calendar-feeds">{t('meetings.page.addFeed')}</Link>
+              </Button>
+            </div>
           }
         />
       ) : rows.length === 0 ? (
         <Empty
-          title="A clear calendar"
-          body={`Nothing left for the next ${rangeLabel(lookAheadDays)}. New invitations show up within a minute.`}
+          title={t('meetings.page.clearTitle')}
+          body={t('meetings.page.clearBody', { range })}
         />
       ) : (
         <div className="flex flex-col gap-8">
@@ -230,6 +297,18 @@ export function Meetings() {
           </motion.div>
         </div>
       )}
+      <MeetingDialog
+        open={adding}
+        onOpenChange={setAdding}
+        targets={list?.targets ?? []}
+        prefill={prefill}
+      />
+      <ImportDialog
+        open={importing}
+        onOpenChange={setImporting}
+        targets={list?.targets ?? []}
+        existing={list?.meetings ?? []}
+      />
     </div>
   );
 }
@@ -253,16 +332,21 @@ function Empty({ title, body, action }: { title: string; body: string; action?: 
 }
 
 /** Today at a glance: what you marked (in the call, in the room, ended) and what is still to come. */
-function TodayTally({ t }: { t: { joined: number; here: number; ended: number; toGo: number } }) {
-  if (t.joined + t.here + t.ended + t.toGo === 0) return null;
+function TodayTally({
+  t: c,
+}: {
+  t: { joined: number; here: number; ended: number; toGo: number };
+}) {
+  const { t } = useTranslation();
+  if (c.joined + c.here + c.ended + c.toGo === 0) return null;
   const items = [
-    { n: t.joined, label: 'joined', icon: Headset, tone: 'text-success' },
-    { n: t.here, label: 'in the room', icon: DoorOpen, tone: 'text-success' },
-    { n: t.ended, label: 'ended', icon: Flag, tone: 'text-muted-foreground' },
+    { n: c.joined, label: t('meetings.page.joined'), icon: Headset, tone: 'text-success' },
+    { n: c.here, label: t('meetings.page.here'), icon: DoorOpen, tone: 'text-success' },
+    { n: c.ended, label: t('meetings.page.ended'), icon: Flag, tone: 'text-muted-foreground' },
   ].filter((i) => i.n > 0);
   return (
     <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-      <span className="type-micro text-foreground">Today</span>
+      <span className="type-micro text-foreground">{t('meetings.page.today')}</span>
       {items.map((i) => (
         <motion.span
           key={i.label}
@@ -277,7 +361,8 @@ function TodayTally({ t }: { t: { joined: number; here: number; ended: number; t
         </motion.span>
       ))}
       <span className="inline-flex items-center gap-1">
-        <span className="font-mono tabular-nums text-foreground">{t.toGo}</span> still to come
+        <span className="font-mono tabular-nums text-foreground">{c.toGo}</span>{' '}
+        {t('meetings.page.toGo')}
       </span>
     </p>
   );

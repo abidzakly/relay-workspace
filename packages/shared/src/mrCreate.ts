@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { MrSummaryOutputSchema } from './ai';
+import { AgentKindSchema, MrSummaryOutputSchema } from './ai';
+import { ChatFilesSchema } from './chatFiles';
 import { BranchNameSchema, EpochMsSchema, RepoIdSchema } from './common';
 import { MrStackRefSchema } from './mrStack';
 import { CommitSummarySchema } from './review';
@@ -170,6 +171,8 @@ export const MrChatMessageSchema = z
   .object({
     role: z.enum(['user', 'assistant']),
     text: z.string().min(1).max(MR_CHAT_MAX_MESSAGE),
+    /** Files sent with this message (user turns): the AI sees them again on later questions. */
+    files: ChatFilesSchema.optional(),
   })
   .strict();
 export type MrChatMessage = z.infer<typeof MrChatMessageSchema>;
@@ -183,7 +186,13 @@ export const MrChatRequestSchema = z
     base: BranchNameSchema.optional(),
     summary: MrSummaryOutputSchema,
     history: z.array(MrChatMessageSchema).max(MR_CHAT_MAX_HISTORY),
-    question: z.string().trim().min(1).max(2_000),
+    question: z.string().trim().min(1).max(MR_CHAT_MAX_MESSAGE),
+    /** Files sent with this question. */
+    files: ChatFilesSchema.optional(),
+    /** Images go to the AI by name only (the picked agent cannot read them). */
+    skipImages: z.boolean().optional(),
+    /** This one answer from this agent ("Answer with Claude" when the picked one cannot see images). */
+    agent: AgentKindSchema.optional(),
   })
   .strict();
 export type MrChatRequest = z.infer<typeof MrChatRequestSchema>;

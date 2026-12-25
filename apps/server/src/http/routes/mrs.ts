@@ -103,6 +103,39 @@ export function registerMrRoutes(app: FastifyInstance, deps: MrRouteDeps): void 
     return sendImage(reply, bytes);
   });
 
+  /**
+   * A comment's file (any type), proxied for download: always `application/octet-stream` as an attachment, never
+   * rendered by the browser, so a file someone uploaded cannot run as a page here. The token never reaches the browser.
+   */
+  app.get('/api/mrs/:repo/uploads/:secret/:filename/file', async (req, reply) => {
+    const { repo: repoId, secret, filename } = parseWith(UploadParamsSchema, req.params);
+    if (!repoOrExt(deps.store, repoId))
+      throw new HttpError(404, 'repo_not_found', 'Unknown repository');
+    let svc: GitlabService;
+    try {
+      svc = GitlabService.forRepo(deps.store, repoId, {
+        http: deps.http,
+        store: deps.cache,
+        log: deps.log,
+      });
+    } catch {
+      throw new HttpError(409, 'gitlab_not_configured', 'GitLab host is not configured');
+    }
+    const bytes = await svc.downloadUpload(secret, filename).catch(() => {
+      throw new HttpError(404, 'upload_not_found', 'GitLab did not return this file');
+    });
+    return reply
+      .header('content-type', 'application/octet-stream')
+      .header(
+        'content-disposition',
+        `attachment; filename="${filename.replace(/"/g, '')}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
+      )
+      .header('x-content-type-options', 'nosniff')
+      .header('content-security-policy', "default-src 'none'; sandbox")
+      .header('cache-control', 'private, max-age=86400')
+      .send(bytes);
+  });
+
   /** A user's avatar from the GitLab host (no token: avatars are public there). Paths come from `avatarPath`. */
   app.get('/api/gitlab/avatar', async (req, reply) => {
     const { path } = parseWith(AvatarQuerySchema, req.query);

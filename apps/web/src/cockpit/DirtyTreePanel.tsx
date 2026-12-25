@@ -1,5 +1,6 @@
 import { useMemo, useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
+import { AiInfo } from '@/components/AiInfo';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import type { DiffFile } from '@relay/shared';
 import { Archive, GitCommitHorizontal, RefreshCw, Sparkles, SquarePen, Trash2 } from 'lucide-react';
@@ -17,7 +18,7 @@ import { cn } from '@/lib/utils';
 import { DiffFileView, type CommentSlots } from '@/review/DiffFile';
 import { parseDiff, type Hunk } from '@/review/parseDiff';
 import '@/review/review.css';
-import { Spinner } from '@/components/loading';
+import { LoadingBlock, SkeletonFiles, Spinner } from '@/components/loading';
 
 const NO_COMMENTS: CommentSlots = {
   canComment: false,
@@ -164,7 +165,7 @@ export function DirtyTreePanel({
       </div>
 
       {diff.isPending ? (
-        <Spinner className="size-4" aria-label="Loading the changes" />
+        <LoadingBlock label={t('cockpit.dirtyLoading')} skeleton={<SkeletonFiles count={3} />} />
       ) : diff.error ? (
         <p className="text-xs text-destructive">{describeError(diff.error)}</p>
       ) : (
@@ -308,6 +309,7 @@ export function DirtyTreePanel({
                   )}
                   Write with AI
                 </Button>
+                <AiInfo feature="commit-message" />
               </div>
               <Textarea
                 id={`commit-msg-${workspaceId}`}

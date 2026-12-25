@@ -52,10 +52,34 @@
   }
 }
 
+/* The composer's mode just changed (Shift+Tab, a /word, the header): a short glow on its icon or chip. */
+.ck-mode-flash {
+  animation: ck-mode-flash 700ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes ck-mode-flash {
+  0% {
+    color: var(--foreground);
+    background-color: color-mix(in oklab, var(--ring) 28%, transparent);
+    transform: scale(1.12);
+  }
+  100% {
+    background-color: transparent;
+    transform: scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ck-mode-flash {
+    animation: none;
+  }
+}
+
 /* The agent's prose: a reading measure, headings in the accent voice, and colour that means something. */
 .md.ck-prose {
   font-size: 1rem;
   line-height: 1.75;
+}
+/* Text keeps a reading measure; tables, code and callouts take the column. */
+.md.ck-prose > :not(.md-table, pre, .callout, .ck-json) {
   max-width: 70ch;
 }
 .md.ck-prose > * + * {
@@ -139,4 +163,225 @@
 }
 .md.ck-prose table {
   font-size: 0.9375rem;
+}
+
+/*
+ * Tables: a scroll box, cells as wide as their longest word (never "Sour|ce"). A table that fills the column and
+ * still wants room (`.is-wide`, set by `useWideTables`) bleeds out to the scroller's width, up to 80rem. The scroller
+ * is an inline-size container, so `100cqw` is its width.
+ */
+.md.ck-prose .md-table {
+  overflow-x: auto;
+  overflow-wrap: break-word;
+  border: 1px solid var(--hairline);
+  border-radius: 0.6rem;
+  background: var(--card);
+}
+.md.ck-prose .md-table.is-wide {
+  --ck-bleed: max(0px, calc((min(100cqw - 2rem, 80rem) - 100%) / 2));
+  margin-inline: calc(-1 * var(--ck-bleed));
+}
+.md.ck-prose .md-table > table {
+  display: table;
+  border-collapse: separate;
+  border-spacing: 0;
+  min-width: 100%;
+}
+.md.ck-prose .md-table :is(th, td) {
+  border: 0;
+  border-bottom: 1px solid var(--hairline);
+  padding: 0.5em 0.85em;
+  vertical-align: top;
+  text-align: left;
+  overflow-wrap: break-word;
+  word-break: normal;
+  min-width: 4ch;
+}
+.md.ck-prose .md-table :is(th, td) + :is(th, td) {
+  border-left: 1px solid color-mix(in oklch, var(--hairline) 60%, transparent);
+}
+.md.ck-prose .md-table tr:last-child > td {
+  border-bottom: 0;
+}
+.md.ck-prose .md-table th {
+  background: var(--muted);
+  font-weight: 600;
+  font-size: 0.8125rem;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+.md.ck-prose .md-table th[aria-sort='ascending']::after {
+  content: ' ↑';
+  color: var(--emphasis);
+}
+.md.ck-prose .md-table th[aria-sort='descending']::after {
+  content: ' ↓';
+  color: var(--emphasis);
+}
+.md.ck-prose .md-table tbody tr:nth-child(even) > td {
+  background: color-mix(in oklch, var(--muted) 45%, transparent);
+}
+.md.ck-prose .md-table tbody tr:hover > td {
+  background: color-mix(in oklch, var(--emphasis) 6%, var(--card));
+}
+/* Identifiers in a cell stay on one line until the cell truly runs out of room. */
+.md.ck-prose .md-table code {
+  white-space: nowrap;
+}
+.md.ck-prose .md-table.is-wide code {
+  white-space: normal;
+}
+.md.ck-prose pre {
+  overflow-x: auto;
+  white-space: pre;
+}
+.md.ck-prose pre.ck-wrap {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.md.ck-prose pre.ck-hidden {
+  display: none;
+}
+
+/* A sent message: the same prose, a little tighter inside its card. */
+.md.ck-prose.ck-user > * + * {
+  margin-top: 0.5em;
+}
+.md.ck-prose.ck-user > :not(.md-table, pre, .callout, .ck-json) {
+  max-width: none;
+}
+
+/* A turn a key point or a link jumped to: a short glow. */
+@keyframes ck-flash {
+  from {
+    box-shadow: 0 0 0 3px color-mix(in oklch, var(--emphasis) 35%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 3px transparent;
+  }
+}
+.ck-flash {
+  animation: ck-flash 1.6s ease-out;
+  border-radius: 0.75rem;
+}
+
+/* A quote above a sent message: the same markdown, quieter. */
+.md.ck-prose.ck-quoted {
+  font-size: 0.875rem;
+  line-height: 1.6;
+  color: var(--muted-foreground);
+}
+
+/* The Expand overlay's table: arrows on the sorted header. */
+.ck-table-big th[aria-sort='ascending']::after {
+  content: ' ↑';
+  color: var(--emphasis);
+}
+.ck-table-big th[aria-sort='descending']::after {
+  content: ' ↓';
+  color: var(--emphasis);
+}
+
+/*
+ * The rich composer (components/richComposer/RichField): the chat's prose, editable, so a message looks the same
+ * before and after Send. Tables scroll inside the box; the placeholder is the first empty paragraph's ghost text.
+ */
+.rc-editor.md.ck-prose {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+.rc-editor.md.ck-prose > * {
+  max-width: none;
+}
+.rc-editor.md.ck-prose > * + * {
+  margin-top: 0.5em;
+}
+.rc-editor p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+  color: var(--muted-foreground);
+}
+.rc-editor.md.ck-prose pre {
+  white-space: pre;
+  overflow-x: auto;
+}
+/* Code sits on the chat's dark code surface, so it takes shiki's dark colours in both themes. */
+.rc-tok {
+  color: var(--shiki-dark) !important;
+}
+.rc-editor .tableWrapper {
+  overflow-x: auto;
+  border: 1px solid var(--hairline);
+  border-radius: 0.6rem;
+}
+.rc-editor table {
+  display: table;
+  border-collapse: collapse;
+  min-width: 100%;
+  font-size: 0.9375rem;
+}
+.rc-editor :is(th, td) {
+  border: 1px solid var(--hairline);
+  padding: 0.35em 0.7em;
+  min-width: 6ch;
+  vertical-align: top;
+  position: relative;
+}
+.rc-editor th {
+  background: var(--muted);
+  font-weight: 600;
+  text-align: left;
+}
+.rc-editor :is(th, td) > p {
+  margin: 0;
+}
+.rc-editor .selectedCell::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: color-mix(in oklch, var(--emphasis) 12%, transparent);
+  pointer-events: none;
+}
+.rc-editor .rc-mention {
+  white-space: normal;
+}
+.rc-editor .ProseMirror-selectednode .rc-mention,
+.rc-editor .rc-mention.ProseMirror-selectednode {
+  outline: 2px solid var(--ring);
+  border-radius: 6px;
+}
+.rc-field .ProseMirror-gapcursor {
+  display: none;
+}
+
+/* Holding a sidebar chat row: a fill that reaches the end when its key points open (450ms). It waits a beat, so a
+   quick click never shows it. */
+.ck-hold {
+  position: relative;
+  overflow: hidden;
+}
+.ck-hold[data-holding]::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 2px;
+  background: var(--primary);
+  transform-origin: left;
+  transform: scaleX(0);
+  animation: ck-hold 330ms linear 120ms forwards;
+  pointer-events: none;
+}
+@keyframes ck-hold {
+  to {
+    transform: scaleX(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ck-hold[data-holding]::after {
+    animation: none;
+  }
 }

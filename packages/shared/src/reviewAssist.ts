@@ -1,6 +1,8 @@
 import { z } from 'zod';
-import { AiGeneratedBySchema, ExplainChangeOutputSchema } from './ai';
-import { MR_CHAT_MAX_HISTORY, MrChatMessageSchema } from './mrCreate';
+import { AgentKindSchema, AiGeneratedBySchema, ExplainChangeOutputSchema } from './ai';
+import { ChatFilesSchema } from './chatFiles';
+import { UploadAttachmentSchema } from './cockpit';
+import { MR_CHAT_MAX_HISTORY, MR_CHAT_MAX_MESSAGE, MrChatMessageSchema } from './mrCreate';
 import { DeckSourceSchema } from './reviewDeck';
 
 /**
@@ -21,7 +23,13 @@ export const ReviewExplainRequestSchema = z
     /** Other changed files whose diffs the AI should see for this question. */
     mentions: z.array(z.string().min(1).max(1000)).max(8).default([]),
     /** Absent on the first turn: "why did this file change?". */
-    question: z.string().trim().min(1).max(2_000).optional(),
+    question: z.string().trim().min(1).max(MR_CHAT_MAX_MESSAGE).optional(),
+    /** Files sent with this question. */
+    files: ChatFilesSchema.optional(),
+    /** Images go to the AI by name only (the picked agent cannot read them). */
+    skipImages: z.boolean().optional(),
+    /** This one answer from this agent ("Answer with Claude" when the picked one cannot see images). */
+    agent: AgentKindSchema.optional(),
   })
   .strict();
 export type ReviewExplainRequest = z.infer<typeof ReviewExplainRequestSchema>;
@@ -45,6 +53,10 @@ export const ReviewProposeRequestSchema = z
     prompt: z.string().trim().min(1).max(60_000).optional(),
     /** true = also send to the branch's agent session. */
     send: z.boolean().default(false),
+    /** Files for the agent to open (any type): saved in its workspace and listed under the prompt (only with `send`). */
+    attachments: z.array(UploadAttachmentSchema).max(10).optional(),
+    /** Start a new agent session instead of continuing the MR's (or the branch's) session. Only with `send`. */
+    newSession: z.boolean().optional(),
   })
   .strict()
   .refine((r) => r.scope === 'branch' || r.files.length > 0, {

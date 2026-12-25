@@ -2,31 +2,41 @@ import { useEffect, useMemo, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link, Outlet, useLocation, useSearchParams } from 'react-router';
 import { INBOX_STATE_FILTERS, type InboxMr, type InboxStateFilter } from '@relay/shared';
+import { AnimatePresence } from 'motion/react';
 import {
-  Check,
   ChevronDown,
-  Hourglass,
-  MessageSquare,
   MessageSquareWarning,
-  ScanSearch,
+  Rows3,
   SlidersHorizontal,
+  Sparkles,
+  SquareKanban,
   Tag,
-  TriangleAlert,
 } from 'lucide-react';
+import { AiInfo } from '@/components/AiInfo';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { NoIdentityNotice } from '@/components/MonthFilter';
-import { ActionBadge, pipelineLook, useUserLabel } from '@/components/MrBits';
-import { TimeAgo } from '@/components/TimeAgo';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
+import { Button } from '@/components/ui/button';
+import { MrOrderDialog } from '@/mrInbox/MrOrderDialog';
+import { approvalVerdict, type Verdict } from '@/mrInbox/approval';
+import { mrJourney, type Journey, type JourneyStage } from '@/mrInbox/journey';
+import { RelayTrack, stageOf } from '@/mrInbox/RelayTrack';
+import { InboxColumns, InboxRow, mrKey } from '@/mrInbox/InboxRow';
+import { InboxPulse } from '@/mrInbox/InboxPulse';
+import { InboxLanes } from '@/mrInbox/InboxLanes';
+import { LANES, laneOf, type Lane } from '@/mrInbox/lanes';
+import { InboxZero } from '@/mrInbox/InboxZero';
+import { KeysHint, ShortcutSheet, useInboxKeys } from '@/mrInbox/InboxKeys';
+import { useInboxView, INBOX_VIEWS } from '@/mrInbox/viewMode';
 import { describeError } from '@/lib/api';
 import { useMrInbox, type InboxFilters } from '@/lib/mrApi';
-import { reviewLink } from '@/lib/reviewApi';
 import { cn } from '@/lib/utils';
-import { groupByStack, stackWaitLabel, type MrGroup } from '@/lib/mrStacks';
+import { groupByStack, type MrGroup } from '@/lib/mrStacks';
+import { useMyUsernames } from '@/lib/settingsApi';
 import { rememberStacks } from '@/lib/mrStackProgress';
 import { ReadyForMrPanel } from '@/overview/ReadyForMrPanel';
-import { PageTitle } from '@/components/PageTitle';
+import { PageTitle, SectionLabel } from '@/components/PageTitle';
 import { PageLoader } from '@/components/loading';
 import { Dropdown } from '@/components/Dropdown';
 import { Segmented } from '@/components/mr/history/Segmented';
@@ -81,193 +91,58 @@ function Filter({
   );
 }
 
-const TONE_TEXT = {
-  success: 'text-success',
-  warning: 'text-warning',
-  destructive: 'text-destructive',
-  secondary: 'text-muted-foreground',
-} as const;
+/** What one list group needs to draw its MRs: their verdict and journey, the view, focus and peek. */
+interface GroupCtx {
+  search: string;
+  verdicts: ReadonlyMap<InboxMr, Verdict>;
+  journeys: ReadonlyMap<InboxMr, Journey>;
+  focusKey: string | null;
+  setFocusKey: (k: string) => void;
+  peekKey: string | null;
+  togglePeek: (k: string) => void;
+  /** Row number per MR key (list order). */
+  numbers: ReadonlyMap<string, number>;
+  /** The stage picked on the relay track: rows elsewhere step back. */
+  stage: JourneyStage | null;
+}
 
-/**
- * One MR in two lines: the title with its one status chip, then a single quiet line of signals (where, how long,
- * approvals, pipeline, open threads, unread) that only speaks up in colour when something needs attention. Card,
- * labels and the GitLab host are extra detail, shown from `sm:` up.
- */
-function Row({ m, search, inStack }: { m: InboxMr; search: string; inStack?: boolean }) {
-  const { t: tr } = useTranslation();
-  const userLabel = useUserLabel();
-  const t = m.timing;
-  const wait = stackWaitLabel(m);
-  const open = t.phase === 'open' ? t.openFor : null;
-  const finished = t.phase !== 'open' ? t.finishedAfter : null;
-  const approved = m.reviewers.filter((r) => r.approved).length;
-  const pipe = m.headPipeline ? pipelineLook(m.headPipeline.status) : null;
-  const PipeIcon = pipe?.icon;
+function MrItem({ m, ctx, inStack }: { m: InboxMr; ctx: GroupCtx; inStack?: boolean }) {
+  const key = mrKey(m);
   return (
-    <li className="group relative">
-      <Link
-        to={{ pathname: `/mrs/${m.repoId}/${m.iid}`, search }}
-        className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-hairline bg-card px-3 py-2.5 text-card-foreground transition-colors outline-none hover:border-border hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring sm:px-4 sm:py-3"
-      >
-        <div className="flex min-w-0 items-start gap-3">
-          <span
-            className="line-clamp-2 min-w-0 flex-1 text-[0.95rem] leading-snug font-medium [overflow-wrap:anywhere]"
-            title={m.title}
-          >
-            {inStack && m.stack && (
-              <span
-                className={cn(
-                  'mr-1.5 inline-grid size-5 translate-y-[-1px] place-items-center rounded-control font-mono text-2xs tabular-nums',
-                  m.stack.position === 1
-                    ? 'bg-success/15 text-success'
-                    : 'bg-muted text-muted-foreground',
-                )}
-                title={tr('mrInbox.row.mergeOrder')}
-              >
-                {m.stack.position}
-              </span>
-            )}
-            {m.title}
-          </span>
-          <span className="shrink-0">
-            <ActionBadge action={m.action} />
-          </span>
-        </div>
-
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 pr-16 text-xs text-muted-foreground sm:pr-24">
-          <span className="min-w-0 truncate">
-            {m.repoName} · !{m.iid}
-          </span>
-          {open && (
-            <span
-              className={cn(
-                'shrink-0 tabular-nums',
-                open.level === 'red' && 'font-medium text-destructive',
-                open.level === 'amber' && 'font-medium text-warning',
-              )}
-            >
-              {tr('mrInbox.row.openFor', { age: open.label })}
-            </span>
-          )}
-          {finished && (
-            <span className="shrink-0">
-              {tr(`mrInbox.row.finished_${finished.kind}`, {
-                age: `${finished.approx ? '~' : ''}${finished.label}`,
-              })}
-            </span>
-          )}
-          {m.reviewers.length > 0 && (
-            <span
-              className={cn(
-                'inline-flex shrink-0 items-center gap-1 tabular-nums',
-                approved > 0 && 'text-success',
-              )}
-              title={tr('mrInbox.row.approvals', { approved, total: m.reviewers.length })}
-            >
-              <Check aria-hidden className="size-3" />
-              {approved}/{m.reviewers.length}
-            </span>
-          )}
-          {pipe && PipeIcon && m.headPipeline && (
-            <span
-              className={cn('inline-flex shrink-0 items-center gap-1', TONE_TEXT[pipe.variant])}
-            >
-              <PipeIcon aria-hidden className="size-3" />
-              {m.headPipeline.status}
-            </span>
-          )}
-          {(m.unresolvedCount ?? 0) > 0 && (
-            <span className="inline-flex shrink-0 items-center gap-1 text-warning">
-              <MessageSquareWarning aria-hidden className="size-3" />
-              {tr('mrInbox.row.unresolved', { count: m.unresolvedCount })}
-            </span>
-          )}
-          {m.unreadNotes > 0 && (
-            <span className="inline-flex shrink-0 items-center gap-1 font-medium text-primary-ink">
-              <MessageSquare aria-hidden className="size-3" />
-              {tr('mrInbox.row.unread', { count: m.unreadNotes })}
-            </span>
-          )}
-          {m.hasConflicts && (
-            <span className="inline-flex shrink-0 items-center gap-1 text-destructive">
-              <TriangleAlert aria-hidden className="size-3" />
-              {tr('mrInbox.row.conflicts')}
-            </span>
-          )}
-          {wait && (
-            <span
-              className="inline-flex shrink-0 items-center gap-1 text-warning"
-              title={tr('mrInbox.row.blockedTitle')}
-            >
-              <Hourglass aria-hidden className="size-3" />
-              {wait}
-            </span>
-          )}
-          {m.isVersionMr && <span className="shrink-0">{tr('mrInbox.row.versionMr')}</span>}
-          {m.card?.conflict && (
-            <span className="inline-flex shrink-0 items-center gap-1 text-destructive">
-              <TriangleAlert aria-hidden className="size-3" />
-              {tr('mrInbox.row.linkConflict')}
-            </span>
-          )}
-          {m.author && (
-            <span
-              className="max-w-40 shrink-0 truncate"
-              title={tr('mrInbox.row.authorTitle', { name: m.author })}
-            >
-              {tr('mrInbox.row.by', { name: userLabel(m.author) })}
-            </span>
-          )}
-          {t.lastComment && (
-            <span className="hidden shrink-0 items-center gap-1 md:inline-flex">
-              <MessageSquare aria-hidden className="size-3" />
-              <TimeAgo at={t.lastComment.at} />
-              {t.lastComment.by ? ` ${userLabel(t.lastComment.by)}` : ''}
-            </span>
-          )}
-          {m.labels && m.labels.length > 0 && (
-            <span className="hidden min-w-0 truncate sm:inline" title={m.labels.join(', ')}>
-              <Tag aria-hidden className="mr-1 inline size-3" />
-              {m.labels.join(', ')}
-            </span>
-          )}
-          {m.card && (
-            <span className="hidden min-w-0 truncate 2xl:inline" title={m.card.title}>
-              {tr('mrInbox.row.card', { title: m.card.title })}
-            </span>
-          )}
-        </div>
-      </Link>
-      {/* A sibling of the card link (a link inside a link is invalid): jumps straight into the review session. */}
-      <Link
-        {...reviewLink(m.repoId, m.iid, `/mrs${search}`, 'MR Inbox')}
-        aria-label={tr('mrInbox.row.reviewAria', { iid: m.iid })}
-        title={tr('mrInbox.row.reviewTitle')}
-        className="absolute right-1.5 bottom-1.5 inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-muted-foreground transition-[opacity,background-color,color] duration-150 hover:bg-primary/10 hover:text-primary-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:right-2 sm:bottom-2 sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100"
-      >
-        <ScanSearch className="size-4" aria-hidden />
-        <span className="hidden sm:inline">{tr('mrInbox.row.review')}</span>
-      </Link>
-    </li>
+    <InboxRow
+      m={m}
+      v={ctx.verdicts.get(m)!}
+      journey={ctx.journeys.get(m)!}
+      search={ctx.search}
+      n={ctx.numbers.get(key) ?? 0}
+      dimmed={ctx.stage !== null && stageOf(ctx.journeys.get(m)!) !== ctx.stage}
+      focused={ctx.focusKey === key}
+      peek={ctx.peekKey === key}
+      onPeek={() => ctx.togglePeek(key)}
+      onFocus={() => ctx.setFocusKey(key)}
+      inStack={inStack}
+    />
   );
 }
 
 /**
- * One list group. A stack is drawn as a pile: dependents on top, the parent (`#1`, the only mergeable one) at the
- * bottom, joined by a connector line. Merge is one at a time, parent first.
+ * One list group. A stack is a tray of cards under a note: dependents on top, the parent (`#1`, the only
+ * mergeable one) at the bottom. Merge is one at a time, parent first.
  */
-export function MrGroupView({ g, search }: { g: MrGroup; search: string }) {
+function MrGroupView({ g, ctx }: { g: MrGroup; ctx: GroupCtx }) {
   const { t } = useTranslation();
-  if (!g.stacked) return <Row m={g.items[0]!} search={search} />;
+  if (!g.stacked) return <MrItem m={g.items[0]!} ctx={ctx} />;
   return (
-    <li className="rounded-surface border border-dashed p-2">
-      <p className="px-1 pb-2 text-xs text-muted-foreground">
+    <li className="grid gap-2 rounded-surface bg-muted/50 p-2">
+      <p className="px-1 text-2xs text-muted-foreground">
         {t('mrInbox.stack.header', { count: g.items.length })}
       </p>
-      <ol className="relative flex flex-col gap-2 pl-4" aria-label={t('mrInbox.stack.aria')}>
-        <span aria-hidden className="absolute top-4 bottom-4 left-1.5 w-px bg-border" />
+      <ol
+        className="ml-1 grid gap-2 border-l-2 border-hairline pl-2"
+        aria-label={t('mrInbox.stack.aria')}
+      >
         {g.items.map((m) => (
-          <Row key={`${m.repoId}#${m.iid}`} m={m} search={search} inStack />
+          <MrItem key={mrKey(m)} m={m} ctx={ctx} inStack />
         ))}
       </ol>
     </li>
@@ -275,6 +150,7 @@ export function MrGroupView({ g, search }: { g: MrGroup; search: string }) {
 }
 
 const SECTIONS = ['yours', 'waiting', 'done'] as const;
+const VIEW_ICON = { list: Rows3, lanes: SquareKanban } as const;
 
 /** A pill that switches one yes/no filter (`aria-pressed`). */
 function Toggle({
@@ -322,7 +198,16 @@ export function MrInbox() {
   };
   const local = readLocalFilters(params);
   const [more, setMore] = useState(() => moreFiltersSet(local));
+  const [ordering, setOrdering] = useState(false);
+  const [view, setView] = useInboxView();
+  const [focusKey, setFocusKey] = useState<string | null>(null);
+  const [peekKey, setPeekKey] = useState<string | null>(null);
+  const [showDone, setShowDone] = useState(false);
+  const [stage, setStage] = useState<JourneyStage | null>(null);
+  const me = useMyUsernames().data;
   const q = useMrInbox(filters);
+  // Merge order needs two open MRs in a repo; the server refuses fewer.
+  const orderRepos = (q.data?.repos ?? []).filter((r) => r.openCount >= 2);
   const seenStacks = q.data?.stacks;
   useEffect(() => {
     if (seenStacks) rememberStacks(seenStacks);
@@ -343,12 +228,27 @@ export function MrInbox() {
   const setLocal = (f: Partial<LocalFilters>) => setMany(localParams(f));
 
   const paramsKey = params.toString();
-  const { items, tabCounts, authors, labels } = useMemo(() => {
+  // Verdict and journey per MR, computed once per inbox read (keyed by the item object).
+  const { verdicts, journeys, lanes } = useMemo(() => {
+    const verdicts = new Map<InboxMr, Verdict>();
+    const journeys = new Map<InboxMr, Journey>();
+    const lanes = new Map<InboxMr, Lane>();
+    for (const m of q.data?.items ?? []) {
+      const v = approvalVerdict(m, me ?? []);
+      const j = mrJourney(m, v);
+      verdicts.set(m, v);
+      journeys.set(m, j);
+      lanes.set(m, laneOf(m, v, j));
+    }
+    return { verdicts, journeys, lanes };
+  }, [q.data, me]);
+  const { items, tabItems, tabCounts, authors, labels } = useMemo(() => {
     const now = Date.now();
     const all = q.data?.items ?? [];
     const f = readLocalFilters(new URLSearchParams(paramsKey));
-    const matching = all.filter((m) => matchesLocal(m, f, now));
+    const matching = all.filter((m) => matchesLocal(m, f, now, me ?? []));
     return {
+      tabItems: all.filter((m) => inTab(m, f.tab)),
       items: sortInbox(
         matching.filter((m) => inTab(m, f.tab)),
         f.sort,
@@ -359,7 +259,7 @@ export function MrInbox() {
       authors: [...new Set(all.map((m) => m.author).filter((a): a is string => !!a))].sort(),
       labels: [...new Set(all.flatMap((m) => m.labels ?? []))].sort((a, b) => a.localeCompare(b)),
     };
-  }, [q.data, paramsKey]);
+  }, [q.data, paramsKey, me]);
   const yours = useMemo(() => items.filter((m) => m.action.yours), [items]);
   const groups = useMemo(() => groupByStack(items), [items]);
   // "Needs me first" reads as three piles; any other order is one list (sections would break the order).
@@ -376,6 +276,47 @@ export function MrInbox() {
   }, [groups, local.sort]);
   const filtered =
     filters.repo || filters.reviewer || filters.state !== 'open' || anyLocalFilter(local);
+  // "Done" folds away when there is something still open above it.
+  const doneFolded = !showDone && sections.length > 1;
+  const visibleSections = useMemo(
+    () => sections.filter((sec) => !(doneFolded && sec.id === 'done')),
+    [sections, doneFolded],
+  );
+  const order = useMemo(
+    () =>
+      (view === 'lanes'
+        ? LANES.flatMap((l) => items.filter((m) => lanes.get(m) === l))
+        : visibleSections.flatMap((sec) => sec.groups.flatMap((g) => g.items))
+      ).map(mrKey),
+    [view, items, lanes, visibleSections],
+  );
+  const togglePeek = (k: string) => setPeekKey((p) => (p === k ? null : k));
+  // The drawer is a nested route: keys stay off while it is open.
+  const drawerOpen = location.pathname.replace(/\/$/, '') !== '/mrs';
+  const keys = useInboxKeys({
+    order,
+    focusKey,
+    setFocusKey,
+    onPeek: togglePeek,
+    blocked: drawerOpen || ordering,
+  });
+  const tabOpen = tabItems.filter((m) => m.state === 'opened' || m.state === 'locked');
+  const inboxZero =
+    !!q.data &&
+    tabOpen.length > 0 &&
+    !tabItems.some((m) => m.action.yours) &&
+    !anyLocalFilter({ ...local, tab: 'mine' });
+  const ctx: GroupCtx = {
+    search: location.search,
+    verdicts,
+    journeys,
+    focusKey,
+    setFocusKey,
+    peekKey,
+    togglePeek,
+    numbers: new Map(order.map((k, i) => [k, i + 1])),
+    stage,
+  };
 
   return (
     <div className="mx-auto flex max-w-5xl min-w-0 flex-col gap-4">
@@ -388,6 +329,17 @@ export function MrInbox() {
 
       <NoIdentityNotice />
       <ReadyForMrPanel hideWhenEmpty />
+      {q.data && (
+        <RelayTrack
+          items={tabItems}
+          verdicts={verdicts}
+          journeys={journeys}
+          search={location.search}
+          stage={stage}
+          onStage={setStage}
+        />
+      )}
+      {q.data && <InboxPulse items={tabItems} lanes={lanes} local={local} setLocal={setLocal} />}
 
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <Segmented
@@ -402,20 +354,36 @@ export function MrInbox() {
           }))}
         />
         <Toggle
-          on={local.needsMe}
-          onChange={(needsMe) => setLocal({ needsMe })}
-          icon={<Hourglass aria-hidden />}
-        >
-          {t('mrInbox.filters.needsMe')}
-        </Toggle>
-        <Toggle
           on={local.unresolved}
           onChange={(unresolved) => setLocal({ unresolved })}
           icon={<MessageSquareWarning aria-hidden />}
         >
           {t('mrInbox.filters.unresolved')}
         </Toggle>
-        <span className="ml-auto">
+        <span className="ml-auto flex flex-wrap items-center gap-2">
+          <Segmented
+            label={t('mrInbox.view.label')}
+            value={view}
+            onChange={setView}
+            options={INBOX_VIEWS.map((v) => {
+              const Icon = VIEW_ICON[v];
+              return {
+                value: v,
+                label: t(`mrInbox.view.${v}`),
+                icon: <Icon aria-hidden className="size-3.5" />,
+              };
+            })}
+          />
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!orderRepos.length}
+            title={orderRepos.length ? undefined : t('mrInbox.order.noneEligible')}
+            onClick={() => setOrdering(true)}
+          >
+            <Sparkles aria-hidden /> {t('mrInbox.order.open')}
+          </Button>
+          <AiInfo feature="mr-order" className="self-center" />
           <Dropdown
             size="sm"
             align="right"
@@ -612,32 +580,82 @@ export function MrInbox() {
           {q.data.items.length > 0 && filtered ? t('mrInbox.emptyFiltered') : t('mrInbox.empty')}
         </p>
       )}
-      <div className="grid gap-6">
-        {sections.map((sec) => (
-          <section
-            key={sec.id ?? 'all'}
-            aria-labelledby={sec.id ? `inbox-section-${sec.id}` : undefined}
-            className="grid gap-2"
-          >
-            {sec.id && (
-              <h2
-                id={`inbox-section-${sec.id}`}
-                className="flex items-baseline gap-2 text-sm font-semibold"
-              >
-                {t(`mrInbox.sections.${sec.id}`)}
-                <span className="font-mono text-xs font-normal text-muted-foreground tabular-nums">
-                  {sec.groups.reduce((n, g) => n + g.items.length, 0)}
-                </span>
-              </h2>
-            )}
-            <ul className="flex flex-col gap-2">
-              {sec.groups.map((g) => (
-                <MrGroupView key={g.id} g={g} search={location.search} />
-              ))}
-            </ul>
-          </section>
-        ))}
-      </div>
+      {inboxZero && <InboxZero />}
+      {view === 'lanes' ? (
+        q.data && (
+          <InboxLanes
+            items={items}
+            verdicts={verdicts}
+            journeys={journeys}
+            lanes={lanes}
+            search={location.search}
+            focusKey={focusKey}
+            setFocusKey={setFocusKey}
+          />
+        )
+      ) : (
+        <div className="grid gap-8">
+          {items.length > 0 && <InboxColumns />}
+          {visibleSections.map((sec, i) => (
+            <section
+              key={sec.id ?? 'all'}
+              aria-labelledby={sec.id ? `inbox-section-${sec.id}` : undefined}
+              className="grid gap-2"
+            >
+              {sec.id && (
+                <div className="flex flex-wrap items-baseline gap-x-3">
+                  <SectionLabel n={i + 1}>
+                    <span id={`inbox-section-${sec.id}`}>
+                      {t(`mrInbox.sections.${sec.id}`)} ·{' '}
+                      {sec.groups.reduce((n, g) => n + g.items.length, 0)}
+                    </span>
+                  </SectionLabel>
+                  <p className="text-xs text-muted-foreground">
+                    {t(`mrInbox.sectionsHint.${sec.id}`)}
+                  </p>
+                </div>
+              )}
+              <ul className="grid gap-2">
+                <AnimatePresence mode="popLayout" initial={false}>
+                  {sec.groups.map((g) => (
+                    <MrGroupView key={g.id} g={g} ctx={ctx} />
+                  ))}
+                </AnimatePresence>
+              </ul>
+            </section>
+          ))}
+          {sections.length > 1 && sections.some((sec) => sec.id === 'done') && (
+            <button
+              type="button"
+              aria-expanded={!doneFolded}
+              onClick={() => setShowDone((o) => !o)}
+              className="inline-flex items-center gap-1.5 justify-self-start rounded-control text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <ChevronDown
+                aria-hidden
+                className={cn('size-3.5 transition-transform', !doneFolded && 'rotate-180')}
+              />
+              {doneFolded
+                ? t('mrInbox.showDone', {
+                    count: sections
+                      .find((sec) => sec.id === 'done')!
+                      .groups.reduce((n, g) => n + g.items.length, 0),
+                  })
+                : t('mrInbox.hideDone')}
+            </button>
+          )}
+        </div>
+      )}
+      {q.data && items.length > 0 && <KeysHint onOpen={() => keys.setHelp(true)} />}
+      <ShortcutSheet open={keys.help} onOpenChange={keys.setHelp} />
+      {ordering && (
+        <MrOrderDialog
+          open
+          onOpenChange={setOrdering}
+          repos={orderRepos}
+          initialRepo={orderRepos.some((r) => r.id === filters.repo) ? filters.repo : ''}
+        />
+      )}
       <Outlet />
     </div>
   );

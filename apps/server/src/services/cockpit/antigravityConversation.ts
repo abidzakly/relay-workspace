@@ -5,12 +5,22 @@ import {
   type ConversationCommand,
   type ConversationEvent,
   type ConversationMode,
+  relayShipInstruction,
+  relayActionsInstruction,
+  relayCalloutsInstruction,
+  relayTasksInstruction,
+  parseRelayTasks,
 } from '@relay/shared';
+import { eventLine } from './eventLine';
+import { refusedTarget } from './readOnlyTools';
 import type { NodePtyProcess } from '../ptyBackend';
-import { launchSpec, signalTree } from '../../util/platform';
+import { launchSpec, stopTree } from '../../util/platform';
 import { isModelUnavailable, modelUnavailableReason } from '../ai/modelFallback';
 import { toolSummary, type ConversationStatus } from './claudeConversation';
 import { CockpitHostError } from './host';
+import { discussNote } from './discuss';
+import { BlockQuestions } from './blockQuestions';
+import { BlockTasks } from './blockTasks';
 
 /**
  * An Antigravity (`agy`) session as a document, like `CursorConversation`: every turn is one headless run that
@@ -70,6 +80,18 @@ const TOOL_NAMES: Record<string, string | null> = {
 };
 
 /** One agy tool step as `{name, summary}` for the document, or null when it is not shown. Pure; exported for tests. */
+/** agy's tool parameters under the names `toolSummary` reads. */
+function agyInput(info: Json): Json {
+  const p = rec(info.parameters);
+  return {
+    path: p.Path ?? p.AbsolutePath ?? p.TargetFile ?? p.DirectoryPath ?? p.SearchPath,
+    command: p.CommandLine ?? p.Command,
+    pattern: p.Pattern ?? p.Query ?? p.SearchPattern,
+    url: p.Url ?? p.URL,
+    query: p.Query,
+  };
+}
+
 export function antigravityTool(
   info: Json,
   toolName: string | null,
@@ -80,13 +102,7 @@ export function antigravityTool(
   const mapped = raw in TOOL_NAMES ? TOOL_NAMES[raw] : raw.startsWith('mcp') ? 'MCP' : raw;
   if (mapped === null || mapped === undefined) return null;
   const p = rec(info.parameters);
-  const input: Json = {
-    path: p.Path ?? p.AbsolutePath ?? p.TargetFile ?? p.DirectoryPath ?? p.SearchPath,
-    command: p.CommandLine ?? p.Command,
-    pattern: p.Pattern ?? p.Query ?? p.SearchPattern,
-    url: p.Url ?? p.URL,
-    query: p.Query,
-  };
+  const input = agyInput(info);
   switch (mapped) {
     case 'List':
       return { name: mapped, summary: `Listed ${str(input.path) ?? 'a folder'}` };
@@ -113,7 +129,7 @@ export interface AntigravityConversationOptions {
    * no writes, no shell) has no plan to approve.
    */
   fixedSettings?: Json;
-  /** Relay's tools (Postrack, Figma) for this session: rules added to every turn's permissions. */
+  /** Relay's tools (Figma, meetings, Notion…) for this session: rules added to every turn's permissions. */
   toolPermissions?: { allow: string[]; deny: string[] };
   /** A conversation to continue (`--conversation`), e.g. after the host restarted. */
   resumeId?: string;
@@ -142,6 +158,10 @@ export class AntigravityConversation implements NodePtyProcess {
   private exited = false;
   /** The plan waiting for the user, by ask id. */
   private pendingPlan: string | null = null;
+  /** Cards from the agent's ` ```relay-questions ` blocks. */
+  private readonly questions = new BlockQuestions('antigravity', (e) => this.emit(e));
+  /** The task checklist, from ` ```relay-tasks ` blocks. */
+  private readonly tasks = new BlockTasks((e) => this.emit(e));
   private plans = 0;
   // Per turn:
   private turnMode: ConversationMode = 'plan';
@@ -218,7 +238,9 @@ export class AntigravityConversation implements NodePtyProcess {
 
   private emit(e: ConversationEvent): void {
     if (e.k !== 'text_delta') this.flushDelta();
-    const line = `${JSON.stringify(e)}\n`;
+    this.questions.see(e);
+    this.tasks.see(e);
+    const line = eventLine(e);
     if (this.dataListener) this.dataListener(line);
     else this.backlog.push(line);
   }
@@ -235,11 +257,12 @@ export class AntigravityConversation implements NodePtyProcess {
   }
 
   private status(): void {
-    const needsUser = this.pendingPlan !== null;
+    const needsUser = this.pendingPlan !== null || this.questions.pending;
     const working = this.child !== null || this.queue.length > 0;
     this.statusListener?.({
       working: working && !needsUser,
       waiting: needsUser || (this.turnEnded && !working),
+      asking: needsUser,
     });
   }
 
@@ -278,6 +301,11 @@ export class AntigravityConversation implements NodePtyProcess {
   }
 
   private answer(cmd: Extract<ConversationCommand, { type: 'answer' }>): void {
+    const reply = this.questions.answer(cmd);
+    if (reply !== undefined) {
+      if (reply) this.enqueue(reply, this.mode);
+      return;
+    }
     if (cmd.id !== this.pendingPlan) {
       throw new CockpitHostError(
         'ask_gone',
@@ -299,6 +327,11 @@ export class AntigravityConversation implements NodePtyProcess {
       this.emit({ k: 'ask_done', id: cmd.id, outcome: 'rejected' });
       return;
     }
+    if (cmd.discuss) {
+      this.emit({ k: 'ask_done', id: cmd.id, outcome: 'discussed' });
+      this.enqueue(discussNote('plan', note), 'plan');
+      return;
+    }
     this.emit({ k: 'ask_done', id: cmd.id, outcome: 'revised' });
     this.enqueue(`The user wants changes to the plan before approving it:\n\n${note}`, 'plan');
   }
@@ -317,8 +350,9 @@ export class AntigravityConversation implements NodePtyProcess {
 
   private settingsFor(mode: ConversationMode): Json {
     if (this.o.fixedSettings) return this.o.fixedSettings;
+    // Chat (`ask`) gets the plan turn's read-only list, without a plan to approve.
     const base: { allow?: string[]; deny?: string[] } =
-      mode === 'plan' ? PLAN_SETTINGS.permissions : EXEC_SETTINGS.permissions;
+      mode === 'plan' || mode === 'ask' ? PLAN_SETTINGS.permissions : EXEC_SETTINGS.permissions;
     const extra = this.o.toolPermissions;
     if (!extra) return { permissions: base };
     const allow = [...(base.allow ?? []), ...extra.allow];
@@ -388,7 +422,11 @@ export class AntigravityConversation implements NodePtyProcess {
     child.on('close', (code) => {
       if (this.child === child) this.onTurnExit(code ?? 0);
     });
-    child.stdin.end(`${JSON.stringify({ event: 'user', message: { content: text } })}\n`);
+    // The standing checklist note rides on the conversation's first prompt; a resumed one already has it.
+    const content = this.conversationId
+      ? text
+      : `${relayTasksInstruction()}\n${relayShipInstruction()}\n${relayActionsInstruction()}\n${relayCalloutsInstruction()}\n\n${text}`;
+    child.stdin.end(`${JSON.stringify({ event: 'user', message: { content } })}\n`);
     this.status();
   }
 
@@ -396,7 +434,7 @@ export class AntigravityConversation implements NodePtyProcess {
     const child = this.child;
     if (!child?.pid) return;
     this.stopped = true;
-    signalTree(child.pid, 'SIGTERM', () => child.kill('SIGTERM'));
+    stopTree(child);
   }
 
   private onLine(line: string): void {
@@ -455,6 +493,16 @@ export class AntigravityConversation implements NodePtyProcess {
       ok: !failed,
       ...(output ? { output: output.slice(0, TOOL_OUTPUT_MAX) } : {}),
     });
+    // Chat mode: the read-only list stopped an edit or a command.
+    if (failed && this.turnMode === 'ask' && !this.o.fixedSettings && /deny rule/i.test(output)) {
+      const t = antigravityTool(info, str(s.tool_name), this.o.cwd);
+      if (t && ['Edit', 'Write', 'Bash'].includes(t.name))
+        this.emit({
+          k: 'refused',
+          tool: t.name,
+          summary: refusedTarget(agyInput(info), this.o.cwd, t.summary),
+        });
+    }
   }
 
   /** The model in this session's args, if any. */
@@ -493,6 +541,8 @@ export class AntigravityConversation implements NodePtyProcess {
       return;
     }
     this.emit({ k: 'turn', outcome: 'done' });
+    // A turn that asks questions is not a plan.
+    if (this.questions.turnDone()) return;
     const plan = str(r.response);
     if (this.turnMode === 'plan' && !this.o.fixedSettings && plan) {
       const id = `antigravity-plan-${++this.plans}`;
@@ -504,7 +554,7 @@ export class AntigravityConversation implements NodePtyProcess {
         tool: 'plan',
         summary: 'The plan is ready for your review',
         detail: null,
-        plan: plan.slice(0, TEXT_MAX),
+        plan: parseRelayTasks(plan).rest.slice(0, TEXT_MAX),
         questions: [],
         canRemember: false,
       });

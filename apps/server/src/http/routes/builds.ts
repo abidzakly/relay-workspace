@@ -14,7 +14,12 @@ import { ActionError } from '../../services/actionError';
 import type { ConfigStore } from '../../config/store';
 import type { AppDb } from '../../db';
 import type { BuildQueue } from '../../services/buildQueue';
-import { listPreviewCandidates, resolvePreviewMrs } from '../../services/previewPlan';
+import {
+  listPreviewCandidates,
+  resolvePreviewItems,
+  resolvePreviewMrs,
+  type PreviewBranchLister,
+} from '../../services/previewPlan';
 import type { ShareService } from '../../services/share';
 import { parseWith, wrapAction as wrap } from '../errors';
 
@@ -34,16 +39,25 @@ const isFile = (path: string) =>
  *  - GET  /api/builds              the running job's id, then jobs newest first
  *  - POST /api/builds              { repo, mode, flavor? }. 409 `flavor_choice_required` (details: the detection),
  *                                  `release_active`, `build_already_active`
- *  - GET  /api/builds/preview/:repo  the open MRs in merge order (QA preview)
- *  - POST /api/builds/preview      { repo, mrIids, flavor? }. Merges those MRs locally in order, bumps the staging version
- *                                  locally, builds. Nothing is pushed. 409 `mr_not_open`, `integration_conflict` (on the job)
+ *  - GET  /api/builds/preview/:repo  the open MRs in merge order, then the other unmerged, unprotected branches (QA preview)
+ *  - POST /api/builds/preview      { repo, items | mrIids, flavor? }. Merges those MRs and branches locally in the order sent
+ *                                  (`mrIids`: Relay's order), bumps the staging version locally, builds. Nothing is pushed or
+ *                                  uploaded. 409 `mr_not_open`, 422 `unsafe_branch` / `duplicate_branch` / `base_branch_picked`,
+ *                                  `integration_conflict` (on the job)
  *  - POST /api/builds/:jobId/cancel  `cancelling: true` until the processes have stopped
  *  - POST /api/builds/:jobId/upload  a user's click. Answers once started; progress follows on the bus (`build.upload`).
  *                                    403 `prod_never_shared`, 409 `upload_in_progress`, `already_uploaded`
  */
 export function registerBuildRoutes(
   app: FastifyInstance,
-  deps: { builds: BuildQueue; share: ShareService; store?: ConfigStore; cache?: AppDb },
+  deps: {
+    builds: BuildQueue;
+    share: ShareService;
+    store?: ConfigStore;
+    cache?: AppDb;
+    /** The QA preview picker's branches. Absent: MRs only. */
+    previewBranches?: PreviewBranchLister;
+  },
 ): void {
   const { builds, share } = deps;
 
@@ -51,7 +65,9 @@ export function registerBuildRoutes(
     const waiting = builds.status().queuedJobIds.indexOf(job.id);
     const artifacts = builds.result(job.id)?.artifacts ?? [];
     return {
-      job,
+      // A kept quick-fix proposal carries whole files: the list says only that there is one (POST quickfix reads it).
+      job:
+        job.state.aiQuickFix != null ? { ...job, state: { ...job.state, aiQuickFix: true } } : job,
       cancelling: builds.cancelling(job.id),
       queuePosition: waiting === -1 ? null : waiting + 1,
       artifacts: await Promise.all(
@@ -85,7 +101,7 @@ export function registerBuildRoutes(
     const { store, cache } = deps;
     app.get('/api/builds/preview/:repo', async (req) => {
       const { repo } = parseWith(z.object({ repo: RepoIdSchema }), req.params);
-      return wrap(async () => listPreviewCandidates(cache, store, repo));
+      return wrap(async () => listPreviewCandidates(cache, store, repo, deps.previewBranches));
     });
 
     app.post('/api/builds/preview', async (req) => {
@@ -96,7 +112,9 @@ export function registerBuildRoutes(
             repoId: body.repo,
             mode: 'staging',
             flavor: body.flavor ?? null,
-            integration: resolvePreviewMrs(cache, store, body.repo, body.mrIids),
+            integration: body.items
+              ? resolvePreviewItems(cache, store, body.repo, body.items)
+              : resolvePreviewMrs(cache, store, body.repo, body.mrIids ?? []),
           }),
         ),
       );

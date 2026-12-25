@@ -40,6 +40,18 @@ export function lerpPose(a: Pose, b: Pose, t: number): Pose {
 export const FOCUS_MS = 750;
 
 /**
+ * A critically damped spring's settle, normalised to run from 0 to 1 over t in [0, 1]: it leaves rest gently, covers
+ * most of the way early and glides into the end with no overshoot (the feel of `SPRING.settle` in lib/motion).
+ */
+const SPRING_OMEGA = 6.5;
+const springRaw = (t: number) => 1 - (1 + SPRING_OMEGA * t) * Math.exp(-SPRING_OMEGA * t);
+export const easeSpring = (t: number): number => {
+  if (t <= 0) return 0;
+  if (t >= 1) return 1;
+  return springRaw(t) / springRaw(1);
+};
+
+/**
  * The visitor's own view of the world: a turn around the look-at point (yaw, radians), a tilt (pitch, radians) and a
  * distance factor (zoom). Limited so the camera never ends up behind a wall or under the floor.
  */

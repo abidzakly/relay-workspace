@@ -6,6 +6,8 @@ packages:
 allowBuilds:
   esbuild: true
   node-pty: true
+  # onnxruntime-web (optional fast wake word) pulls it in; its script only checks a version scheme.
+  protobufjs: false
 
 # `NODE_ENV=production node …` in package.json scripts works on Windows too (bash-like JS shell).
 shellEmulator: true

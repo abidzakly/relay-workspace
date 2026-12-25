@@ -10,11 +10,13 @@ import {
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 import type { MrDetail } from '@relay/shared';
 import { MergePanel } from '@/components/MergePanel';
 import { MrStatePanel } from '@/components/MrStatePanel';
 import { SourceNote, useUserLabel } from '@/components/MrBits';
 import { StackBlocks } from '@/components/StackBlocks';
+import { StackRestack } from '@/components/StackRestack';
 import { TimeAgo } from '@/components/TimeAgo';
 import { cn, safeHref } from '@/lib/utils';
 
@@ -68,10 +70,13 @@ export function MrChecks({
   d,
   unresolved,
   onGoToThread,
+  onFixAll,
 }: {
   d: MrDetail;
   unresolved: number;
   onGoToThread: () => void;
+  /** "Fix all with agent": the open threads in one agent session. */
+  onFixAll: () => void;
 }) {
   const { t } = useTranslation();
   const userLabel = useUserLabel();
@@ -163,9 +168,19 @@ export function MrChecks({
               }
               action={
                 unresolved > 0 && (
-                  <button type="button" className={linkCls} onClick={onGoToThread}>
-                    {t('mrDetail.checks.goToThread')}
-                  </button>
+                  <span className="flex flex-wrap items-center gap-3">
+                    <button type="button" className={linkCls} onClick={onGoToThread}>
+                      {t('mrDetail.checks.goToThread')}
+                    </button>
+                    <button
+                      type="button"
+                      className={linkCls}
+                      onClick={onFixAll}
+                      title={t('mrDetail.fixThreads.openHint')}
+                    >
+                      {t('mrDetail.fixThreads.open')}
+                    </button>
+                  </span>
                 )
               }
             >
@@ -178,7 +193,21 @@ export function MrChecks({
               title={
                 mr.hasConflicts ? t('mrDetail.checks.conflicts') : t('mrDetail.checks.noConflicts')
               }
-            />
+              action={
+                mr.hasConflicts && !mr.stack?.parentMoved && mr.stack?.parentIid == null ? (
+                  <Link
+                    to={`/mrs/${encodeURIComponent(mr.repoId)}/${mr.iid}/conflicts`}
+                    className="text-sm font-medium underline underline-offset-2"
+                  >
+                    {t('mrDetail.restack.resolve.conflicts.button')}
+                  </Link>
+                ) : undefined
+              }
+            >
+              {mr.hasConflicts && mr.stack?.parentIid != null && !mr.stack.parentMoved
+                ? t('mrDetail.restack.resolve.conflicts.stackedHint')
+                : null}
+            </Check>
           )}
           {open && mr.draft && (
             <Check tone="warn" title={t('mrDetail.checks.draft')}>
@@ -194,6 +223,7 @@ export function MrChecks({
         {t('mrDetail.approvals.rule', { mode: d.approvals.mode })}
       </p>
 
+      <StackRestack d={d} />
       <StackBlocks d={d} />
 
       <section aria-labelledby="mr-card-title" className="grid min-w-0 gap-1.5 border-t pt-4">

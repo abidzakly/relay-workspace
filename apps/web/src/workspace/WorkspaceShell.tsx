@@ -17,9 +17,12 @@ import { navLabel } from '@/i18n/labels';
 import { CommandButton } from '@/components/CommandPalette';
 import { AiStatusButton } from '@/components/AiCheck';
 import { AppVersion } from '@/components/AppVersion';
+import { RelayUpdatePill } from '@/components/relayBuild/RelayUpdate';
+import { DownloadPill } from '@/voice/DownloadPill';
 import { ConnectionIndicator } from '@/components/ConnectionIndicator';
 import { NotificationBell } from '@/components/NotificationBell';
 import { PageSwap } from '@/components/PageSwap';
+import { LangToggle } from '@/components/LangToggle';
 import { SoundToggle } from '@/components/SoundToggle';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { XpChip } from '@/components/XpChip';
@@ -31,9 +34,11 @@ import { useLightweight } from '@/lib/lightweight';
 import { detectWebgl } from '@/lib/webgl';
 import { useNeedsActionGroups } from '@/overview/useNeedsActionGroups';
 import { DEFAULT_ENV, isStowed, type EnvId } from './envFor';
+import { useStageStore } from './crystal/stage';
 import { FirstWin } from './FirstWin';
 import { pickNextJob } from './nextJob';
 import { NextJobCard } from './NextJobCard';
+import { StageSearch } from './StageSearch';
 import { thingIn } from './objects/names';
 import { PresentationContext, type Presentation } from './presentation';
 import { RESET_VIEW_EVENT } from './layout';
@@ -50,6 +55,7 @@ import { SceneMenu, ToneDot } from './SceneMenu';
 import { useFullscreen } from './useFullscreen';
 import { useCoarsePointer, useNarrow, useReducedMotion } from './useMedia';
 import { useWorkspaceSignals } from './useWorkspaceSignals';
+import { usePublishHeight } from '@/components/toast/island';
 
 const WorkspaceCanvas = lazy(() =>
   import('./WorkspaceCanvas').then((m) => ({ default: m.WorkspaceCanvas })),
@@ -172,6 +178,13 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   // Only from a clean read: a failed source must not hide what is urgent, and off-duty worlds never nag.
   const job = needs.settled && !isStowed(env) ? pickNextJob(needs.groups) : null;
 
+  // The stage opens on the job that waits, until the visitor turns it themselves.
+  const jobObject = job?.object ?? null;
+  useEffect(() => {
+    if (jobObject && !useStageStore.getState().chosen)
+      useStageStore.getState().setCentre(jobObject);
+  }, [jobObject]);
+
   const page = isPagePath(location.pathname);
   const focus = objectForPath(location.pathname);
   // A deep link opens its page at once (the camera jumps there unseen); otherwise the page waits for the camera.
@@ -183,6 +196,8 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   const via = viaOf(location.state);
   const focusRef = useRef(focus);
   focusRef.current = focus;
+  // A Relay island moved to the bottom centre rises above the dock.
+  const dock = usePublishHeight<HTMLDivElement>('--scene-dock-h', 4);
 
   useEffect(() => {
     if (!page) setOpen(false);
@@ -244,14 +259,24 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       if (e.key === 'Escape' && page) {
         e.preventDefault();
         back();
-      } else if (e.key === 'f' && fullscreen.supported) {
+      } else if (
+        e.key === 'Enter' &&
+        !page &&
+        webgl &&
+        !e.shiftKey &&
+        !document.activeElement?.closest('a, button, [role="button"]')
+      ) {
+        // The crystal in the centre of the stage opens.
+        e.preventDefault();
+        pick(useStageStore.getState().centre(), false);
+      } else if (e.key === 'F' && e.shiftKey && fullscreen.supported) {
         e.preventDefault();
         fullscreen.toggle();
       }
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [page, back, fullscreen]);
+  }, [page, back, fullscreen, pick, webgl]);
 
   const fallback = (
     <div className="absolute inset-0 overflow-y-auto bg-background p-4 pt-24 md:p-10 md:pt-32">
@@ -262,14 +287,19 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     </div>
   );
 
-  const tipId = hovered ?? armed;
+  // Nothing hovered: the tooltip names the crystal in the centre of the stage, with how to open it.
+  const centre = useStageStore((s) => s.centre());
+  // (Not while the room is still waking: there is no crystal to point at yet.)
+  const tipId = hovered ?? armed ?? (webgl && awake ? centre : null);
+  const tipCentre = tipId === centre && hovered === null && armed === null;
   const tipObject = tipId ? pickInfo(tipId) : null;
   const tipSignal = tipObject?.signalOf ? data.signals[tipObject.signalOf] : null;
 
   return (
     <div className="fixed inset-0 overflow-hidden bg-background text-foreground">
-      {/* The world. Hidden from assistive tech: the menu below says everything it shows. */}
-      <div className="absolute inset-0" aria-hidden="true">
+      {/* The world. Hidden from assistive tech: the menu below says everything it shows. Not selectable: a drag or
+          double-click on the canvas must turn the camera, not paint a text selection over the HUD. */}
+      <div className="absolute inset-0 select-none" aria-hidden="true">
         {webgl ? (
           <SceneBoundary fallback={fallback}>
             <RoomWaking visible={!awake} quiet={startedOnPage} />
@@ -280,7 +310,8 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                 hour={hour}
                 focus={focus}
                 instant={open}
-                highlighted={tipId}
+                highlighted={hovered ?? armed}
+                tipFor={tipId}
                 nudge={job?.object ?? null}
                 via={via}
                 paused={shown}
@@ -303,7 +334,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       {/* Tooltip, pinned to the object. */}
       {!page && tipId && tipAt && tipObject && (
         <div
-          className="pointer-events-none absolute z-10 max-w-64 -translate-x-1/2 -translate-y-[calc(100%+14px)] rounded-surface border border-hairline bg-popover/95 px-3 py-2 text-popover-foreground shadow-lift"
+          className="pointer-events-none absolute z-10 max-w-64 select-none -translate-x-1/2 -translate-y-[calc(100%+14px)] rounded-surface border border-hairline bg-popover/95 px-3 py-2 text-popover-foreground shadow-lift"
           style={{ left: tipAt.x, top: tipAt.y }}
         >
           <p className="flex items-center gap-1.5 type-micro">
@@ -312,6 +343,11 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           </p>
           <p className="type-accent text-base text-muted-foreground">{thingIn(env, tipId!)}</p>
           {tipSignal && <p className="text-xs text-muted-foreground">{tipSignal.summary}</p>}
+          {tipCentre && !coarse && (
+            <p className="mt-1 text-xs font-medium text-primary-ink">
+              {t('shell.workspace.openHint')}
+            </p>
+          )}
           {coarse && armed === tipId && (
             <p className="mt-1 text-xs font-medium text-primary-ink">
               {t('shell.workspace.tapAgain')}
@@ -333,6 +369,8 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           <div className="flex items-baseline gap-2">
             <h1 className="type-micro">Relay</h1>
             <AppVersion />
+            <RelayUpdatePill />
+            <DownloadPill />
           </div>
           <p className="type-micro text-muted-foreground">
             <Trans
@@ -345,11 +383,6 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             </span>
           </p>
           <XpChip className="mt-1" />
-          {webgl && (
-            <p className="hidden type-micro text-muted-foreground md:block">
-              {t('shell.workspace.hint')}
-            </p>
-          )}
         </div>
         <div className="pointer-events-auto flex max-w-full items-center gap-0.5 self-end rounded-full glass p-1 md:self-auto">
           <CommandButton compact />
@@ -358,6 +391,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           <AiStatusButton compact />
           <NotificationBell />
           <SoundToggle />
+          <LangToggle />
           <ThemeToggle />
           {webgl && (
             <Button
@@ -406,8 +440,12 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
 
       {/* The 2D way into every tab: keyboard, screen reader, touch. Hovering an item highlights its object. */}
       {webgl && !page && (
-        <div className="absolute inset-x-0 bottom-0 z-20 flex justify-center p-3 md:p-5">
-          <SceneMenu data={data} env={env} layout="dock" onHover={setHovered} />
+        <div
+          ref={dock}
+          className="absolute inset-x-0 bottom-0 z-20 flex flex-col items-center gap-3 p-3 md:p-5"
+        >
+          <StageSearch onOpen={(id) => pick(id, false)} />
+          <SceneMenu data={data} env={env} layout="dock" onHover={setHovered} active={centre} />
         </div>
       )}
 
@@ -425,6 +463,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             <AiStatusButton compact />
             <NotificationBell />
             <SoundToggle compact />
+            <LangToggle compact />
             <ThemeToggle />
             {fullscreen.supported && (
               <Button

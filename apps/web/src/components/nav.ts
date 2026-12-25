@@ -18,6 +18,8 @@ import {
   ScrollText,
   Settings as SettingsIcon,
   Target,
+  Workflow,
+  GitPullRequestArrow,
 } from 'lucide-react';
 
 export interface NavItem {
@@ -45,6 +47,8 @@ export const NAV: NavItem[] = [
   { to: '/sync', label: 'Sync Health', icon: Activity, chord: 'h' },
   { to: '/release', label: 'Release', icon: Send, chord: 'r' },
   { to: '/builds', label: 'Builds', icon: Hammer, chord: 'u' },
+  { to: '/pipelines', label: 'Pipelines', icon: Workflow, chord: 'i' },
+  { to: '/promote', label: 'Promote', icon: GitPullRequestArrow, chord: 'y' },
   { to: '/kpi', label: 'KPI', icon: Target, chord: 'k' },
   { to: '/sprints', label: 'Sprint Atelier', icon: Gem, chord: 'p' },
   { to: '/meetings', label: 'Meetings', icon: CalendarDays, chord: 'e' },

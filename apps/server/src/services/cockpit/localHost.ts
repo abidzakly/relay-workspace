@@ -1,5 +1,27 @@
+import { dirname } from 'node:path';
+import {
+  isAgentKind,
+  isConversationKind,
+  type AccountOp,
+  type ChatFsOp,
+  type ChatStorageOp,
+  type ChatMeta,
+  type PickOp,
+} from '@relay/shared';
+import { agentReachInstall, agentReachStatus } from './agentReach';
+import {
+  ensureChatDir,
+  parseChatRoots,
+  pickChatFolder,
+  readChatAttachment,
+  saveChatAttachment,
+} from './chatFs';
 import { commitTree, type SquashOptions, squashForMr, wsLog } from './branchOps';
+import { runPickOp } from './pickOps';
+import { wsRun } from './runOps';
 import { rebaseOntoOrigin } from './rebaseOps';
+import { restackChildren, type RestackRequest } from './restackOps';
+import { runRestackManualOp, type RestackManualOp } from './restackManualOps';
 import type {
   CockpitSession,
   DiffFile,
@@ -31,6 +53,7 @@ import {
   type WsCleanupItem,
 } from './wsCleanup';
 import { latestWebShot } from './webTestBrowser';
+import { ChatStorageHost } from './chatStorage/chatStorageHost';
 import {
   chooseRunFlavor,
   flutterDevices,
@@ -40,6 +63,7 @@ import {
   type SessionEvent,
 } from './sessions';
 import { SessionStore } from './sessionStore';
+import { headOf } from './turnSnapshots';
 import {
   chooseWebScript,
   freePort,
@@ -51,7 +75,15 @@ import {
 import type { Logger } from '../../util/logger';
 import { hostAgentModels, type HostAgentModels } from './agentAccount';
 import { hostAgentUsage } from './agentUsage';
-import type { HostAgentUsage } from '@relay/shared';
+import { accountEnv, withEnv } from './accountHome';
+import { AccountOps } from './accountOps';
+import type {
+  BranchFilesCheck,
+  HostAgentUsage,
+  LocalDirListing,
+  SessionBranchCheck,
+  SessionBranchRequest,
+} from '@relay/shared';
 import { claudeAvailability, runClaudeCli } from './claudeCli';
 import { cursorAvailability, runCursorCli } from './cursorCli';
 import { antigravityAvailability, runAntigravityCli } from './antigravityCli';
@@ -72,6 +104,8 @@ import {
   type CockpitHost,
   type CockpitHostHealth,
   type SessionStartOpts,
+  type SessionSwitchRequest,
+  type SessionUpdate,
   type WsRef,
   type WsValidation,
   type HermesOp,
@@ -81,6 +115,7 @@ import {
   guardWorkspace,
   parseWorkspaceRoots,
   readWsFile,
+  readWsAttachment,
   saveAttachment,
   writeWsFile,
   wsDiff,
@@ -90,6 +125,8 @@ import {
   type DiffMode,
   type WsStatus,
 } from './workspaceFs';
+import { listLocalDir, readLocalText } from './localFiles';
+import { parseMentionRoots } from './mentionRoots';
 
 export interface LocalCockpitHostOptions {
   log: Logger;
@@ -97,16 +134,22 @@ export interface LocalCockpitHostOptions {
   workspaceRoots?: readonly string[];
   /** Where agent sessions are kept until ended (`<DATA_DIR>/cockpit-sessions`). Unset = memory only. */
   sessionsDir?: string;
+  /** The `@` mention folders setting, as typed; undefined = the workspace roots. */
+  mentionRoots?: () => readonly string[] | undefined;
+  /** Where chats may run; default from `HOST_AGENT_CHAT_ROOTS` (or the home folder). */
+  chatRoots?: readonly string[];
 }
 
 /** Runs everything on this machine. Also the engine behind the host agent's `/v1/cockpit/*` routes. */
 export class LocalCockpitHost implements CockpitHost {
   readonly roots: readonly string[];
+  readonly chatRoots: readonly string[];
   private mgr: SessionManager | null = null;
   private readonly store: SessionStore | null;
 
   constructor(protected readonly o: LocalCockpitHostOptions) {
     this.roots = o.workspaceRoots ?? parseWorkspaceRoots(process.env.HOST_AGENT_WORKSPACE_ROOTS);
+    this.chatRoots = o.chatRoots ?? parseChatRoots(process.env.HOST_AGENT_CHAT_ROOTS);
     this.store = o.sessionsDir ? new SessionStore(o.sessionsDir, o.log) : null;
   }
 
@@ -127,6 +170,22 @@ export class LocalCockpitHost implements CockpitHost {
   }
 
   ai(req: AiRunRequest): Promise<{ text: string }> {
+    const kind = req.engine ?? 'claude';
+    if (req.account && isAgentKind(kind)) {
+      const env = accountEnv(kind, req.account);
+      return withEnv(env, () => this.runAi(req));
+    }
+    return this.runAi(req);
+  }
+
+  private accountOps: AccountOps | null = null;
+
+  accounts(op: AccountOp): Promise<unknown> {
+    this.accountOps ??= new AccountOps(this.o.log);
+    return this.accountOps.run(op);
+  }
+
+  private runAi(req: AiRunRequest): Promise<{ text: string }> {
     switch (req.engine) {
       case 'cursor':
         return runCursorCli(req);
@@ -202,6 +261,10 @@ export class LocalCockpitHost implements CockpitHost {
     return wsStatus(await this.cwd(ref));
   }
 
+  async wsRun(ref: WsRef, command: string) {
+    return wsRun(await this.cwd(ref), command);
+  }
+
   async wsListBranches(ref: WsRef): Promise<LocalBranchList> {
     return wsListBranches(await this.cwd(ref));
   }
@@ -222,6 +285,21 @@ export class LocalCockpitHost implements CockpitHost {
     return wsDiff(await this.cwd(ref), ref.wsId, mode, base);
   }
 
+  fsList(dir: string, roots?: readonly string[]): Promise<LocalDirListing> {
+    return listLocalDir(dir, this.mentionRootsFor(roots));
+  }
+
+  fsReadText(path: string, roots?: readonly string[]) {
+    return readLocalText(path, this.mentionRootsFor(roots));
+  }
+
+  /** Mention folders: the ones passed (host agent), else the setting, else the workspace roots. */
+  private mentionRootsFor(roots?: readonly string[]): readonly string[] {
+    const typed = roots ?? this.o.mentionRoots?.();
+    const parsed = typed ? parseMentionRoots(typed) : [];
+    return parsed.length ? parsed : this.roots;
+  }
+
   async wsTree(ref: WsRef): Promise<{ paths: string[]; truncated: boolean }> {
     return wsTree(await this.cwd(ref));
   }
@@ -234,11 +312,98 @@ export class LocalCockpitHost implements CockpitHost {
     return writeWsFile(await this.cwd(ref), rel, content, expectedHash);
   }
 
-  async wsCheckpoint(ref: WsRef): Promise<{ n: number }> {
-    return { n: await checkpoint(await this.cwd(ref), ref.wsId) };
+  async wsCheckpoint(ref: WsRef): Promise<{ n: number; head?: string | null }> {
+    const cwd = await this.cwd(ref);
+    return { n: await checkpoint(cwd, ref.wsId), head: await headOf(cwd).catch(() => null) };
+  }
+
+  /** Chat folders: inside the chat roots, never a credentials folder or Relay's own data. */
+  private get chatFsOptions() {
+    return {
+      roots: this.chatRoots,
+      denied: this.o.sessionsDir ? [dirname(this.o.sessionsDir)] : [],
+    };
+  }
+
+  agentReachStatus(refresh = false) {
+    return agentReachStatus(refresh);
+  }
+
+  agentReachInstall() {
+    return agentReachInstall();
+  }
+
+  private chatStore: ChatStorageHost | null = null;
+
+  /** Chat storage needs the kept sessions (`sessionsDir`); a host without one keeps no chats to measure. */
+  chatStorage(op: ChatStorageOp): Promise<unknown> {
+    const dir = this.o.sessionsDir;
+    if (!dir) throw new CockpitHostError('not_available', 'Chats are not kept on disk here.', 501);
+    this.chatStore ??= new ChatStorageHost({
+      sessionsDir: dir,
+      subjects: () => this.manager.kept(),
+      kill: (id) => this.manager.kill(id),
+    });
+    return this.chatStore.run(op);
+  }
+
+  async chatFs(op: ChatFsOp): Promise<unknown> {
+    switch (op.op) {
+      case 'roots':
+        return { roots: [...this.chatRoots] };
+      case 'pick':
+        return pickChatFolder(op.start, this.chatFsOptions);
+      case 'ensure':
+        return { path: await ensureChatDir(op.path, op.create, this.chatFsOptions) };
+      case 'attach':
+        if (!(await this.sessions()).some((s) => s.id === op.sessionId && s.chat)) {
+          throw new CockpitHostError('session_not_found', 'Unknown chat.', 404);
+        }
+        return {
+          path: await saveChatAttachment(
+            this.o.sessionsDir,
+            op.sessionId,
+            op.group,
+            op.name,
+            op.dataBase64,
+          ),
+        };
+      case 'read':
+        return readChatAttachment(this.o.sessionsDir, op.sessionId, op.path);
+    }
+  }
+
+  /** A chat: an agent in any allowed folder, without the workspace's rules file or git steps. */
+  private async chatStart(ref: WsRef, opts: SessionStartOpts, chat: Omit<ChatMeta, 'dir'>) {
+    if (!isConversationKind(opts.kind) || opts.testRun) {
+      throw new CockpitHostError('validation', 'A chat runs an agent.', 422);
+    }
+    const cwd = await ensureChatDir(ref.path, false, this.chatFsOptions);
+    return this.manager.start({
+      cwd,
+      wsId: ref.wsId,
+      kind: opts.kind,
+      cols: opts.cols,
+      rows: opts.rows,
+      figma: opts.figma,
+      meetings: opts.meetings,
+      notion: opts.notion,
+      bench: opts.bench,
+      notionEnv: opts.notionEnv,
+      claudeBackend: opts.claudeBackend,
+      model: opts.model,
+      execModel: opts.execModel,
+      execEffort: opts.execEffort,
+      execSwitch: opts.execSwitch,
+      planPermissions: opts.planPermissions,
+      title: opts.title,
+      accounts: opts.accounts,
+      chat: { ...chat, dir: cwd },
+    });
   }
 
   async sessionStart(ref: WsRef, opts: SessionStartOpts): Promise<CockpitSession> {
+    if (opts.chat) return this.chatStart(ref, opts, opts.chat);
     const cwd = await this.cwd(ref);
     // Covers workspaces registered earlier and rule files deleted since; a failure must not block the session.
     await ensureAgentRules(cwd).catch((e: unknown) =>
@@ -274,6 +439,10 @@ export class LocalCockpitHost implements CockpitHost {
       rows: opts.rows,
       testRun: opts.testRun,
       figma: opts.figma,
+      meetings: opts.meetings,
+      notion: opts.notion,
+      bench: opts.bench,
+      notionEnv: opts.notionEnv,
       claudeBackend: opts.claudeBackend,
       flutter,
       web,
@@ -284,7 +453,12 @@ export class LocalCockpitHost implements CockpitHost {
       planPermissions: opts.planPermissions,
       title: opts.title,
       cardId: opts.cardId,
+      accounts: opts.accounts,
     });
+  }
+
+  sessionSwitch(id: string, req: SessionSwitchRequest): Promise<CockpitSession> {
+    return Promise.resolve(this.manager.switchAgent(id, req));
   }
 
   sessions(): Promise<CockpitSession[]> {
@@ -306,6 +480,27 @@ export class LocalCockpitHost implements CockpitHost {
   sessionKill(id: string): Promise<void> {
     this.manager.kill(id);
     return Promise.resolve();
+  }
+
+  sessionPause(id: string): Promise<void> {
+    this.manager.pause(id);
+    return Promise.resolve();
+  }
+
+  sessionUpdate(id: string, patch: SessionUpdate): Promise<CockpitSession> {
+    return Promise.resolve(this.manager.update(id, patch));
+  }
+
+  sessionSetFigmaWrite(id: string, write: boolean): Promise<CockpitSession> {
+    return Promise.resolve(this.manager.setFigmaWrite(id, write));
+  }
+
+  sessionBranch(id: string, req: SessionBranchRequest): Promise<CockpitSession> {
+    return this.manager.branch(id, req);
+  }
+
+  sessionBranchCheck(id: string, req: SessionBranchCheck): Promise<BranchFilesCheck> {
+    return this.manager.branchCheck(id, req);
   }
 
   sessionAttach(
@@ -361,8 +556,20 @@ export class LocalCockpitHost implements CockpitHost {
     return squashForMr(await this.cwd(ref), branch, base, opts);
   }
 
+  async wsPick(ref: WsRef, op: PickOp) {
+    return runPickOp(await this.cwd(ref), op);
+  }
+
   async wsRebaseOnto(ref: WsRef, parent: string) {
     return rebaseOntoOrigin(await this.cwd(ref), parent);
+  }
+
+  async wsRestackChildren(ref: WsRef, req: RestackRequest) {
+    return restackChildren(await this.cwd(ref), req);
+  }
+
+  async wsRestackManual(ref: WsRef, op: RestackManualOp) {
+    return runRestackManualOp(await this.cwd(ref), op);
   }
 
   async wsStartBranch(ref: WsRef, branch: string, base: string, existing?: ExistingBranch) {
@@ -399,6 +606,10 @@ export class LocalCockpitHost implements CockpitHost {
 
   async wsSaveAttachment(ref: WsRef, group: string, name: string, dataBase64: string) {
     return { path: await saveAttachment(await this.cwd(ref), group, name, dataBase64) };
+  }
+
+  async wsReadAttachment(ref: WsRef, path: string) {
+    return readWsAttachment(await this.cwd(ref), path);
   }
 
   async wsCleanupFacts(ref: WsRef, base: string) {

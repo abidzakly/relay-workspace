@@ -12,6 +12,7 @@ import type {
 import { api, get, post, put } from './api';
 import { readyKeys } from './mrCreateApi';
 import { testBenchKeys } from './testBenchApi';
+import { branchDeleted, branchesDeleted } from './actionToasts';
 
 /** Branches page: every branch of a repo (local + remote) with its MR and card. */
 
@@ -104,6 +105,7 @@ export function useDeleteBranch() {
   const qc = useQueryClient();
   const after = useAfterLink();
   return useMutation<BranchDeleteResult, Error, BranchDeleteBody>({
+    meta: { successToast: branchDeleted },
     mutationFn: (b) => post('/api/branches/delete', b),
     onSuccess: (r, v) => patchDeleted(qc, v.repo, [{ branch: v.branch, result: r }]),
     onSettled: (_r, _e, v) => after(v.repo, v.branch),
@@ -114,6 +116,7 @@ export function useDeleteBranch() {
 export function useDeleteManyBranches() {
   const qc = useQueryClient();
   return useMutation<BranchBulkDeleteResult, Error, BranchBulkDeleteBody>({
+    meta: { successToast: branchesDeleted },
     mutationFn: (b) => post('/api/branches/delete-many', b),
     onSuccess: (r, v) =>
       patchDeleted(

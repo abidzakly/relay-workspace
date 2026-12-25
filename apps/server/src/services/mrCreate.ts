@@ -32,6 +32,7 @@ import type { HttpClient } from './httpClient';
 import { buildMrPayload, mrTemplate } from './mrTemplate';
 import { mapGitlabError } from './mrActions';
 import type { AiService } from './ai/aiService';
+import { withFiles, type ChatFileStore } from './chatFiles';
 
 /**
  * Create MR from the app. `preview` reads GitLab LIVE (commits base...branch, open MRs
@@ -47,6 +48,8 @@ export class MrCreateError extends ActionError {
 }
 
 export interface MrCreateDeps {
+  /** Files sent with Create MR chat questions. */
+  chatFiles?: ChatFileStore;
   config: ConfigStore;
   store: AppDb;
   audit: AuditWriter;
@@ -105,7 +108,10 @@ function childrenOf(e: unknown): string[] | null {
 export function renderChatHistory(history: readonly MrChatMessage[]): string {
   if (history.length === 0) return '(belum ada)';
   return history
-    .map((m) => `${m.role === 'user' ? 'User' : 'Asisten'}: ${m.text}`)
+    .map(
+      (m) =>
+        `${m.role === 'user' ? 'User' : 'Asisten'}: ${m.text}${m.files?.length ? `\n[attached: ${m.files.map((f) => f.name).join(', ')}]` : ''}`,
+    )
     .join('\n\n')
     .slice(-MAX_CHAT_HISTORY_CHARS);
 }
@@ -304,13 +310,28 @@ export class MrCreateService {
   /** `mr-chat`: a follow-up on the summary. The client holds the conversation; nothing is stored here. */
   async chat(req: MrChatRequest): Promise<MrChatResult> {
     const { ai, card, diff } = await this.aiContext(req.repo, req.branch, req.base);
-    const { output, generatedBy } = await ai.run('mr-chat', {
-      question: req.question,
-      history: renderChatHistory(req.history),
-      summary: renderSummary(req.summary),
-      card,
-      diff,
-    });
+    const chatFiles = [
+      ...req.history.flatMap((m) => (m.role === 'user' ? (m.files ?? []) : [])),
+      ...(req.files ?? []),
+    ];
+    const attached =
+      chatFiles.length && this.d.chatFiles
+        ? await this.d.chatFiles.aiInput(chatFiles, { skipImages: req.skipImages })
+        : { images: [], text: '' };
+    const { output, generatedBy } = await ai.run(
+      'mr-chat',
+      {
+        question: withFiles(req.question, attached.text),
+        history: renderChatHistory(req.history),
+        summary: renderSummary(req.summary),
+        card,
+        diff,
+      },
+      {
+        ...(attached.images.length ? { images: attached.images } : {}),
+        ...(req.agent ? { agent: { kind: req.agent } } : {}),
+      },
+    );
     return { ...output, generatedBy };
   }
 

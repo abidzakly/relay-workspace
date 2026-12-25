@@ -15,7 +15,8 @@ import { ApiError, describeError } from '@/lib/api';
 import { useUndoAudit } from '@/lib/auditApi';
 import { REVIEW_AGAIN_CODES, useApplyBulkReady, usePreviewBulkReady } from '@/lib/cardApi';
 import { emit } from '@/lib/reward/engine';
-import { Spinner } from '@/components/loading';
+import { LoadingBlock, SkeletonRows, Spinner } from '@/components/loading';
+import { useTranslation } from 'react-i18next';
 
 /**
  * Bulk "Ready to Test". Opens with a READ-ONLY preview of every card, live from Notion: Complete cards will
@@ -116,6 +117,7 @@ function ResultSummary({ result }: { result: BulkReadyResult }) {
 }
 
 function Body({ cardIds, onClose }: { cardIds: string[]; onClose: () => void }) {
+  const { t } = useTranslation();
   const preview = usePreviewBulkReady();
   const apply = useApplyBulkReady();
   const undo = useUndoAudit();
@@ -175,9 +177,10 @@ function Body({ cardIds, onClose }: { cardIds: string[]; onClose: () => void }) 
       </DialogHeader>
 
       {preview.isPending && (
-        <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Spinner className="size-4" /> Reading the cards from Notion…
-        </p>
+        <LoadingBlock
+          label={t('shell.loaders.notionCards')}
+          skeleton={<SkeletonRows count={4} />}
+        />
       )}
       {preview.isError && (
         <Alert variant="destructive">

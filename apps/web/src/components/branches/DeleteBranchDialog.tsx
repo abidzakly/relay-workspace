@@ -33,6 +33,7 @@ import { cn } from '@/lib/utils';
 import '@/components/runBranch/runBranch.css';
 import './branches.css';
 import { Spinner } from '@/components/loading';
+import { toastCopied } from '@/components/toast';
 
 /** Why origin cannot be picked, or null when it can. */
 function remoteBlock(row: BranchRow, gitlabOk: boolean, repo: string): ReactNode {
@@ -64,6 +65,7 @@ function CopyCommand({ command }: { command: string }) {
           e.preventDefault();
           void navigator.clipboard?.writeText(command).then(() => {
             setDone(true);
+            toastCopied();
             window.setTimeout(() => setDone(false), 1400);
           });
         }}

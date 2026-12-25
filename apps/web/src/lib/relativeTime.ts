@@ -21,3 +21,11 @@ export function formatAgoIn(lang: string, at: number, now: number): string {
 export function formatDateTimeIn(lang: string, at: number): string {
   return new Intl.DateTimeFormat(lang, { dateStyle: 'medium', timeStyle: 'short' }).format(at);
 }
+
+/** "14:32" today, "12 Dec 2026, 14:32" on another day, in the UI language. */
+export function formatClockIn(lang: string, at: number, now: number): string {
+  const sameDay = new Date(at).toDateString() === new Date(now).toDateString();
+  return sameDay
+    ? new Intl.DateTimeFormat(lang, { timeStyle: 'short' }).format(at)
+    : formatDateTimeIn(lang, at);
+}

@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
-import { FileCode2 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { FileCode2, Maximize2 } from 'lucide-react';
 import type { ThreadCode as ThreadCodeData, ThreadCodeLine } from '@relay/shared';
 import { cn } from '@/lib/utils';
 import { useHighlight } from './highlight';
@@ -24,7 +25,15 @@ function lineLabel(c: ThreadCodeData, n: number): string {
   return b !== null ? `line ${b}` : '';
 }
 
-export function ThreadCode({ code }: { code: ThreadCodeData }) {
+export function ThreadCode({
+  code,
+  onOpenFile,
+}: {
+  code: ThreadCodeData;
+  /** Open the whole file with the MR's changes; absent = no button. */
+  onOpenFile?: () => void;
+}) {
+  const { t } = useTranslation();
   const lines: DiffLine[] = useMemo(
     () => code.lines.map((l) => ({ ...l, noNewline: false })),
     [code.lines],
@@ -72,6 +81,17 @@ export function ThreadCode({ code }: { code: ThreadCodeData }) {
           {code.path}
         </span>
         {label && <span className="shrink-0 text-xs text-muted-foreground">· {label}</span>}
+        {onOpenFile && (
+          <button
+            type="button"
+            onClick={onOpenFile}
+            aria-label={t('mrDetail.fullFile.openAria', { path: code.path })}
+            className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-control px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
+            <Maximize2 aria-hidden className="size-3.5" />
+            <span className="hidden sm:inline">{t('mrDetail.fullFile.open')}</span>
+          </button>
+        )}
       </div>
       {lines.length === 0 ? (
         <p className="px-3 py-2 text-xs text-muted-foreground">

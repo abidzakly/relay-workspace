@@ -42,6 +42,7 @@ const NEVER_PASSED_TO_BUILDS = new Set([
   'GOOGLE_OAUTH_CLIENT_SECRET',
   'GITLAB_OAUTH_CLIENT_SECRET',
   'NOTION_OAUTH_CLIENT_SECRET',
+  'MICROSOFT_OAUTH_CLIENT_SECRET',
 ]);
 
 /** The names in `BUILD_PASS_ENV`, or null when one is malformed or names a secret of the dashboard itself. */
@@ -103,6 +104,14 @@ const EnvSchema = z
     GITLAB_OAUTH_CLIENT_ID: optionalString,
     /** Only for a GitLab application registered as confidential. */
     GITLAB_OAUTH_CLIENT_SECRET: optionalString,
+    /** Outlook / Microsoft 365 calendars (Settings > Calendar accounts). Public client + PKCE; secret only if confidential. */
+    MICROSOFT_OAUTH_CLIENT_ID: optionalString,
+    MICROSOFT_OAUTH_CLIENT_SECRET: optionalString,
+    /** `common` (any work, school or personal account), `organizations`, `consumers` or one tenant id. */
+    MICROSOFT_OAUTH_TENANT: z
+      .string()
+      .regex(/^[\w.-]+$/)
+      .default('common'),
     NOTION_OAUTH_CLIENT_ID: optionalString,
     NOTION_OAUTH_CLIENT_SECRET: optionalString,
     /** Only when Notion refuses the loopback default `http://127.0.0.1:<port>/api/oauth/notion/callback`. */

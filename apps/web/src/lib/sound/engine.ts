@@ -27,7 +27,8 @@ export function listenForFirstGesture(): void {
   document.addEventListener('keydown', onGesture, true);
 }
 
-function context(): AudioContext | null {
+/** The shared audio context, created on first use after a gesture; null before then or if refused. */
+export function audioContext(): AudioContext | null {
   if (!gestured) return null;
   if (ctx) return ctx;
   const Ctor: AudioContextClass | undefined =
@@ -117,7 +118,7 @@ const SCORE: Record<SoundLevel, (c: AudioContext, t: number) => void> = {
 /** Best effort: a browser that refuses audio simply stays silent. Visual feedback never depends on this. */
 export function playSound(level: SoundLevel): void {
   if (!useUiStore.getState().soundOn || document.hidden) return;
-  const c = context();
+  const c = audioContext();
   if (!c) return;
   try {
     if (c.state === 'suspended') void c.resume();

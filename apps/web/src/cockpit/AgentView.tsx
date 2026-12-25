@@ -15,6 +15,7 @@ import { Composer } from './Composer';
 import { FinishBurst, MoodCrystal, MoodLine, terminalMood } from './TerminalChrome';
 import { ExtraKeys } from './ExtraKeys';
 import { BenchBackLink } from './BenchBackLink';
+import { CreateMrChip } from './CreateMrChip';
 import { MrBackLink } from './MrBackLink';
 import { Spinner } from '@/components/loading';
 
@@ -24,7 +25,18 @@ const Terminal = lazy(() => import('@/components/term/Terminal'));
  * One session (agent or shell) full height: the real CLI in xterm, a turn-done banner ("Agent finished, N files
  * changed → Review"), quick chips + composer, and the extra-key bar on touch devices.
  */
-export function AgentView({ s, returnTo }: { s: SessionView; returnTo?: string | null }) {
+export function AgentView({
+  s,
+  returnTo,
+  onOutput,
+  onStop,
+}: {
+  s: SessionView;
+  returnTo?: string | null;
+  /** A web dev server's log help (`LogAiHelp`) reads the output and learns of a Stop. */
+  onOutput?: (data: string) => void;
+  onStop?: () => void;
+}) {
   const term = useRef<TerminalHandle>(null);
   const kill = useKillSession();
   const touch = useCoarsePointer();
@@ -42,12 +54,16 @@ export function AgentView({ s, returnTo }: { s: SessionView; returnTo?: string |
           detail={exited ? `${s.title} · exit ${s.exitCode ?? '?'}` : s.title}
         />
         <MrBackLink s={s} />
+        <CreateMrChip s={s} />
         <BenchBackLink to={returnTo} />
         <Button
           size="sm"
           variant="ghost"
           className="ml-auto h-7 shrink-0 px-2"
-          onClick={() => kill.mutate(s.id)}
+          onClick={() => {
+            onStop?.();
+            kill.mutate(s.id);
+          }}
           disabled={kill.isPending}
           aria-busy={kill.isPending}
           aria-label="Close session"
@@ -85,8 +101,8 @@ export function AgentView({ s, returnTo }: { s: SessionView; returnTo?: string |
         {agent && s.waiting && turn && !turn.reviewed && (turn.files ?? 0) > 0 && (
           <motion.div
             key={`turn-${turn.checkpoint ?? 'x'}`}
-            initial={{ opacity: 0, y: -10, rotate: -0.6 }}
-            animate={{ opacity: 1, y: 0, rotate: 0, transition: SPRING.wobble }}
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0, transition: SPRING.settle }}
             exit={{ opacity: 0, y: -6, transition: SPRING.settle }}
           >
             <Link
@@ -118,7 +134,13 @@ export function AgentView({ s, returnTo }: { s: SessionView; returnTo?: string |
             </div>
           }
         >
-          <Terminal ref={term} sessionId={s.id} fontSize={touch ? 12 : 13} mood={mood} />
+          <Terminal
+            ref={term}
+            sessionId={s.id}
+            fontSize={touch ? 12 : 13}
+            mood={mood}
+            onOutput={onOutput}
+          />
         </Suspense>
         {agent && <FinishBurst mood={mood} />}
       </div>

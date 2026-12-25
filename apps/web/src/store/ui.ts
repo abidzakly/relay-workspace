@@ -26,11 +26,11 @@ export interface BoardRange {
 /** `scene` = the 3D Living Workspace is the landing page (default); `classic` = sidebar layout with Overview at `/`. */
 export type HomeMode = 'scene' | 'classic';
 /** Pages with a visual of their own (design system: Page visuals). Release and Builds hold their start gestures. */
-export const VISUAL_PAGES = ['builds', 'release', 'kpi', 'sync', 'board'] as const;
+export const VISUAL_PAGES = ['builds', 'release', 'pipelines', 'kpi', 'sync', 'board'] as const;
 export type VisualPage = (typeof VISUAL_PAGES)[number];
 /** How a running job's progress is shown: the live picture, or the plain log. */
 export type LogView = 'visual' | 'raw';
-export type LogViewPage = 'release' | 'builds';
+export type LogViewPage = 'release' | 'builds' | 'pipelines';
 
 interface UiState {
   theme: Theme;
@@ -99,6 +99,7 @@ interface UiState {
 const ALL_VISUALS: Record<VisualPage, boolean> = {
   builds: true,
   release: true,
+  pipelines: true,
   kpi: true,
   sync: true,
   board: true,
@@ -128,7 +129,7 @@ export const useUiStore = create<UiState>()(
       otherVisuals: true,
       settingsCollapsed: {},
       setupIgnored: [],
-      logView: { release: 'visual', builds: 'visual' },
+      logView: { release: 'visual', builds: 'visual', pipelines: 'visual' },
       sidebarCollapsed: false,
       keybindings: {},
       lastSeenVersion: null,

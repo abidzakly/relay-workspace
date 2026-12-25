@@ -1,5 +1,17 @@
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
-import { CalendarClock, ChevronDown, DoorOpen, Flag, MapPin, Video, X } from 'lucide-react';
+import { SourceChip } from '@/meetings/parts';
+import { BriefDialog, useAiOn } from '@/meetings/BriefDialog';
+import { useTranslation } from 'react-i18next';
+import {
+  CalendarClock,
+  ChevronDown,
+  DoorOpen,
+  Flag,
+  MapPin,
+  NotebookText,
+  Video,
+  X,
+} from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 import {
@@ -14,6 +26,9 @@ import { useFeatures } from '@/lib/features';
 import { vibrate } from '@/lib/haptics';
 import { SPRING } from '@/lib/motion/presets';
 import { cn } from '@/lib/utils';
+import { ISLAND_LAYOUT_ID, useIslandPlacement, useIslandStore } from '@/components/toast/island';
+import { IslandFrame } from '@/components/toast/IslandFrame';
+import { BodyPortal } from '@/components/toast/BodyPortal';
 import { useCoarsePointer, useReducedMotion } from '@/workspace/useMedia';
 
 /**
@@ -116,6 +131,16 @@ function MeetingAlertInner() {
   const closeTimer = useRef<number | undefined>(undefined);
   const expanded = open || pinned;
   const lead = shown[0];
+  // In the Island toast layout a toast borrows this island for a moment; the meeting steps aside, then morphs back.
+  const lent = useIslandStore((s) => s.toast);
+  // Where the island sits (its grip moves it); it enters and leaves through that edge.
+  const place = useIslandPlacement();
+  const out = place.row === 'top' ? -1 : 1;
+  const setOnIsland = useIslandStore((s) => s.setMeeting);
+  useEffect(() => {
+    setOnIsland(!!lead);
+    return () => setOnIsland(false);
+  }, [lead, setOnIsland]);
 
   useEffect(() => {
     if (!lead) {
@@ -156,63 +181,66 @@ function MeetingAlertInner() {
   };
 
   return (
-    <div
-      className="pointer-events-none fixed inset-x-0 top-[max(4rem,env(safe-area-inset-top))] min-[1440px]:top-[max(0.75rem,env(safe-area-inset-top))] z-50 flex justify-center px-3"
-      aria-live="polite"
-    >
-      <AnimatePresence>
-        {lead ? (
-          <motion.section
-            key="meeting-island"
-            layout
-            aria-label="Meeting alert"
-            initial={{ opacity: 0, y: -28, scale: 0.86, filter: 'blur(6px)' }}
-            animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
-            exit={{ opacity: 0, y: -20, scale: 0.92, filter: 'blur(4px)' }}
-            transition={{ ...SPRING.wobble, layout: SPRING.settle }}
-            style={{ borderRadius: expanded ? 22 : 999 }}
-            onPointerEnter={hoverIn}
-            onPointerLeave={hoverOut}
-            className={cn(
-              'glass pointer-events-auto relative isolate overflow-hidden text-foreground',
-              '[--glass-blur:var(--glass-blur-strong)]',
-              expanded
-                ? 'w-[min(24rem,calc(100vw-1.5rem))]'
-                : 'max-w-[min(26rem,calc(100vw-1.5rem))]',
-            )}
-          >
-            <Glow live={lead.phase === 'live'} reduced={reduced} />
-            <LayoutGroup>
-              <AnimatePresence mode="popLayout" initial={false}>
-                {expanded ? (
-                  <Card
-                    key="card"
-                    meetings={shown}
-                    now={now}
-                    onJoin={join}
-                    onMark={(m, status) => presence.mutate({ id: m.id, status })}
-                    onDismiss={(m) => dismiss.mutate({ id: m.id })}
-                    onCollapse={() => {
-                      setOpen(false);
-                      setPinned(false);
-                    }}
-                  />
-                ) : (
-                  <Pill
-                    key="pill"
-                    lead={lead}
-                    more={shown.length - 1}
-                    now={now}
-                    reduced={reduced}
-                    onOpen={() => setPinned(true)}
-                  />
+    <BodyPortal>
+      <div className={place.className} style={place.style} aria-live="polite">
+        <IslandFrame placement={place} active={!!lead && !lent}>
+          <AnimatePresence>
+            {lead && !lent ? (
+              <motion.section
+                key="meeting-island"
+                layoutId={ISLAND_LAYOUT_ID}
+                layout
+                aria-label="Meeting alert"
+                // No `filter` here: on the element that blurs its backdrop, Safari would drop the blur.
+                initial={{ opacity: 0, y: 28 * out, scale: 0.86 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 20 * out, scale: 0.92 }}
+                transition={SPRING.settle}
+                style={{ borderRadius: expanded ? 22 : 999, transformOrigin: place.origin }}
+                onPointerEnter={hoverIn}
+                onPointerLeave={hoverOut}
+                className={cn(
+                  'glass',
+                  'pointer-events-auto relative isolate overflow-hidden text-foreground',
+                  expanded
+                    ? 'w-[min(24rem,calc(100vw-1.5rem))]'
+                    : 'max-w-[min(26rem,calc(100vw-1.5rem))]',
                 )}
-              </AnimatePresence>
-            </LayoutGroup>
-          </motion.section>
-        ) : null}
-      </AnimatePresence>
-    </div>
+              >
+                <Glow live={lead.phase === 'live'} reduced={reduced} />
+                <LayoutGroup>
+                  <AnimatePresence mode="popLayout" initial={false}>
+                    {expanded ? (
+                      <Card
+                        key="card"
+                        meetings={shown}
+                        now={now}
+                        onJoin={join}
+                        onMark={(m, status) => presence.mutate({ id: m.id, status })}
+                        onDismiss={(m) => dismiss.mutate({ id: m.id })}
+                        onCollapse={() => {
+                          setOpen(false);
+                          setPinned(false);
+                        }}
+                      />
+                    ) : (
+                      <Pill
+                        key="pill"
+                        lead={lead}
+                        more={shown.length - 1}
+                        now={now}
+                        reduced={reduced}
+                        onOpen={() => setPinned(true)}
+                      />
+                    )}
+                  </AnimatePresence>
+                </LayoutGroup>
+              </motion.section>
+            ) : null}
+          </AnimatePresence>
+        </IslandFrame>
+      </div>
+    </BodyPortal>
   );
 }
 
@@ -384,9 +412,7 @@ function Card({
                   <CalendarClock className="size-3.5" aria-hidden />
                   {range(m)}
                 </span>
-                {m.calendarId !== 'primary' ? (
-                  <span className="truncate">{m.calendarId}</span>
-                ) : null}
+                <SourceChip m={m} />
                 {RESPONSE_NOTE[m.response] ? <span>{RESPONSE_NOTE[m.response]}</span> : null}
               </p>
               <Where m={m} />
@@ -455,6 +481,9 @@ function Actions({
   onMark: (m: Meeting, status: MeetingPresence) => void;
   onDismiss: (m: Meeting) => void;
 }) {
+  const { t } = useTranslation();
+  const aiOn = useAiOn();
+  const [briefOpen, setBriefOpen] = useState(false);
   const onsiteFirst = m.mode === 'onsite' || (!m.joinUrl && m.mode !== 'online');
   const primary = onsiteFirst ? (
     <motion.button
@@ -482,6 +511,19 @@ function Actions({
   return (
     <div className="flex items-center gap-1.5">
       {primary}
+      {aiOn ? (
+        <motion.button
+          type="button"
+          whileTap={{ scale: 0.96, transition: SPRING.press }}
+          onClick={() => setBriefOpen(true)}
+          title={t('meetings.brief.open', { name: m.title })}
+          className={cn(pillBtn, ghost)}
+        >
+          <NotebookText className="size-3.5" aria-hidden />
+          {t('meetings.brief.button')}
+        </motion.button>
+      ) : null}
+      <BriefDialog m={m} open={briefOpen} onOpenChange={setBriefOpen} />
       {m.mode === 'hybrid' ? (
         <motion.button
           type="button"

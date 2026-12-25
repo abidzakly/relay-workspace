@@ -1,3 +1,12 @@
+import type {
+  PickOp,
+  PickOpResult,
+  AccountOp,
+  AgentReachInstallResult,
+  AgentReachStatus,
+  ChatFsOp,
+  ChatStorageOp,
+} from '@relay/shared';
 import type { CommitResult, SquashOptions, SquashResult, WsCommit } from './branchOps';
 import {
   AgentRefusedError,
@@ -11,13 +20,22 @@ import type {
   FlutterDevice,
   FolderPickResult,
   LocalBranch,
+  LocalDirListing,
   LocalBranchList,
   RunTargets,
 } from '@relay/shared';
 import { readNdjson } from '../../hostAgent/protocol';
 import type { HostAgentModels } from './agentAccount';
-import type { HostAgentUsage } from '@relay/shared';
+import type {
+  BranchFilesCheck,
+  HostAgentUsage,
+  SessionBranchCheck,
+  SessionBranchRequest,
+  WsRunResult,
+} from '@relay/shared';
 import type { RebaseResult } from './rebaseOps';
+import type { RestackRequest, RestackResult } from './restackOps';
+import type { RestackManualOp, RestackManualState } from './restackManualOps';
 import type { SessionEvent } from './sessions';
 import type { ExistingBranch, IntegrityStep } from './workflowOps';
 import type {
@@ -36,10 +54,28 @@ import {
   type WsRef,
   type WsValidation,
   type HermesOp,
+  type SessionSwitchRequest,
+  type SessionUpdate,
 } from './host';
 import type { DiffMode, WsStatus } from './workspaceFs';
 
 /** Maps agent failures to `CockpitHostError` (the agent answers `{ error, code }` on refusals). */
+/** A call an older host agent does not know (404): it needs an update. */
+async function outdatedOn404<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (e) {
+    if (e instanceof CockpitHostError && e.status === 404 && e.code !== 'session_not_found') {
+      throw new CockpitHostError(
+        'host_agent_outdated',
+        'Update the host agent (restart `pnpm agent`) to edit messages in a chat.',
+        501,
+      );
+    }
+    throw e;
+  }
+}
+
 export async function viaAgent<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run();
@@ -66,7 +102,17 @@ export async function viaAgent<T>(run: () => Promise<T>): Promise<T> {
 
 /** The dashboard in Docker: everything runs on the Mac through `pnpm agent`. */
 export class RemoteCockpitHost implements CockpitHost {
-  constructor(protected readonly agent: HostAgentClient) {}
+  constructor(
+    protected readonly agent: HostAgentClient,
+    /** The `@` mention folders setting, as typed; sent along so the Mac expands `~` itself. */
+    private readonly mentionRoots?: () => readonly string[] | undefined,
+  ) {}
+
+  /** `{ roots }` when the setting is set (an older agent ignores the field and keeps its workspace roots). */
+  private rootsBody(roots?: readonly string[]): { roots?: readonly string[] } {
+    const r = roots ?? this.mentionRoots?.();
+    return r?.length ? { roots: r } : {};
+  }
 
   health(refresh = false): Promise<CockpitHostHealth> {
     return viaAgent(() =>
@@ -87,6 +133,10 @@ export class RemoteCockpitHost implements CockpitHost {
 
   hermes(o: HermesOp): Promise<unknown> {
     return viaAgent(() => this.agent.json<unknown>('POST', '/v1/cockpit/hermes', o, 60_000));
+  }
+
+  accounts(o: AccountOp): Promise<unknown> {
+    return viaAgent(() => this.agent.json<unknown>('POST', '/v1/cockpit/accounts', o, 60_000));
   }
 
   agentModels(refresh = false): Promise<HostAgentModels> {
@@ -130,6 +180,39 @@ export class RemoteCockpitHost implements CockpitHost {
     }
   }
 
+  async fsList(dir: string, roots?: readonly string[]): Promise<LocalDirListing> {
+    try {
+      return await viaAgent(() =>
+        this.agent.json<LocalDirListing>(
+          'POST',
+          '/v1/cockpit/fs/list',
+          { dir, ...this.rootsBody(roots) },
+          15_000,
+        ),
+      );
+    } catch (e) {
+      // An agent from before `@` mentions.
+      if (e instanceof CockpitHostError && e.status === 404 && e.code !== 'file_not_found') {
+        return { status: 'unsupported', reason: 'Update the host agent to mention local files.' };
+      }
+      throw e;
+    }
+  }
+
+  fsReadText(
+    path: string,
+    roots?: readonly string[],
+  ): Promise<{ path: string; content: string; truncated: boolean }> {
+    return viaAgent(() =>
+      this.agent.json<{ path: string; content: string; truncated: boolean }>(
+        'POST',
+        '/v1/cockpit/fs/read',
+        { path, ...this.rootsBody(roots) },
+        15_000,
+      ),
+    );
+  }
+
   wsValidate(ref: WsRef): Promise<WsValidation> {
     return this.ws('validate', { ref });
   }
@@ -138,6 +221,21 @@ export class RemoteCockpitHost implements CockpitHost {
   }
   wsStatus(ref: WsRef): Promise<WsStatus> {
     return this.ws('status', { ref });
+  }
+  async wsRun(ref: WsRef, command: string): Promise<WsRunResult> {
+    try {
+      return await this.ws<WsRunResult>('run', { ref, command }, 6 * 60_000);
+    } catch (e) {
+      // An agent from before the run bar.
+      if (e instanceof CockpitHostError && e.status === 404) {
+        throw new CockpitHostError(
+          'host_agent_outdated',
+          'Update the host agent to run commands from Cockpit.',
+          501,
+        );
+      }
+      throw e;
+    }
   }
   async wsListBranches(ref: WsRef): Promise<LocalBranchList> {
     const r = await this.ws<LocalBranchList | LocalBranch[]>('list-branches', { ref });
@@ -168,7 +266,7 @@ export class RemoteCockpitHost implements CockpitHost {
   ): Promise<{ hash: string }> {
     return this.ws('write', { ref, rel, content, expectedHash });
   }
-  wsCheckpoint(ref: WsRef): Promise<{ n: number }> {
+  wsCheckpoint(ref: WsRef): Promise<{ n: number; head?: string | null }> {
     return this.ws('checkpoint', { ref });
   }
 
@@ -197,6 +295,76 @@ export class RemoteCockpitHost implements CockpitHost {
   }
   async sessionKill(id: string): Promise<void> {
     await this.s('POST', `/${id}/kill`, {});
+  }
+  async sessionPause(id: string): Promise<void> {
+    await this.s('POST', `/${id}/pause`, {});
+  }
+  sessionUpdate(id: string, patch: SessionUpdate): Promise<CockpitSession> {
+    return this.s('POST', `/${id}/update`, patch);
+  }
+  async sessionSetFigmaWrite(id: string, write: boolean): Promise<CockpitSession> {
+    try {
+      return await this.s<CockpitSession>('POST', `/${id}/figma-write`, { write });
+    } catch (e) {
+      // An agent from before Figma edits could be turned on in a running chat.
+      if (e instanceof CockpitHostError && e.status === 404) {
+        throw new CockpitHostError(
+          'host_agent_outdated',
+          'Update the host agent (restart `pnpm agent`) to change Figma edits in a running chat.',
+          501,
+        );
+      }
+      throw e;
+    }
+  }
+  agentReachStatus(refresh = false): Promise<AgentReachStatus> {
+    return viaAgent(() =>
+      this.agent.json<AgentReachStatus>(
+        'GET',
+        `/v1/cockpit/agent-reach${refresh ? '?refresh=1' : ''}`,
+        undefined,
+        30_000,
+      ),
+    );
+  }
+  /** An install downloads and builds tools: allow minutes. */
+  agentReachInstall(): Promise<AgentReachInstallResult> {
+    return viaAgent(() =>
+      this.agent.json<AgentReachInstallResult>(
+        'POST',
+        '/v1/cockpit/agent-reach/install',
+        {},
+        11 * 60_000,
+      ),
+    );
+  }
+  /** Slim rewrites a transcript of tens of MB; a delete or the leftover scan walks the CLI folders. */
+  chatStorage(op: ChatStorageOp): Promise<unknown> {
+    return viaAgent(() =>
+      this.agent.json<unknown>('POST', '/v1/cockpit/chat-storage', op, 3 * 60_000),
+    );
+  }
+  /** The folder dialog waits for a person: minutes, like `pickFolder`. */
+  chatFs(op: ChatFsOp): Promise<unknown> {
+    return viaAgent(() =>
+      this.agent.json<unknown>(
+        'POST',
+        '/v1/cockpit/chat-fs',
+        op,
+        op.op === 'pick' ? 6 * 60_000 : 60_000,
+      ),
+    );
+  }
+  sessionSwitch(id: string, req: SessionSwitchRequest): Promise<CockpitSession> {
+    return this.s('POST', `/${id}/switch`, req, 60_000);
+  }
+  async sessionBranch(id: string, req: SessionBranchRequest): Promise<CockpitSession> {
+    return outdatedOn404(() => this.s<CockpitSession>('POST', `/${id}/branch`, req, 120_000));
+  }
+  async sessionBranchCheck(id: string, req: SessionBranchCheck): Promise<BranchFilesCheck> {
+    return outdatedOn404(() =>
+      this.s<BranchFilesCheck>('POST', `/${id}/branch-check`, req, 60_000),
+    );
   }
   async sessionAttach(
     id: string,
@@ -245,8 +413,21 @@ export class RemoteCockpitHost implements CockpitHost {
       3 * 60_000,
     );
   }
+  wsPick(ref: WsRef, op: PickOp): Promise<PickOpResult> {
+    return this.ws('pick', { ref, op }, 4 * 60_000);
+  }
   wsRebaseOnto(ref: WsRef, parent: string): Promise<RebaseResult> {
     return this.ws('rebase-onto', { ref, parent }, 3 * 60_000);
+  }
+  wsRestackChildren(ref: WsRef, req: RestackRequest): Promise<RestackResult> {
+    // An older host agent answers 404 `not_found`: the caller keeps the "restack needed" badge.
+    // Each child also runs `flutter pub get` and `dart analyze` (twice when it finds errors).
+    return this.ws('restack-children', { ref, req }, 30 * 60_000);
+  }
+  wsRestackManual(ref: WsRef, op: RestackManualOp): Promise<RestackManualState> {
+    // `check` and `push` run `flutter pub get` and `dart analyze`.
+    const slow = op.action === 'check' || op.action === 'commitFix' || op.action === 'push';
+    return this.ws('restack-manual', { ref, op }, (slow ? 15 : 4) * 60_000);
   }
   wsStartBranch(
     ref: WsRef,
@@ -302,6 +483,9 @@ export class RemoteCockpitHost implements CockpitHost {
     dataBase64: string,
   ): Promise<{ path: string }> {
     return this.ws('save-attachment', { ref, group, name, dataBase64 });
+  }
+  wsReadAttachment(ref: WsRef, path: string): Promise<{ dataBase64: string; mime: string }> {
+    return this.ws('read-attachment', { ref, path });
   }
   wsCleanupFacts(ref: WsRef, base: string): Promise<WsCleanupFacts> {
     return this.ws('cleanup-facts', { ref, base });

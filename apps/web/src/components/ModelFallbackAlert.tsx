@@ -64,7 +64,7 @@ export function ModelFallbackAlert() {
   const items = useModelFallbackStore((s) => s.items);
   return (
     <div
-      className="pointer-events-none fixed right-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-50 flex w-[min(23rem,calc(100vw-1.5rem))] flex-col items-stretch gap-2"
+      className="pointer-events-none fixed right-[calc(0.75rem+var(--agent-bubble-right,0px))] bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+var(--agent-bubble-bottom,0px))] z-50 flex w-[min(23rem,calc(100vw-1.5rem))] flex-col items-stretch gap-2"
       aria-live="polite"
     >
       <AnimatePresence initial={false}>
@@ -98,7 +98,7 @@ function FallbackCard({ f }: { f: Shown }) {
       initial={reduced ? { opacity: 0 } : { opacity: 0, y: 24, scale: 0.94, filter: 'blur(6px)' }}
       animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
       exit={reduced ? { opacity: 0 } : { opacity: 0, x: 40, scale: 0.96, filter: 'blur(4px)' }}
-      transition={{ ...SPRING.wobble, layout: SPRING.settle }}
+      transition={SPRING.settle}
       onPointerEnter={() => setHover(true)}
       onPointerLeave={() => setHover(false)}
       className={cn(

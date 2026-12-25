@@ -18,6 +18,12 @@ const PAGES: { page: VisualPage; name: string; what: string; other: boolean }[] 
     other: false,
   },
   {
+    page: 'pipelines',
+    name: 'Pipelines',
+    what: 'A pipeline as a forge: each job a crystal growing to its usual time, stages lighting up in turn.',
+    other: false,
+  },
+  {
     page: 'kpi',
     name: 'KPI',
     what: 'The month as a dream pool, constellations or a tide, with charts for every section.',

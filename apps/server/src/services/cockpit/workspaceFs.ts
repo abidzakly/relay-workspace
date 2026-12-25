@@ -17,6 +17,7 @@ import { dirname, isAbsolute, join, normalize, resolve, sep } from 'node:path';
 import type { DiffFile } from '@relay/shared';
 import { childEnv } from '../gitExec';
 import { CockpitHostError } from './host';
+import { readAttachmentImage, type AttachmentImage } from './attachmentRead';
 import { expandHome, IS_WINDOWS } from '../../util/platform';
 
 /**
@@ -325,6 +326,12 @@ export async function saveAttachment(
   const file = join(dir, safe(name));
   await writeFile(file, Buffer.from(dataBase64, 'base64'));
   return file;
+}
+
+/** An image saved by `saveAttachment`, read back for the chat (only from `.git/cockpit-attachments/`). */
+export async function readWsAttachment(cwd: string, path: string): Promise<AttachmentImage> {
+  const gitDir = (await git(cwd, ['rev-parse', '--absolute-git-dir'])).trim();
+  return readAttachmentImage(join(gitDir, 'cockpit-attachments'), path);
 }
 
 /**

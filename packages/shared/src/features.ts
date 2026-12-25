@@ -15,6 +15,8 @@ export const FEATURE_IDS = [
   'cockpit',
   'testBench',
   'release',
+  'pipelines',
+  'promote',
   'builds',
   'syncHealth',
   'kpi',
@@ -91,7 +93,8 @@ export const FEATURES: readonly FeatureInfo[] = [
     id: 'cockpit',
     group: 'ship',
     label: 'Cockpit',
-    description: 'Coding agent sessions on your cards, in their own worktrees.',
+    description:
+      'Chats and coding agent sessions (Claude, Codex, Cursor, Antigravity) on your cards, in their own worktrees. Choose how the agent works: Chat, Plan first, Grill me or Allow everything.',
     routes: ['/cockpit'],
   },
   {
@@ -107,6 +110,22 @@ export const FEATURES: readonly FeatureInfo[] = [
     label: 'Release',
     description: 'Version merge requests, tags and the release train.',
     routes: ['/release'],
+  },
+  {
+    id: 'pipelines',
+    group: 'ship',
+    label: 'Pipelines',
+    description:
+      'Run the GitLab CI/CD each project already has: pipelines, manual deploy jobs and their logs.',
+    routes: ['/pipelines'],
+  },
+  {
+    id: 'promote',
+    group: 'ship',
+    label: 'Promote',
+    description:
+      'Cherry-pick merged work from main to pre-prod in one MR, and see each environment’s version.',
+    routes: ['/promote'],
   },
   {
     id: 'builds',
@@ -143,7 +162,8 @@ export const FEATURES: readonly FeatureInfo[] = [
     id: 'calendar',
     group: 'plan',
     label: 'Meetings',
-    description: 'Your Google Calendar meetings, with a floating alert while one is under way.',
+    description:
+      'Your calendars in one place (Google, Outlook, calendar feeds), with a floating alert while a meeting is under way. Schedule meetings and links, find a time, get a brief before and a follow-up after.',
     routes: ['/meetings'],
   },
   {

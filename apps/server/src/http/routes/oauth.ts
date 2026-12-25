@@ -106,13 +106,16 @@ export function registerOAuthRoutes(
       );
     }
     try {
-      const { account, feature } = await oauth.finish(provider, q.code, q.state);
-      audit('oauth.connected', provider, { account, feature: feature ?? null });
+      const { account, feature, extra } = await oauth.finish(provider, q.code, q.state);
+      audit(extra ? 'calendar.accountConnected' : 'oauth.connected', provider, {
+        account,
+        feature: feature ?? null,
+      });
       return callbackPage(
         provider,
         true,
         account ? `Signed in as ${account}` : `${name} connected`,
-        backTo(provider, feature),
+        extra ? '/settings#calendar-accounts' : backTo(provider, feature),
       );
     } catch (e) {
       void reply.code(400);

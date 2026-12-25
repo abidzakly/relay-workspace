@@ -2,7 +2,9 @@ import {
   ConversationCommandSchema,
   type ConversationCommand,
   type ConversationEvent,
+  formatAskRound,
 } from '@relay/shared';
+import { discussNote } from './discuss';
 
 /**
  * A question, plan or permission the agent asked before Relay restarted. The resumed CLI no longer waits for it (its
@@ -43,20 +45,32 @@ export function staleReply(
   cmd: AnswerCommand,
 ): { outcome: AskOutcome; commands: ConversationCommand[] } {
   const note = cmd.message?.trim();
+  if (!cmd.allow && cmd.discuss && note && ask.ask !== 'permission') {
+    return {
+      outcome: 'discussed',
+      commands: [
+        prompt(
+          `${EARLIER} ${ask.ask === 'plan' ? 'proposed a plan' : 'asked me a question'}.\n\n${discussNote(ask.ask, note)}`,
+        ),
+      ],
+    };
+  }
   if (ask.ask === 'question') {
+    // A Relay question card: closed without a word to the agent.
+    if (!cmd.allow && cmd.dismiss) return { outcome: 'cancelled', commands: [] };
     if (!cmd.allow) {
       return {
         outcome: 'denied',
         commands: [prompt(`${EARLIER} asked me a question. I chose not to answer it.`)],
       };
     }
-    const lines = ask.questions.map(
-      (q) => `- ${q.question}\n  My answer: ${cmd.answers?.[q.question] ?? '(no answer)'}`,
-    );
+    const round = formatAskRound({ questions: ask.questions, answers: cmd.answers ?? {} });
     return {
       outcome: 'answered',
       commands: [
-        prompt(`${EARLIER} asked me:\n${lines.join('\n')}\n\nContinue with these answers.`),
+        prompt(
+          `${EARLIER} asked me (options numbered, my picks marked [chosen]):\n\n${round}\n\nContinue with these answers.`,
+        ),
       ],
     };
   }

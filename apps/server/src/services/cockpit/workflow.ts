@@ -1,4 +1,5 @@
 import { cardForBranch, setCardLink } from '../cardLinks';
+import { stackedChildrenOf } from '../mrStack';
 import { createHash } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import {
@@ -8,6 +9,7 @@ import {
   type StackSuggestLink,
   type Workspace,
   type StackSuggestResult,
+  type MrOrderResult,
   type CardContentPreview,
   AGENT_LABELS,
   type CardStartAttachment,
@@ -15,29 +17,45 @@ import {
   type CardStartStatus,
   type CommitMessageResult,
   type DeckSource,
-  type ExplainThreadChatResult,
-  type ExplainThreadResult,
   isSafeBranchName,
+  type ChatFileRef,
   type MrChatMessage,
+  type MrMentionFiles,
+  type ReviewDiscussion,
   parseFigmaUrl,
   type RunBranchResult,
   AGENT_KINDS,
   ENGINE_CAPS,
   isConversationKind,
+  extractFigmaMentions,
+  figmaLinksFromText,
+  type FigmaLink,
+  type NotionDocLink,
+  extractBranchMentions,
+  extractMrRefs,
+  type ThreadChatState,
+  type ThreadExplainResponse,
+  withGrill,
 } from '@relay/shared';
 import type { ConfigStore } from '../../config/store';
 import type { EventBus } from '../../sync/eventBus';
 import type { AppDb } from '../../db';
 import { cardBodies, links, mrs, reviewDecks } from '../../db/schema';
 import { idKey } from '../familyTree';
-import type { FigmaNodeSpec, FigmaService } from '../figma/figmaService';
-import type { FigmaSnapshotStore } from '../figma/snapshotStore';
+import type { FigmaService } from '../figma/figmaService';
+import { autoLabel, saveFigmaNode } from '../figma/figmaRefs';
 import type { Logger } from '../../util/logger';
 import { ActionError } from '../actionError';
-import { decodeAttachment } from './attachmentFiles';
+import { attachmentGroup, decodeAttachment } from './attachmentFiles';
+import type { AttachmentKind } from './attachmentStore';
 import type { AiService } from '../ai/aiService';
 import { AiError } from '../ai/provider';
 import { extractLinks, openLinks } from './linkContext';
+import { mentionContext, mentionFiles, type MentionDeps } from './mentions';
+import { ThreadChatStore, type ThreadKey } from './threadChatStore';
+import { withFiles, type ChatFileStore } from '../chatFiles';
+import { refContext } from './threadRefs';
+import { mrThreadsMarkdown, parseMrUrl } from './mrThreadsBrief';
 import { GitlabService } from '../gitlabService';
 import type { HttpClient } from '../httpClient';
 import { mapGitlabError } from '../mrActions';
@@ -46,19 +64,24 @@ import { listCards } from '../notionStore';
 import type { ReadyForMrService } from '../readyForMr';
 import { threadCode } from '../threadCode';
 import type { CardContentService, CardContent } from './cardContent';
+import { suggestMrOrder } from './mrOrder';
 import { type CheckoutBranchResult, type CockpitHost, CockpitHostError, type WsRef } from './host';
 import type { CommitResult } from './branchOps';
 import type { ExistingBranch } from './workflowOps';
 import type { CockpitSessionService, SessionView } from './sessionService';
+import { readNotionDocs, saveNotionDocs } from './notionBrief';
+import type { NotionDocsService } from '../notionDocs';
 import {
   cardStartPrompt,
   explainThreadVars,
   extractUploads,
   mrRevisePrompt,
+  stackRestackPrompt,
   threadPrompt,
   type SkippedTool,
   type ThreadAgentMode,
 } from './threadPrompt';
+import { threadsBatchPrompt } from './threadsPrompt';
 import type { WorkspaceService } from './workspaces';
 
 /**
@@ -81,14 +104,17 @@ const SUGGEST_FILES_MAX = 60;
 
 const AGENT_KIND_SET = new Set<string>(AGENT_KINDS);
 
-type BriefSource = 'card' | 'mine' | 'figma';
+type BriefSource = 'card' | 'mine' | 'figma' | 'notion';
 
 /** What the user put in the Make more changes / Propose changes dialog. */
 interface ReviseBrief {
   agent?: AgentKind | undefined;
   model?: string | undefined;
   extraPrompt?: string | undefined;
+  /** Legacy newline-separated form of `figmaLinks`. */
   figmaUrl?: string | undefined;
+  /** Figma node links, labelled for `@figma:<label>`. */
+  figmaLinks?: readonly FigmaLink[] | undefined;
   attachments?: readonly CardStartAttachment[] | undefined;
   /** "Agent may edit Figma". */
   figmaWrite?: boolean | undefined;
@@ -168,21 +194,31 @@ export class CockpitWorkflowService {
       cardContent?: CardContentService;
       /** Reads the card's Figma nodes so the agent gets exact design values, not only pictures. */
       figma?: FigmaService;
-      /** Each card's last Figma read, used while the bridge is down. */
-      figmaSnapshots?: FigmaSnapshotStore;
+      /** Reads the Notion docs picked for a card with the Settings connection. */
+      notionDocs?: NotionDocsService;
+      /** Agent sessions get the Notion connection in their env, so the prompt may point to `nts`. */
+      notionNts?: () => boolean;
       /** Called after files were saved for an agent, so cleanup knows what each attachment folder belongs to. */
       onAttachments?: (a: {
         group: string;
         workspaceId: string;
-        kind: 'card' | 'thread' | 'finding' | 'mr';
+        kind: AttachmentKind;
         refId: string;
       }) => void;
       /** Carries card start progress (`card.start.progress`) to the dialog that asked for it. */
       bus?: EventBus;
       /** Moves the card to In Progress once its agent session started (or its branch is ready, with no agent). */
       markInProgress?: (cardId: string) => Promise<CardStartStatus>;
+      /** Files sent with "Ask AI" questions (kept in Relay's data folder). */
+      chatFiles?: ChatFileStore;
     },
   ) {}
+
+  private threadChatStore: ThreadChatStore | null = null;
+  private get threadChats(): ThreadChatStore {
+    this.threadChatStore ??= new ThreadChatStore({ state: this.d.config, db: this.d.store });
+    return this.threadChatStore;
+  }
 
   private gitlab(repoId: string): GitlabService {
     try {
@@ -201,25 +237,38 @@ export class CockpitWorkflowService {
   }
 
   /**
-   * Figma nodes of a card: the Test Bench link (hand-set or found in the body), the frames mapped to its ACs, then
-   * any other Figma node link in the card body. Deduped, at most `FIGMA_NODES_MAX`. Links without a node are skipped:
-   * a whole file is too big to hand over.
+   * Figma nodes of a card: the links of the dialog (and any pasted in its instructions), the Test Bench link (hand-set or
+   * found in the body), the frames mapped to its ACs, then any other Figma node link in the card body. Deduped, at most
+   * `FIGMA_NODES_MAX`. Links without a node are skipped: a whole file is too big to hand over. Each gets the label the
+   * person gave it, or one made without AI (its Figma name through the bridge, else `figma-<n>`).
+   *
+   * Every node is read through the Figma MCP bridge only, so this throws before anything changes on disk when the
+   * bridge is down, a file is not open with the plugin, or the instructions mention a label nobody gave.
    */
-  private figmaTargets(
+  private async figmaTargets(
     cardId: string,
     content: CardContent | null,
-    dialogLinks: string | null,
-  ): { fileKey: string; nodeId: string; label: string | null }[] {
-    if (!this.d.figma) return [];
-    const out = new Map<string, { fileKey: string; nodeId: string; label: string | null }>();
-    const add = (fileKey: string, nodeId: string | null, label: string | null) => {
-      if (!nodeId || out.size >= FIGMA_NODES_MAX) return;
-      const k = `${fileKey}:${nodeId}`;
-      if (!out.has(k)) out.set(k, { fileKey, nodeId, label });
+    dialog: readonly FigmaLink[],
+    instructions: string | null,
+  ): Promise<FigmaTarget[]> {
+    const named = extractFigmaMentions(instructions ?? '');
+    if (!this.d.figma) {
+      if (named.length) throw unknownFigmaLabels(named, []);
+      return [];
+    }
+    const out: Omit<FigmaTarget, 'label' | 'auto'>[] = [];
+    const given = new Map<string, { label: string; auto: boolean }>();
+    const add = (url: string, where: string | null, link?: FigmaLink) => {
+      const p = parseFigmaUrl(url);
+      if (!p?.nodeId || out.length >= FIGMA_NODES_MAX) return;
+      const k = `${p.fileKey}:${p.nodeId}`;
+      if (out.some((t) => `${t.fileKey}:${t.nodeId}` === k)) return;
+      out.push({ fileKey: p.fileKey, nodeId: p.nodeId, url, where });
+      if (link) given.set(k, { label: link.label, auto: link.auto });
     };
-    for (const l of dialogLinks ? extractLinks(dialogLinks, FIGMA_NODES_MAX) : []) {
-      const p = parseFigmaUrl(l);
-      if (p) add(p.fileKey, p.nodeId, 'from the Start dialog');
+    for (const l of dialog) add(l.url, 'from the dialog', l);
+    for (const l of instructions ? extractLinks(instructions, 50) : []) {
+      add(l, 'pasted in my instructions');
     }
     const row = this.d.store.db
       .select()
@@ -229,42 +278,41 @@ export class CockpitWorkflowService {
     const benchUrl =
       row?.figmaOverride ?? (row?.body as { figmaUrl?: string | null } | undefined)?.figmaUrl;
     const bench = benchUrl ? parseFigmaUrl(benchUrl) : null;
-    if (bench) {
-      add(bench.fileKey, bench.nodeId, 'the card link');
-      for (const [ac, nodeId] of Object.entries(row?.frames ?? {})) add(bench.fileKey, nodeId, ac);
+    if (benchUrl && bench) {
+      add(benchUrl, 'the card link');
+      for (const [ac, nodeId] of Object.entries(row?.frames ?? {})) {
+        add(figmaNodeUrl(bench.fileKey, nodeId), ac);
+      }
     }
     const links = content
       ? [...content.card.links, ...extractLinks(content.card.markdown, 50)]
       : [];
-    for (const l of links) {
-      const p = parseFigmaUrl(l);
-      if (p) add(p.fileKey, p.nodeId, 'linked in the card');
+    for (const l of links) add(l, 'linked in the card');
+    if (out.length === 0) {
+      if (named.length) throw unknownFigmaLabels(named, []);
+      return [];
     }
-    return [...out.values()];
-  }
-
-  /**
-   * One Figma node for a card: read live and saved as the card's snapshot; when the bridge or the plugin is away, the
-   * saved snapshot (`savedAt` set). Throws when neither is there.
-   */
-  private async figmaNode(
-    cardId: string,
-    fileKey: string,
-    nodeId: string,
-  ): Promise<{ spec: FigmaNodeSpec; png: Buffer | null; savedAt: number | null }> {
-    const figma = this.d.figma!;
-    try {
-      const spec = await figma.nodeSpec(fileKey, nodeId);
-      const png = await figma.image(fileKey, nodeId, { force: true }).catch(() => null);
-      await this.d.figmaSnapshots?.save(cardId, spec, png).catch((e: unknown) => {
-        this.d.log.warn({ cardId, nodeId, err: (e as Error).message }, 'figma snapshot not saved');
-      });
-      return { spec, png, savedAt: null };
-    } catch (err) {
-      const snap = await this.d.figmaSnapshots?.get(cardId, fileKey, nodeId).catch(() => null);
-      if (snap) return snap;
-      throw err;
+    await this.d.figma.requireOpen([...new Set(out.map((t) => t.fileKey))]);
+    const taken = [...given.values()].map((g) => g.label);
+    const targets: FigmaTarget[] = [];
+    for (const t of out) {
+      const g = given.get(`${t.fileKey}:${t.nodeId}`);
+      if (g) {
+        targets.push({ ...t, ...g });
+        continue;
+      }
+      const label = await autoLabel(this.d.figma, t, taken);
+      taken.push(label);
+      targets.push({ ...t, label, auto: true });
     }
+    const unknown = named.filter((l) => !targets.some((t) => t.label === l));
+    if (unknown.length) {
+      throw unknownFigmaLabels(
+        unknown,
+        targets.map((t) => t.label),
+      );
+    }
+    return targets;
   }
 
   /** A running agent would have its files swapped underneath it. */
@@ -508,7 +556,7 @@ export class CockpitWorkflowService {
         items.push({
           kind: 'agent_waiting',
           title: `${s.title} is waiting for input`,
-          detail: s.workspaceId,
+          detail: s.chat ? 'Chat' : s.workspaceId,
           to: `/cockpit?session=${s.id}`,
           at: s.lastOutputAt ?? s.startedAt,
         });
@@ -668,11 +716,44 @@ export class CockpitWorkflowService {
     };
   }
 
+  /** MR inbox "Merge order": the AI's suggested order to merge one repo's open MRs (see `suggestMrOrder`). */
+  suggestMrOrder(input: { repoId: string; fresh?: boolean }): Promise<MrOrderResult> {
+    return suggestMrOrder(
+      { store: this.d.store, ai: this.d.ai, gitlab: (repoId) => this.gitlab(repoId) },
+      input,
+    );
+  }
+
   /**
    * "Explain with AI" on a reviewer's thread: does the comment fit what the MR's commits and changes do, and what to
    * tell the reviewer. Read-only and needs no workspace; the thread is re-read from GitLab, never taken from the browser.
    * With a `question` it is a follow-up in the thread's "Ask AI" chat instead: the answer continues `history`.
    */
+  /** What `@` can suggest in an MR's comment and chat boxes: changed files, the repo's files, the blob URL base. */
+  async mentionFiles(repoId: string, iid: number): Promise<MrMentionFiles> {
+    const mr = this.cachedMr(repoId, iid);
+    return mentionFiles(this.mentionDeps(repoId), { ...mr, repoId });
+  }
+
+  private cachedMr(repoId: string, iid: number) {
+    const mr = this.d.store.db
+      .select()
+      .from(mrs)
+      .where(and(eq(mrs.repoId, repoId), eq(mrs.iid, iid)))
+      .get();
+    if (!mr) throw new ActionError(404, 'mr_not_found', 'This MR is not in the cache.');
+    return mr;
+  }
+
+  private mentionDeps(repoId: string): MentionDeps {
+    const wsId = this.d.workspaces.forRepo(repoId);
+    return {
+      svc: this.gitlab(repoId),
+      host: this.d.host,
+      ws: wsId ? this.d.workspaces.ref(wsId) : null,
+    };
+  }
+
   async threadExplain(input: {
     repoId: string;
     iid: number;
@@ -681,10 +762,18 @@ export class CockpitWorkflowService {
     context?: string | undefined;
     question?: string | undefined;
     history?: readonly MrChatMessage[] | undefined;
+    /** Files `@`-mentioned in the question: read and added to the prompt next to the links. */
+    mentions?: readonly string[] | undefined;
     /** Picked in the thread's "Ask AI" panel; unset = Settings > AI (with its fallback). */
     agent?: AgentKind | undefined;
     model?: string | undefined;
-  }): Promise<ExplainThreadResult | ExplainThreadChatResult> {
+    /** Follow-up only: saved turns kept before this question; fewer than saved = regenerate from there. */
+    keep?: number | undefined;
+    /** Follow-up only: files sent with the question. */
+    files?: readonly ChatFileRef[] | undefined;
+    /** Images go by name only (the picked agent cannot read them). */
+    skipImages?: boolean | undefined;
+  }): Promise<ThreadExplainResponse> {
     const mr = this.d.store.db
       .select()
       .from(mrs)
@@ -696,6 +785,11 @@ export class CockpitWorkflowService {
     const discussion = threads.find((t) => t.id === input.discussionId);
     if (!discussion)
       throw new ActionError(404, 'thread_not_found', 'This thread no longer exists.');
+    const key: ThreadKey = {
+      repoId: input.repoId,
+      iid: input.iid,
+      discussionId: input.discussionId,
+    };
     const [diffs, compared] = await Promise.all([
       svc.getMrDiffs(input.iid).catch(() => null),
       svc.compare(mr.targetBranch, mr.sourceBranch).catch(() => null),
@@ -703,13 +797,43 @@ export class CockpitWorkflowService {
     const code = discussion.position ? threadCode(discussion.position, diffs?.files ?? null) : null;
     const question = input.question?.trim();
     const linkText = question ?? input.context;
-    const links = linkText
-      ? await openLinks(extractLinks(linkText), {
-          http: this.d.http,
-          gitlabHost: svc.host,
-          gitlabItem: (path, kind, iid) => svc.getIssuable(path, kind, iid),
-        })
+    const [opened, files] = await Promise.all([
+      linkText
+        ? openLinks(extractLinks(linkText), {
+            http: this.d.http,
+            gitlabHost: svc.host,
+            gitlabItem: (path, kind, iid) => svc.getIssuable(path, kind, iid),
+          })
+        : Promise.resolve([]),
+      input.mentions?.length
+        ? mentionContext(this.mentionDeps(input.repoId), mr.sourceBranch, input.mentions)
+        : Promise.resolve([]),
+    ]);
+    const refs = linkText
+      ? await refContext(
+          {
+            svc,
+            mrForBranch: (branch) =>
+              this.d.store.db
+                .select({ iid: mrs.iid })
+                .from(mrs)
+                .where(
+                  and(
+                    eq(mrs.repoId, input.repoId),
+                    eq(mrs.sourceBranch, branch),
+                    inArray(mrs.state, ['opened', 'locked']),
+                  ),
+                )
+                .get()?.iid ?? null,
+          },
+          {
+            mr,
+            branches: extractBranchMentions(linkText),
+            mrIids: [...extractMrRefs(linkText), ...sameRepoMrLinks(linkText, mr.webUrl)],
+          },
+        )
       : [];
+    const links = [...opened, ...files, ...refs];
     const vars = explainThreadVars({
       mr,
       discussion,
@@ -722,6 +846,15 @@ export class CockpitWorkflowService {
     });
     const runOpts = input.agent ? { agent: { kind: input.agent, model: input.model } } : {};
     if (question) {
+      const askedAt = Date.now();
+      const chatFiles = [
+        ...(input.history ?? []).flatMap((m) => (m.role === 'user' ? (m.files ?? []) : [])),
+        ...(input.files ?? []),
+      ];
+      const attached =
+        chatFiles.length && this.d.chatFiles
+          ? await this.d.chatFiles.aiInput(chatFiles, { skipImages: input.skipImages })
+          : { images: [], text: '' };
       const { output, generatedBy } = await this.d.ai.run(
         'explain-thread-chat',
         {
@@ -732,15 +865,114 @@ export class CockpitWorkflowService {
           changes: vars.changes!,
           comments: vars.comments!,
           links: vars.links!,
-          question,
+          question: withFiles(question, attached.text),
           history: renderChatHistory(input.history ?? []),
         },
-        runOpts,
+        { ...runOpts, ...(attached.images.length ? { images: attached.images } : {}) },
       );
-      return { ...output, generatedBy };
+      const saved = this.threadChats.saveTurn(
+        key,
+        input.keep ?? Number.MAX_SAFE_INTEGER,
+        question,
+        askedAt,
+        {
+          role: 'assistant',
+          text: output.answer,
+          generatedBy,
+        },
+        input.files,
+      );
+      return { ...output, generatedBy, saved };
     }
     const { output, generatedBy } = await this.d.ai.run('explain-thread', vars, runOpts);
-    return { ...output, generatedBy };
+    const saved = this.threadChats.saveExplanation(key, { ...output, generatedBy });
+    return { ...output, generatedBy, saved };
+  }
+
+  /** Branches and same-repo MRs my "Ask AI" messages referenced, for the agent's prompt. */
+  private threadRefsForAgent(
+    repoId: string,
+    iid: number,
+    conversation: readonly MrChatMessage[] | undefined,
+  ): {
+    refBranches?: string[];
+    refMrs?: { iid: number; sourceBranch: string; targetBranch: string }[];
+  } {
+    const mine = (conversation ?? [])
+      .filter((m) => m.role === 'user')
+      .map((m) => m.text)
+      .join('\n');
+    if (!mine) return {};
+    const branches = extractBranchMentions(mine);
+    const iids = extractMrRefs(mine).filter((n) => n !== iid);
+    const refMrs = iids.length
+      ? this.d.store.db
+          .select({ iid: mrs.iid, sourceBranch: mrs.sourceBranch, targetBranch: mrs.targetBranch })
+          .from(mrs)
+          .where(and(eq(mrs.repoId, repoId), inArray(mrs.iid, iids)))
+          .all()
+      : [];
+    return {
+      ...(branches.length ? { refBranches: branches } : {}),
+      ...(refMrs.length ? { refMrs } : {}),
+    };
+  }
+
+  /** The thread's saved "Ask AI" conversation; null when none (or its MR finished more than 14 days ago). */
+  threadChat(key: ThreadKey): ThreadChatState | null {
+    return this.threadChats.get(key);
+  }
+
+  /**
+   * A pasted MR link's unresolved reviewer threads, with the AI verdict of each one that has one, as a markdown file
+   * for a chat ("Bring its unresolved threads"). The MR must be in the cache.
+   */
+  async mrThreadsBrief(url: string): Promise<{
+    repoId: string;
+    iid: number;
+    title: string;
+    threads: number;
+    markdown: string;
+  }> {
+    const want = parseMrUrl(url);
+    if (!want) throw new ActionError(422, 'not_mr_url', 'This is not a merge request link.');
+    const mr = this.d.store.db
+      .select()
+      .from(mrs)
+      .where(eq(mrs.iid, want.iid))
+      .all()
+      .find((m) => {
+        const at = m.webUrl ? parseMrUrl(m.webUrl) : null;
+        return at?.project === want.project && at.iid === want.iid;
+      });
+    if (!mr) throw new ActionError(404, 'mr_not_found', 'This MR is not in the cache.');
+    const threads = (
+      await this.gitlab(mr.repoId).getReviewDiscussions(mr.iid).catch(mapGitlabError)
+    ).filter((t) => t.resolvable && !t.resolved);
+    const markdown = mrThreadsMarkdown({
+      mr: {
+        iid: mr.iid,
+        title: mr.title,
+        sourceBranch: mr.sourceBranch,
+        targetBranch: mr.targetBranch,
+        webUrl: mr.webUrl,
+      },
+      threads,
+      verdict: (discussionId) =>
+        this.threadChats.get({ repoId: mr.repoId, iid: mr.iid, discussionId })?.explanation ?? null,
+    });
+    return { repoId: mr.repoId, iid: mr.iid, title: mr.title, threads: threads.length, markdown };
+  }
+
+  /** Drops saved "Ask AI" conversations of MRs merged or closed more than 14 days ago, then files none holds. */
+  sweepThreadChats(): number {
+    const n = this.threadChats.sweep();
+    if (this.d.chatFiles) {
+      void this.d.chatFiles
+        .sweep(this.threadChats.fileIds())
+        .catch((e: unknown) => this.d.log.warn({ err: e }, 'chat file sweep failed'));
+    }
+    return n;
   }
 
   /**
@@ -759,6 +991,8 @@ export class CockpitWorkflowService {
     conversation?: readonly MrChatMessage[] | undefined;
     /** Start a fresh session even when one already works on this MR. */
     newSession?: boolean | undefined;
+    /** Files `@`-mentioned in the chat: listed in the prompt for the agent to open. */
+    mentions?: readonly string[] | undefined;
   }): Promise<{
     workspaceId: string;
     sessionId: string;
@@ -796,29 +1030,23 @@ export class CockpitWorkflowService {
     const { synced } = await this.ensureBranch(workspaceId, mr.sourceBranch);
     const ref = this.d.workspaces.ref(workspaceId);
 
-    const attachments: string[] = [];
-    const failed: string[] = [];
-    for (const u of extractUploads(discussion.notes.map((n) => n.body))) {
-      try {
-        const bytes = await svc.downloadUpload(u.secret, u.filename);
-        const { path } = await this.d.host.wsSaveAttachment(
-          ref,
-          input.discussionId,
-          `${u.secret.slice(0, 8)}-${u.filename}`,
-          bytes.toString('base64'),
-        );
-        attachments.push(path);
-        this.d.onAttachments?.({
-          group: input.discussionId,
-          workspaceId,
-          kind: 'thread',
-          refId: `${input.repoId}!${input.iid}#${input.discussionId}`,
-        });
-      } catch (e) {
-        this.d.log.warn({ err: (e as Error).message }, 'thread attachment download failed');
-        failed.push(u.url);
-      }
-    }
+    const { attachments, failed } = await this.threadAttachments(
+      svc,
+      ref,
+      workspaceId,
+      input.repoId,
+      input.iid,
+      discussion,
+    );
+
+    const chatFiles = await this.chatFilesToWorkspace(
+      ref,
+      workspaceId,
+      input.discussionId,
+      `${input.repoId}!${input.iid}#${input.discussionId}`,
+      input.conversation,
+    );
+    attachments.push(...chatFiles);
 
     const prompt = threadPrompt({
       mode: input.mode,
@@ -835,21 +1063,12 @@ export class CockpitWorkflowService {
       failedAttachments: failed,
       branchSynced: synced,
       ...(input.conversation?.length ? { conversation: input.conversation } : {}),
+      ...(input.mentions?.length ? { mentions: input.mentions } : {}),
+      ...this.threadRefsForAgent(input.repoId, mr.iid, input.conversation),
     });
-    // The MR's own agent session, still running in this worktree and of the picked agent, continues.
     const existing = input.newSession
       ? undefined
-      : (await this.d.sessions.list())
-          .filter(
-            (x) =>
-              x.mr?.repoId === input.repoId &&
-              x.mr.iid === input.iid &&
-              x.workspaceId === workspaceId &&
-              isConversationKind(x.kind) &&
-              (!input.agent || x.kind === input.agent) &&
-              (x.state !== 'exited' || x.restorable === true),
-          )
-          .sort((a, b) => b.startedAt - a.startedAt)[0];
+      : await this.mrConversation(input.repoId, input.iid, workspaceId, input.agent);
     const s =
       existing ??
       (await this.d.sessions.startPreferred(workspaceId, {
@@ -871,6 +1090,203 @@ export class CockpitWorkflowService {
       failedAttachments: failed.length,
       reused: !!existing,
     };
+  }
+
+  /** Files sent in an "Ask AI" chat, saved into the workspace for the agent: their paths. */
+  private async chatFilesToWorkspace(
+    ref: WsRef,
+    workspaceId: string,
+    group: string,
+    refId: string,
+    conversation: readonly MrChatMessage[] | undefined,
+  ): Promise<string[]> {
+    const refs = (conversation ?? []).flatMap((m) => (m.role === 'user' ? (m.files ?? []) : []));
+    if (!refs.length || !this.d.chatFiles) return [];
+    const paths: string[] = [];
+    for (const f of await this.d.chatFiles.contents(refs)) {
+      try {
+        const { path } = await this.d.host.wsSaveAttachment(
+          ref,
+          group,
+          `${f.ref.id.slice(0, 8)}-${f.ref.name}`,
+          f.bytes.toString('base64'),
+        );
+        paths.push(path);
+      } catch (e) {
+        this.d.log.warn({ err: (e as Error).message }, 'chat file copy failed');
+      }
+    }
+    if (paths.length) this.d.onAttachments?.({ group, workspaceId, kind: 'thread', refId });
+    return paths;
+  }
+
+  /** Downloads a thread's GitLab uploads into the workspace: saved paths, and the URLs that failed. */
+  private async threadAttachments(
+    svc: GitlabService,
+    ref: WsRef,
+    workspaceId: string,
+    repoId: string,
+    iid: number,
+    discussion: ReviewDiscussion,
+  ): Promise<{ attachments: string[]; failed: string[] }> {
+    const attachments: string[] = [];
+    const failed: string[] = [];
+    for (const u of extractUploads(discussion.notes.map((n) => n.body))) {
+      try {
+        const bytes = await svc.downloadUpload(u.secret, u.filename);
+        const { path } = await this.d.host.wsSaveAttachment(
+          ref,
+          discussion.id,
+          `${u.secret.slice(0, 8)}-${u.filename}`,
+          bytes.toString('base64'),
+        );
+        attachments.push(path);
+        this.d.onAttachments?.({
+          group: discussion.id,
+          workspaceId,
+          kind: 'thread',
+          refId: `${repoId}!${iid}#${discussion.id}`,
+        });
+      } catch (e) {
+        this.d.log.warn({ err: (e as Error).message }, 'thread attachment download failed');
+        failed.push(u.url);
+      }
+    }
+    return { attachments, failed };
+  }
+
+  /**
+   * "Fix all threads" on an MR: every selected unresolved thread goes to ONE agent session on the MR's branch (the
+   * MR's running session continues unless `newSession`). The agent summarizes them, grills the user on open decisions
+   * when `grill`, then fixes them together. Threads are re-read from GitLab, never taken from the browser.
+   */
+  async threadsAgent(input: {
+    repoId: string;
+    iid: number;
+    discussionIds: readonly string[];
+    grill: boolean;
+    agent?: AgentKind | undefined;
+    model?: string | undefined;
+    newSession?: boolean | undefined;
+    /** The user's notes for the agent; their GitLab uploads (any file) are downloaded into the workspace. */
+    notes?: string | undefined;
+  }): Promise<{
+    workspaceId: string;
+    sessionId: string;
+    branch: string;
+    threads: number;
+    attachments: number;
+    failedAttachments: number;
+    reused: boolean;
+  }> {
+    const repoWorkspaceId = this.d.workspaces.forRepo(input.repoId);
+    if (!repoWorkspaceId) {
+      throw new ActionError(
+        409,
+        'no_workspace',
+        'No Cockpit workspace is linked to this repository. Add one in Settings → Workspaces.',
+      );
+    }
+    const mr = this.d.store.db
+      .select()
+      .from(mrs)
+      .where(and(eq(mrs.repoId, input.repoId), eq(mrs.iid, input.iid)))
+      .get();
+    if (!mr) throw new ActionError(404, 'mr_not_found', 'This MR is not in the cache.');
+
+    const svc = this.gitlab(input.repoId);
+    const wanted = new Set(input.discussionIds);
+    const threads = (await svc.getReviewDiscussions(input.iid).catch(mapGitlabError)).filter(
+      (t) => wanted.has(t.id) && t.resolvable && !t.resolved,
+    );
+    if (threads.length === 0) {
+      throw new ActionError(404, 'threads_not_found', 'None of these threads is still open.');
+    }
+    const diffs = await svc.getMrDiffs(input.iid).catch(() => null);
+
+    const workspaceId = await this.holderOf(repoWorkspaceId, mr.sourceBranch);
+    const { synced } = await this.ensureBranch(workspaceId, mr.sourceBranch);
+    const ref = this.d.workspaces.ref(workspaceId);
+
+    const batch = [];
+    for (const discussion of threads) {
+      const files = await this.threadAttachments(
+        svc,
+        ref,
+        workspaceId,
+        input.repoId,
+        input.iid,
+        discussion,
+      );
+      batch.push({
+        discussion,
+        code: discussion.position ? threadCode(discussion.position, diffs?.files ?? null) : null,
+        attachments: files.attachments,
+        failed: files.failed,
+      });
+    }
+
+    const existing = input.newSession
+      ? undefined
+      : await this.mrConversation(input.repoId, input.iid, workspaceId, input.agent);
+    const s =
+      existing ??
+      (await this.d.sessions.startPreferred(workspaceId, {
+        ...(input.agent ? { kind: input.agent } : {}),
+        ...(input.model ? { model: input.model } : {}),
+      }));
+    this.d.sessions.linkMr(s.id, {
+      repoId: input.repoId,
+      iid: input.iid,
+      title: mr.title.slice(0, 300),
+    });
+    const notes = input.notes?.trim() ?? '';
+    const noted = await this.noteAttachments(input.repoId, ref, workspaceId, s.id, notes);
+    const prompt = threadsBatchPrompt({
+      mr: {
+        iid: mr.iid,
+        title: mr.title,
+        sourceBranch: mr.sourceBranch,
+        targetBranch: mr.targetBranch,
+        webUrl: mr.webUrl,
+      },
+      threads: batch,
+      branchSynced: synced,
+      grill: input.grill,
+      notes,
+      noteAttachments: noted.attachments,
+      failedNoteAttachments: noted.failed,
+    });
+    await this.d.sessions.prompt(s.id, prompt);
+    return {
+      workspaceId,
+      sessionId: s.id,
+      branch: mr.sourceBranch,
+      threads: batch.length,
+      attachments: batch.reduce((n, t) => n + t.attachments.length, 0),
+      failedAttachments: batch.reduce((n, t) => n + t.failed.length, 0),
+      reused: !!existing,
+    };
+  }
+
+  /** The MR's own agent session, still running in this worktree and of the picked agent: it continues. */
+  private async mrConversation(
+    repoId: string,
+    iid: number,
+    workspaceId: string,
+    agent: AgentKind | undefined,
+  ): Promise<SessionView | undefined> {
+    return (await this.d.sessions.list())
+      .filter(
+        (x) =>
+          x.mr?.repoId === repoId &&
+          x.mr.iid === iid &&
+          x.workspaceId === workspaceId &&
+          isConversationKind(x.kind) &&
+          (!agent || x.kind === agent) &&
+          (x.state !== 'exited' || x.restorable === true),
+      )
+      .sort((a, b) => b.startedAt - a.startedAt)[0];
   }
 
   /**
@@ -905,6 +1321,7 @@ export class CockpitWorkflowService {
       card,
       figmaOwner: card?.id ?? `mr:${refId}`,
       attachmentsFor: { kind: 'mr', refId },
+      stackedChildren: stackedChildrenOf(this.d.store, input.repoId, live.sourceBranch),
     });
     this.d.sessions.linkMr(r.sessionId, {
       repoId: input.repoId,
@@ -936,7 +1353,115 @@ export class CockpitWorkflowService {
       figmaOwner: card?.id ?? `branch:${input.repoId}:${input.branch}`,
       // Kept until the card is done; without a card, the generic attachment cleanup takes them.
       attachmentsFor: card ? { kind: 'card', refId: card.id } : null,
+      stackedChildren: stackedChildrenOf(this.d.store, input.repoId, input.branch),
     });
+  }
+
+  /**
+   * "Resolve with an AI session": a session on a stacked child whose parent got new commits. It rebases the child's
+   * own commits onto the parent's new head in plan mode, and force-pushes (with a lease) only after approval.
+   */
+  async restackSession(input: {
+    repoId: string;
+    child: { iid: number | null; branch: string; tip: string };
+    parent: { iid: number | null; branch: string };
+    oldBase: string | null;
+    conflicts: readonly string[];
+    analyzerErrors?: readonly string[];
+    grandchildren: readonly string[];
+    agent?: AgentKind | undefined;
+    /** The user's notes for the agent; their GitLab uploads (any file) are downloaded into the workspace. */
+    notes?: string | undefined;
+  }): Promise<{ workspaceId: string; sessionId: string; branch: string }> {
+    if (!isSafeBranchName(input.child.branch) || !isSafeBranchName(input.parent.branch)) {
+      throw new ActionError(422, 'bad_ref', 'Unsafe branch name.');
+    }
+    const workspaceId = await this.holderOf(this.reviseWorkspace(input.repoId), input.child.branch);
+    const ref = this.d.workspaces.ref(workspaceId);
+    if ((await this.d.host.wsStatus(ref)).dirty.length > 0) {
+      throw new ActionError(
+        409,
+        'ws_dirty',
+        'The working tree has uncommitted changes: commit, stash or discard them first.',
+        { workspaceId },
+      );
+    }
+    await this.ensureBranch(workspaceId, input.child.branch);
+    const agent = input.agent ?? this.d.sessions.preferredKind();
+    const s = await this.d.sessions.startPreferred(workspaceId, { kind: agent });
+    if (agent === 'cursor') await new Promise((r) => setTimeout(r, 2_500));
+    const notes = input.notes?.trim() ?? '';
+    const { attachments, failed } = await this.noteAttachments(
+      input.repoId,
+      ref,
+      workspaceId,
+      s.id,
+      notes,
+    );
+    await this.d.sessions.prompt(
+      s.id,
+      stackRestackPrompt({
+        child: { iid: input.child.iid, branch: input.child.branch },
+        parent: input.parent,
+        oldBase: input.oldBase,
+        childTip: input.child.tip,
+        conflicts: input.conflicts,
+        analyzerErrors: input.analyzerErrors ?? [],
+        grandchildren: input.grandchildren,
+        notes,
+        attachments,
+        failedAttachments: failed,
+      }),
+    );
+    if (input.child.iid !== null) {
+      const mr = this.d.store.db
+        .select({ title: mrs.title })
+        .from(mrs)
+        .where(and(eq(mrs.repoId, input.repoId), eq(mrs.iid, input.child.iid)))
+        .get();
+      this.d.sessions.linkMr(s.id, {
+        repoId: input.repoId,
+        iid: input.child.iid,
+        title: (mr?.title ?? input.child.branch).slice(0, 300),
+        restackLease: { branch: input.child.branch, tip: input.child.tip },
+      });
+    }
+    return { workspaceId, sessionId: s.id, branch: input.child.branch };
+  }
+
+  /** Downloads the GitLab uploads (any file) in the user's notes into the session's attachment folder. */
+  private async noteAttachments(
+    repoId: string,
+    ref: WsRef,
+    workspaceId: string,
+    sessionId: string,
+    notes: string,
+  ): Promise<{ attachments: string[]; failed: string[] }> {
+    const attachments: string[] = [];
+    const failed: string[] = [];
+    const uploads = notes ? extractUploads([notes]) : [];
+    if (uploads.length === 0) return { attachments, failed };
+    const svc = this.gitlab(repoId);
+    const group = attachmentGroup(sessionId);
+    for (const u of uploads) {
+      try {
+        const bytes = await svc.downloadUpload(u.secret, u.filename);
+        const { path } = await this.d.host.wsSaveAttachment(
+          ref,
+          group,
+          `${u.secret.slice(0, 8)}-${u.filename}`,
+          bytes.toString('base64'),
+        );
+        attachments.push(path);
+      } catch (e) {
+        this.d.log.warn({ err: (e as Error).message }, 'note attachment download failed');
+        failed.push(u.url);
+      }
+    }
+    if (attachments.length > 0) {
+      this.d.onAttachments?.({ group, workspaceId, kind: 'session', refId: sessionId });
+    }
+    return { attachments, failed };
   }
 
   private reviseWorkspace(repoId: string): string {
@@ -962,11 +1487,19 @@ export class CockpitWorkflowService {
       card: { id: string; title: string; url: string | null } | null;
       figmaOwner: string;
       attachmentsFor: { kind: 'mr' | 'card'; refId: string } | null;
+      stackedChildren?: string[];
     },
   ): Promise<ReviseResult> {
     // Checked before anything changes on disk.
     const mine = (input.attachments ?? []).map((a, n) => ({ ...decodeAttachment(a), n: n + 1 }));
     const agent = input.agent ?? this.d.sessions.preferredKind();
+    // Figma first: every node is read through the bridge, so a closed Figma stops here, before the branch moves.
+    const figma = await this.figmaTargets(
+      t.figmaOwner,
+      null,
+      dialogFigma(input),
+      input.extraPrompt ?? null,
+    );
 
     const workspaceId = await this.holderOf(repoWorkspaceId, t.branch);
     const ref = this.d.workspaces.ref(workspaceId);
@@ -988,8 +1521,7 @@ export class CockpitWorkflowService {
     const attachments: { path: string; source: BriefSource; label: string }[] = [];
     const failed: string[] = [];
     await this.saveBrief(ref, group, {
-      figmaOwner: t.figmaOwner,
-      figmaTargets: this.figmaTargets(t.figmaOwner, null, input.figmaUrl ?? null),
+      figmaTargets: figma,
       mine,
       attachments,
       failed,
@@ -1003,6 +1535,13 @@ export class CockpitWorkflowService {
       ...(input.model ? { model: input.model } : {}),
       ...(ENGINE_CAPS[agent].mcp ? { figma: { write: input.figmaWrite === true } } : {}),
     });
+    this.d.sessions.addFigma(s.id, figma.map(figmaLinkOf));
+    // The tools are described to the agent only when the dialog picked them; left empty = not wanted.
+    const figmaTools =
+      ENGINE_CAPS[agent].mcp &&
+      (input.figmaWrite === true || attachments.some((f) => f.source === 'figma'))
+        ? { write: input.figmaWrite === true }
+        : null;
     // Cursor runs in its TUI, which needs a moment to draw before the first prompt.
     if (agent === 'cursor') await new Promise((r) => setTimeout(r, 2_500));
     await this.d.sessions.prompt(
@@ -1016,8 +1555,15 @@ export class CockpitWorkflowService {
         extraPrompt: input.extraPrompt ?? null,
         attachments,
         failedAttachments: failed,
-        ...figmaPrompt(ENGINE_CAPS[agent].mcp, input.figmaWrite === true, attachments),
+        figma: figmaTools,
+        figmaLabels: figma.map(figmaLinkOf),
+        skipped: skippedTools({
+          figma: !!figmaTools || attachments.some((f) => f.source === 'figma'),
+        }),
+        stackedChildren: t.stackedChildren ?? [],
       }),
+      [],
+      { figmaRead: true },
     );
     return {
       workspaceId,
@@ -1084,56 +1630,37 @@ export class CockpitWorkflowService {
     ref: WsRef,
     group: string,
     i: {
-      /** Whose Figma snapshots are read and saved: the card id, or `mr:<repo>!<iid>`. */
-      figmaOwner: string;
-      figmaTargets: readonly { fileKey: string; nodeId: string; label: string | null }[];
+      figmaTargets: readonly FigmaTarget[];
       mine: readonly (CardStartAttachment & { n: number })[];
       attachments: { path: string; source: BriefSource; label: string }[];
       failed: string[];
     },
   ): Promise<void> {
+    // Bridge only: a node that cannot be read live stops the start (no snapshot, no other source).
     for (const t of i.figmaTargets) {
-      const id = t.nodeId.replace(':', '-');
-      const where = `Figma node ${t.nodeId}${t.label ? ` (${t.label})` : ''}`;
-      let got: Awaited<ReturnType<CockpitWorkflowService['figmaNode']>>;
+      const where = `@figma:${t.label} = Figma node ${t.nodeId}${t.where ? ` (${t.where})` : ''}`;
+      let files: Awaited<ReturnType<typeof saveFigmaNode>>;
       try {
-        got = await this.figmaNode(i.figmaOwner, t.fileKey, t.nodeId);
+        files = await saveFigmaNode(
+          this.d.figma!,
+          (n, b) => this.d.host.wsSaveAttachment(ref, group, n, b),
+          t,
+        );
       } catch (e) {
-        i.failed.push(`${where} (${(e as Error).message})`);
-        continue;
-      }
-      const note = got.savedAt
-        ? `, saved ${new Date(got.savedAt).toISOString().slice(0, 16).replace('T', ' ')} UTC while Figma was connected; the design may have changed since`
-        : '';
-      try {
-        const json = JSON.stringify(got.spec, null, 1);
-        if (json.length > FIGMA_SPEC_MAX_BYTES) {
-          throw new Error(`its spec is ${Math.round(json.length / 1e6)} MB, over the 5 MB limit`);
+        if (e instanceof ActionError) {
+          throw new ActionError(e.status, e.code, `${where}: ${e.message}`, e.details);
         }
-        const { path } = await this.d.host.wsSaveAttachment(
-          ref,
-          group,
-          `figma-${id}.json`,
-          Buffer.from(json).toString('base64'),
-        );
-        i.attachments.push({ path, source: 'figma', label: `${where}: full spec${note}` });
-      } catch (e) {
-        i.failed.push(`${where} spec (${(e as Error).message})`);
+        throw e;
       }
-      if (!got.png) {
+      i.attachments.push({ path: files.spec, source: 'figma', label: `${where}: full spec` });
+      if (files.image) {
+        i.attachments.push({
+          path: files.image,
+          source: 'figma',
+          label: `${where}: rendered image`,
+        });
+      } else {
         i.failed.push(`${where} image (Figma did not render it)`);
-        continue;
-      }
-      try {
-        const { path } = await this.d.host.wsSaveAttachment(
-          ref,
-          group,
-          `figma-${id}.png`,
-          got.png.toString('base64'),
-        );
-        i.attachments.push({ path, source: 'figma', label: `${where}: rendered image${note}` });
-      } catch (e) {
-        i.failed.push(`${where} image (${(e as Error).message})`);
       }
     }
     for (const m of i.mine) {
@@ -1162,10 +1689,14 @@ export class CockpitWorkflowService {
     existing?: ExistingBranch;
     extraPrompt?: string;
     attachments?: readonly CardStartAttachment[];
-    /** Figma node links typed in the Start dialog, on top of the card's own. */
+    /** Legacy newline-separated form of `figmaLinks`. */
     figmaUrl?: string;
+    /** Figma node links typed in the Start dialog, labelled, on top of the card's own. */
+    figmaLinks?: readonly FigmaLink[];
     /** "Agent may edit Figma": the Claude session also gets the Figma bridge edit tools. */
     figmaWrite?: boolean;
+    /** Notion docs picked or linked in the Start dialog, labelled for `@notion:<label>`. */
+    notionDocs?: readonly NotionDocLink[];
     /**
      * 'auto' (bulk start): when the workspace is busy (an agent runs there, or it has uncommitted changes), the card
      * gets a git worktree of its own instead, so several agents can work at once.
@@ -1188,6 +1719,8 @@ export class CockpitWorkflowService {
      * refuses the start (`card_session_running`), so the dialog can ask: stop it, or go to it.
      */
     replaceSession?: string;
+    /** "Grill me first": the first prompt carries the interview rules, so the agent asks before it plans. */
+    grill?: boolean;
   }): Promise<{
     branch: string;
     sessionId: string | null;
@@ -1225,6 +1758,28 @@ export class CockpitWorkflowService {
     }
     // Checked before anything changes on disk: a bad file must not leave a half-started card.
     const mine = (input.attachments ?? []).map((a, n) => ({ ...decodeAttachment(a), n: n + 1 }));
+    // The card body: a Notion failure never blocks the start, the agent is told and can ask. Read before the branch
+    // moves, so its Figma links are checked with the dialog's.
+    let content: CardContent | null = null;
+    let bodyError: string | null = this.d.cardContent ? null : 'Notion is not configured';
+    if (input.agent && this.d.cardContent) {
+      progress('card');
+      try {
+        content = await this.d.cardContent.read(card);
+      } catch (e) {
+        bodyError = (e as Error).message;
+        this.d.log.warn({ cardId: card.id, err: bodyError }, 'card start: body unreadable');
+      }
+    }
+
+    // Figma: every node is read through the bridge only; a closed Figma or an unknown label stops here.
+    const figma = input.agent
+      ? await this.figmaTargets(card.id, content, dialogFigma(input), input.extraPrompt ?? null)
+      : [];
+    // Notion docs: one that cannot be read, or an unknown `@notion:` label, stops here.
+    const notion = input.agent
+      ? await readNotionDocs(this.d.notionDocs, input.notionDocs ?? [], input.extraPrompt ?? null)
+      : [];
     // One agent per card: a running one is stopped only when the user said so.
     const running = (await this.d.sessions.list()).find(
       (s) => s.cardId === card.id && AGENT_KIND_SET.has(s.kind) && s.state !== 'exited',
@@ -1289,19 +1844,6 @@ export class CockpitWorkflowService {
       return { ...done, sessionId: null, status };
     }
 
-    // The card body: a Notion failure never blocks the start, the agent is told and can ask.
-    let content: CardContent | null = null;
-    let bodyError: string | null = this.d.cardContent ? null : 'Notion is not configured';
-    if (this.d.cardContent) {
-      progress('card');
-      try {
-        content = await this.d.cardContent.read(card);
-      } catch (e) {
-        bodyError = (e as Error).message;
-        this.d.log.warn({ cardId: card.id, err: bodyError }, 'card start: body unreadable');
-      }
-    }
-
     const ref = this.d.workspaces.ref(workspaceId);
     const group = createHash('sha256')
       .update(`${card.id}:${Date.now()}`)
@@ -1327,14 +1869,38 @@ export class CockpitWorkflowService {
         }
       }
     }
+    let fullCardPath: string | null = null;
+    if (content?.full) {
+      try {
+        const { path } = await this.d.host.wsSaveAttachment(
+          ref,
+          group,
+          'card-full.md',
+          Buffer.from(`# ${card.title}\n\n${content.full}\n`).toString('base64'),
+        );
+        fullCardPath = path;
+        attachments.push({ path, source: 'card', label: 'the whole card body' });
+      } catch (e) {
+        failed.push(`the whole card body (${(e as Error).message})`);
+      }
+    }
     progress('brief');
     await this.saveBrief(ref, group, {
-      figmaOwner: card.id,
-      figmaTargets: this.figmaTargets(card.id, content, input.figmaUrl ?? null),
+      figmaTargets: figma,
       mine,
       attachments,
       failed,
     });
+    const notionSaved =
+      notion.length > 0 && this.d.notionDocs
+        ? await saveNotionDocs(this.d.notionDocs, notion, (n, b) =>
+            this.d.host.wsSaveAttachment(ref, group, n, b),
+          )
+        : null;
+    if (notionSaved) {
+      attachments.push(...notionSaved.attachments);
+      failed.push(...notionSaved.failed);
+    }
     if (attachments.length > 0)
       this.d.onAttachments?.({
         group,
@@ -1354,58 +1920,113 @@ export class CockpitWorkflowService {
       },
       { id: card.id, title: card.title },
     );
+    this.d.sessions.addFigma(s.id, figma.map(figmaLinkOf));
+    if (notionSaved) this.d.sessions.addNotion(s.id, notionSaved.session);
+    // The tools are described to the agent only when the dialog picked them; left empty = not wanted.
+    // Cursor only gets the files.
+    const figmaTools =
+      ENGINE_CAPS[input.agent].mcp &&
+      (input.figmaWrite === true || attachments.some((f) => f.source === 'figma'))
+        ? { write: input.figmaWrite === true }
+        : null;
     // Cursor runs in its TUI, which needs a moment to draw before the first prompt.
     if (input.agent === 'cursor') await new Promise((r) => setTimeout(r, 2_500));
     progress('prompt');
-    await this.d.sessions.prompt(
-      s.id,
-      cardStartPrompt({
-        title: card.title,
-        url: card.url ?? null,
-        branchName: branch,
-        base: input.base,
-        replaced: started.replaced,
-        reused: !!started.reused,
-        body: content ? content.card : null,
-        bodyError,
-        parent: content?.parent ?? null,
-        extraPrompt: input.extraPrompt ?? null,
-        attachments,
-        failedAttachments: failed,
-        ...figmaPrompt(ENGINE_CAPS[input.agent].mcp, input.figmaWrite === true, attachments),
-        stackedOn: input.stackedOn ?? null,
+    const firstPrompt = cardStartPrompt({
+      title: card.title,
+      url: card.url ?? null,
+      branchName: branch,
+      base: input.base,
+      replaced: started.replaced,
+      reused: !!started.reused,
+      body: content ? content.card : null,
+      fullCardPath,
+      bodyError,
+      parent: content?.parent ?? null,
+      extraPrompt: input.extraPrompt ?? null,
+      attachments,
+      failedAttachments: failed,
+      figma: figmaTools,
+      stackedOn: input.stackedOn ?? null,
+      figmaLabels: figma.map(figmaLinkOf),
+      notionDocs: notionSaved?.session ?? [],
+      notionTools: !!notionSaved && ENGINE_CAPS[input.agent].mcp,
+      notionNts: !!notionSaved && this.d.notionNts?.() === true,
+      skipped: skippedTools({
+        figma: !!figmaTools || attachments.some((f) => f.source === 'figma'),
       }),
-    );
+    });
+    await this.d.sessions.prompt(s.id, input.grill ? withGrill(firstPrompt) : firstPrompt, [], {
+      figmaRead: true,
+    });
     const status = await markStarted();
     progress('done');
     return { ...done, sessionId: s.id, status };
   }
 }
 
-/**
- * The Figma part of a start prompt: the tools are described only when the dialog picked Figma (a link, the card's
- * Figma specs, or write). Left empty = not wanted, and the agent is told not to ask about it.
- */
-function figmaPrompt(
-  mcp: boolean,
-  write: boolean,
-  attachments: readonly { source: BriefSource }[],
-): { figma: { write: boolean } | null; skipped: SkippedTool[] } {
-  const files = attachments.some((f) => f.source === 'figma');
-  return {
-    figma: mcp && (write || files) ? { write } : null,
-    skipped: write || files ? [] : ['Figma'],
-  };
+/** The tools the user left empty in the dialog. */
+function skippedTools(used: { figma: boolean }): SkippedTool[] {
+  return used.figma ? [] : ['Figma'];
 }
+
+/** What the session registry keeps of a start's Figma node. */
+const figmaLinkOf = (t: FigmaTarget): FigmaLink => ({ url: t.url, label: t.label, auto: t.auto });
 
 const PREVIEW_CHARS = 1_500;
 const FIGMA_NODES_MAX = 6;
-// The host agent takes 8 MB per request and the file travels as base64.
-const FIGMA_SPEC_MAX_BYTES = 5 * 1024 * 1024;
+
+/** A Figma node handed to an agent at start, with its `@figma:` label. */
+export interface FigmaTarget {
+  fileKey: string;
+  nodeId: string;
+  url: string;
+  /** Where it came from, for the prompt (`from the dialog`, an AC key…). */
+  where: string | null;
+  label: string;
+  auto: boolean;
+}
+
+/** The figma.com link of one node (`12:34` -> `node-id=12-34`). */
+const figmaNodeUrl = (fileKey: string, nodeId: string): string =>
+  `https://www.figma.com/design/${fileKey}/?node-id=${nodeId.replace(':', '-')}`;
+
+/** The dialog's links: the labelled list, or the old newline-separated text (numbered labels). */
+export function dialogFigma(input: {
+  figmaLinks?: readonly FigmaLink[] | undefined;
+  figmaUrl?: string | undefined;
+}): FigmaLink[] {
+  return input.figmaLinks?.length ? [...input.figmaLinks] : figmaLinksFromText(input.figmaUrl);
+}
+
+function unknownFigmaLabels(unknown: readonly string[], known: readonly string[]): ActionError {
+  return new ActionError(
+    422,
+    'figma_label_unknown',
+    `No Figma link is labelled ${unknown.map((l) => `@figma:${l}`).join(', ')}. Labels: ${
+      known.map((l) => `@figma:${l}`).join(', ') || 'none'
+    }.`,
+  );
+}
+
 export function deckRoute(s: DeckSource): string {
   const e = encodeURIComponent;
   if (s.kind === 'mr') return `/review/mr/${e(`${s.repoId}!${s.iid}`)}/deck`;
   if (s.kind === 'compare')
     return `/review/compare/${e(s.repoId)}/deck?from=${e(s.from)}&to=${e(s.to)}`;
   return `/review/local/${e(s.workspaceId)}/deck?mode=${s.mode}${s.base ? `&base=${e(s.base)}` : ''}`;
+}
+
+/** iids of GitLab MR links in `text` that point at the same project as `mrWebUrl` (other projects get no diff). */
+function sameRepoMrLinks(text: string, mrWebUrl: string | null): number[] {
+  const base = mrWebUrl ? /^(https?:\/\/.+?\/-\/merge_requests\/)\d+/.exec(mrWebUrl)?.[1] : null;
+  if (!base) return [];
+  const out: number[] = [];
+  for (const url of extractLinks(text)) {
+    if (url.startsWith(base)) {
+      const n = Number(/^(\d+)/.exec(url.slice(base.length))?.[1]);
+      if (n) out.push(n);
+    }
+  }
+  return out;
 }

@@ -24,13 +24,18 @@ const REVIEW: { keys: string[]; label: string }[] = [
   { keys: ['v'], label: 'Mark the current file viewed' },
 ];
 
-/** Keys of the Living Workspace (`workspace/WorkspaceShell.tsx`, `WorkspaceCanvas.tsx`). */
-const WORKSPACE: { keys: string[]; label: string }[] = [
-  { keys: ['←', '→', '↑', '↓'], label: 'Look around' },
-  { keys: ['+', '-'], label: 'Zoom in / out' },
-  { keys: ['0'], label: 'Reset the view' },
-  { keys: ['Esc'], label: 'Close the page, back to the world' },
-  { keys: ['f'], label: 'Full screen' },
+/** Keys of the Living Workspace (`workspace/WorkspaceShell.tsx`, `WorkspaceCanvas.tsx`, `StageSearch.tsx`). */
+const WORKSPACE: {
+  keys: string[];
+  label: 'turnStage' | 'openCentre' | 'search' | 'zoom' | 'resetView' | 'closePage' | 'fullScreen';
+}[] = [
+  { keys: ['←', '→'], label: 'turnStage' },
+  { keys: ['Enter'], label: 'openCentre' },
+  { keys: ['a–z'], label: 'search' },
+  { keys: ['+', '-'], label: 'zoom' },
+  { keys: ['0'], label: 'resetView' },
+  { keys: ['Esc'], label: 'closePage' },
+  { keys: ['Shift+F'], label: 'fullScreen' },
 ];
 
 export function Kbd({ children }: { children: string }) {
@@ -61,6 +66,7 @@ export function ShortcutHelp() {
   const scene = useUiStore((s) => s.homeMode) === 'scene';
   const nav = useEnabledNav();
   const sidebarCombo = formatCombo(useBinding('toggleSidebar'));
+  const bubbleCombo = formatCombo(useBinding('toggleAgentBubble'));
   const { t } = useTranslation();
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -73,6 +79,7 @@ export function ShortcutHelp() {
             <Row key={row.label} keys={row.keys} label={t(`shell.shortcuts.${row.label}`)} />
           ))}
           {scene ? null : <Row keys={[sidebarCombo]} label={t('shell.shortcuts.toggleSidebar')} />}
+          <Row keys={[bubbleCombo]} label={t('shell.shortcuts.toggleAgentBubble')} />
         </ul>
         <section className="grid gap-2">
           <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
@@ -89,11 +96,11 @@ export function ShortcutHelp() {
         {scene && (
           <section className="grid gap-2">
             <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-              In the Living Workspace
+              {t('shell.shortcuts.workspaceTitle')}
             </h3>
             <ul className="grid gap-2">
               {WORKSPACE.map((row) => (
-                <Row key={row.label} {...row} />
+                <Row key={row.label} keys={row.keys} label={t(`shell.shortcuts.${row.label}`)} />
               ))}
             </ul>
           </section>

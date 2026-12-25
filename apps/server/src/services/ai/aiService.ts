@@ -3,7 +3,10 @@ import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   AGENT_LABELS,
+  AI_ENGLISH_TEMPLATES,
   AI_OUTPUT_SCHEMAS,
+  aiLanguageNote,
+  type AiLanguage,
   API_PROVIDERS,
   API_PROVIDER_PRESETS,
   apiProviderOf,
@@ -11,6 +14,7 @@ import {
   type ApiProvider,
   ENGINE_CAPS,
   ENGINE_ORDER,
+  engineReadsImages,
   aiOutputProblem,
   buildTestResult,
   engineOf,
@@ -40,7 +44,12 @@ import {
 import type { AppDb } from '../../db';
 import { aiCache } from '../../db/schema';
 import type { Logger } from '../../util/logger';
-import { agentHealth, type CockpitHost, type CockpitHostHealth } from '../cockpit/host';
+import {
+  agentHealth,
+  type AiImage,
+  type CockpitHost,
+  type CockpitHostHealth,
+} from '../cockpit/host';
 import {
   AiError,
   AnthropicApiProvider,
@@ -56,6 +65,9 @@ import {
 import { isModelUnavailable, modelUnavailableReason } from './modelFallback';
 import { renderTemplate } from './templates';
 import { buildUsage } from './usage';
+import { currentPin } from './agentPin';
+import type { AgentAccountService } from './accounts/accountService';
+import { AccountsSpentError, rotateAccounts } from './accounts/oneShotRotate';
 
 /**
  * The one entry point for AI: tries the engines in `ENGINE_ORDER` (the CLIs on the Mac, then the API key), renders
@@ -82,9 +94,13 @@ export interface AiServiceDeps {
   chain?: () => AiChain;
   /** Prompt overrides from Settings > AI prompts; read on every run. */
   prompts?: () => AiPrompts;
+  /** Settings' AI language; answers are in English when unset. */
+  language?: () => AiLanguage;
   now?: () => number;
   /** Tests inject providers. */
   providers?: AiProvider[];
+  /** Several accounts per agent: asked in turn when one is spent. Unset = each CLI's own login only. */
+  accounts?: AgentAccountService;
 }
 
 /**
@@ -94,6 +110,8 @@ export interface AiServiceDeps {
 export interface PinnedAgent {
   kind: AgentKind;
   model?: string | undefined;
+  /** The account (pass) picked for this call; unset = whichever holds the baton. */
+  accountId?: string | undefined;
 }
 
 /** Claude models answer on the Claude CLI and on the API key alike. */
@@ -429,11 +447,23 @@ export class AiService {
     return buildTestResult(checks, t);
   }
 
-  /** Re-reads host health when the cached one is over a minute old. */
+  /**
+   * Re-reads host health when the cached one is over a minute old. A stale reading is used meanwhile (the probe runs
+   * in the background), so starting a chat never waits on it; only the very first reading is waited for.
+   */
   private async refreshHealth(): Promise<void> {
     if (!this.d.host || (this.cliOk && this.now() - this.cliOk.at <= 60_000)) return;
+    const probe = (this.healthProbe ??= this.probeHealth().finally(() => {
+      this.healthProbe = null;
+    }));
+    if (!this.cliOk) await probe;
+  }
+
+  private healthProbe: Promise<void> | null = null;
+
+  private async probeHealth(): Promise<void> {
     try {
-      this.noteHealth(await this.d.host.health());
+      this.noteHealth(await this.d.host!.health());
     } catch (e) {
       this.cliOk = { ok: {}, reason: (e as Error).message, at: this.now() };
     }
@@ -502,7 +532,7 @@ export class AiService {
   async run<T extends AiTemplate>(
     template: T,
     vars: Readonly<Record<string, string>>,
-    opts: { tier?: AiFeatureTier; fresh?: boolean; agent?: PinnedAgent } = {},
+    opts: { tier?: AiFeatureTier; fresh?: boolean; agent?: PinnedAgent; images?: AiImage[] } = {},
   ): Promise<{ output: AiOutput<T>; cached: boolean; engine: string; generatedBy: AiGeneratedBy }> {
     const tiers = this.d.tiers?.();
     const featureTier = opts.tier ?? featureTierOf(tiers, template);
@@ -511,7 +541,15 @@ export class AiService {
     const providersCfg = this.d.providersConfig?.();
     // An agent picked for this one call replaces Settings' choice for it.
     // `claude` (CLI or API key) keeps the automatic engine; any other agent is pinned by its CLI engine.
-    const pinned = opts.agent;
+    // A call's own pick wins; else the agent picked next to the text box the request came from (`agentPin.ts`).
+    const pin = currentPin();
+    const pinned: PinnedAgent | undefined = opts.agent
+      ? {
+          ...opts.agent,
+          accountId:
+            opts.agent.accountId ?? (pin?.kind === opts.agent.kind ? pin.accountId : undefined),
+        }
+      : pin;
     const choice: AiModelChoice = pinned
       ? {
           ...(pinned.kind === 'claude' ? {} : { engine: engineOf(pinned.kind) }),
@@ -534,7 +572,6 @@ export class AiService {
     const modelFor = (engine: AiEngine): string =>
       chosenModel(engine) ?? builtInModel(engine, tier, providersCfg);
     const builtIn = (engine: AiEngine): string => builtInModel(engine, tier, providersCfg);
-    const by = (engine: AiEngine): AiGeneratedBy => ({ engine, model: modelFor(engine) });
     // Effort is a flag only some agents take (Cursor's effort is part of its model id). Unset = the tier's built-in.
     const effortFor = (engine: AiEngine): AgentEffort | undefined =>
       takesEffort(engine)
@@ -542,7 +579,16 @@ export class AiService {
           tierPref(tiers, featureTier, engine).effort ??
           (legacy.effort && effortApplies(legacy, engine) ? legacy.effort : undefined))
         : undefined;
-    const prompt = renderTemplate(template, vars, this.d.prompts?.()[template]);
+    const by = (engine: AiEngine): AiGeneratedBy => {
+      const effort = effortFor(engine);
+      return { engine, model: modelFor(engine), ...(effort ? { effort } : {}) };
+    };
+    const rendered = renderTemplate(template, vars, this.d.prompts?.()[template]);
+    // Appended to the prompt text so every engine and user override gets it, and the cache key splits per language.
+    const langNote = AI_ENGLISH_TEMPLATES.has(template)
+      ? ''
+      : aiLanguageNote(this.d.language?.() ?? 'en');
+    const prompt = langNote ? `${rendered}\n\n${langNote}` : rendered;
     // Automatic choice keeps the original key (Claude's model). A pinned engine keys on that engine and its model, so
     // a pinned Cursor answer is cached too and never mixed up with a Claude one.
     const keyEngine = choice.engine ?? 'claude_cli';
@@ -552,9 +598,10 @@ export class AiService {
     // An effort chosen in Settings is part of the key; without one the key stays as it was (existing cache hits).
     const chosenEffort = effortFor(keyEngine);
     const keyEffort = chosenEffort ? `@${chosenEffort}` : '';
-    const key = createHash('sha256')
-      .update(`${template}\n${keyModel}${keyEffort}\n${prompt}`)
-      .digest('hex');
+    const keyHash = createHash('sha256').update(`${template}\n${keyModel}${keyEffort}\n${prompt}`);
+    // Images are part of what was asked: the same text with another screenshot is another answer.
+    for (const img of opts.images ?? []) keyHash.update(`\n${img.mediaType}:${img.dataBase64}`);
+    const key = keyHash.digest('hex');
     if (!opts.fresh) {
       const hit = this.d.store.db.select().from(aiCache).where(eq(aiCache.key, key)).get();
       if (hit) {
@@ -564,14 +611,25 @@ export class AiService {
             output: p.data as AiOutput<T>,
             cached: true,
             engine: hit.engine,
-            generatedBy: by(hit.engine as AiEngine),
+            generatedBy: { ...by(hit.engine as AiEngine), at: hit.createdAt },
           };
         }
       }
     }
     let chained = [...(await this.chain())];
+    // Once every account of a picked agent is spent, the rest of the chain may answer (auto mode only).
+    let afterSpent: AiProvider[] = [];
     // A picked agent is the only one asked: no fallback to another (maybe cooling) engine whose error would hide its own.
     if (pinned) {
+      const pinnedKind = pinned.kind;
+      afterSpent =
+        this.d.accounts?.policy(pinnedKind).autoSwitch === 'auto'
+          ? chained.filter(
+              (p) =>
+                kindOf(p.engine) !== pinnedKind &&
+                !(pinnedKind === 'claude' && claudeModels(p.engine)),
+            )
+          : [];
       const claude = pinned.kind === 'claude';
       chained = chained.filter((p) =>
         claude ? claudeModels(p.engine) : p.engine === engineOf(pinned.kind),
@@ -588,9 +646,25 @@ export class AiService {
     if (choice.engine)
       chained.sort((a, b) => +(b.engine === choice.engine) - +(a.engine === choice.engine));
     // A cooling engine goes last, so it is asked only when nothing else answers.
+    // With images only the engines that read them are asked: another one would refuse and be cooled for it.
+    if (opts.images?.length) {
+      chained = chained.filter((p) => engineReadsImages(p.engine));
+      afterSpent = afterSpent.filter((p) => engineReadsImages(p.engine));
+      if (chained.length === 0) {
+        throw new AiError(
+          'ai_unavailable',
+          pinned
+            ? `${AGENT_LABELS[pinned.kind]} cannot read images: pick Claude or Codex, or send the question without them.`
+            : 'No agent that reads images is available (Claude or Codex): send the question without them.',
+        );
+      }
+    }
     const now = this.now();
     const cool = (p: AiProvider) => (this.cooling.get(p.engine) ?? 0) > now;
     const providers = [...chained.filter((p) => !cool(p)), ...chained.filter(cool)];
+    const extra = new Set(afterSpent);
+    let handedOff = false;
+    providers.push(...afterSpent.filter((p) => !cool(p)));
     if (providers.length === 0) {
       throw new AiError(
         'ai_unavailable',
@@ -600,18 +674,35 @@ export class AiService {
     const schema = AI_OUTPUT_SCHEMAS[template];
     let failure: unknown;
     for (const provider of providers) {
+      // The engines after a picked agent answer only when its accounts are all spent.
+      if (extra.has(provider) && !handedOff) break;
       const started = this.now();
       let output: AiOutput<T>;
       let fallbackFrom: string | undefined;
-      const ask = async (model: string) =>
-        (await provider.complete({
-          template,
-          prompt,
-          schema,
-          tier,
-          model,
-          effort: effortFor(provider.engine),
-        })) as AiOutput<T>;
+      let answeredBy: Pick<AiGeneratedBy, 'account' | 'switchedFrom'> = {};
+      const ask = async (model: string) => {
+        const r = await rotateAccounts(
+          this.d.accounts,
+          provider.engine,
+          pinned?.accountId,
+          async (account) =>
+            (await provider.complete({
+              template,
+              prompt,
+              schema,
+              tier,
+              model,
+              effort: effortFor(provider.engine),
+              ...(account ? { account } : {}),
+              ...(opts.images?.length ? { images: opts.images } : {}),
+            })) as AiOutput<T>,
+        );
+        answeredBy = {
+          ...(r.account ? { account: r.account } : {}),
+          ...(r.switchedFrom.length > 0 ? { switchedFrom: r.switchedFrom } : {}),
+        };
+        return r.value;
+      };
       try {
         const chosen = modelFor(provider.engine);
         try {
@@ -639,8 +730,15 @@ export class AiService {
         // A refusal is the model's decision, not an outage: it is not routed around.
         if (e instanceof AiError && e.code === 'ai_refused') throw e;
         failure = e;
-        // Bad output is about this answer, not the engine; anything else cools the engine for a while.
-        if (!(e instanceof AiError && e.code === 'ai_bad_output')) {
+        // Bad output is about this answer, not the engine; anything else cools the engine for a while. Spent accounts
+        // rest on their own clock (`AgentAccountService`), so the engine is back the moment one of them is.
+        if (e instanceof AccountsSpentError) {
+          if (!extra.has(provider)) handedOff = true;
+          const next = providers[providers.indexOf(provider) + 1];
+          const nextKind = next ? kindOf(next.engine) : null;
+          if (nextKind && nextKind !== 'hermes' && nextKind !== e.kind)
+            this.d.accounts?.handedToAgent(e.kind, nextKind, 'oneshot');
+        } else if (!(e instanceof AiError && e.code === 'ai_bad_output')) {
           this.cooling.set(provider.engine, this.now() + ENGINE_COOLDOWN_MS);
         }
         this.d.log.warn(
@@ -663,13 +761,25 @@ export class AiService {
           output,
           cached: false,
           engine: provider.engine,
-          generatedBy: { engine: provider.engine, model: builtIn(provider.engine), fallbackFrom },
+          generatedBy: {
+            engine: provider.engine,
+            model: builtIn(provider.engine),
+            ...(effortFor(provider.engine) ? { effort: effortFor(provider.engine) } : {}),
+            fallbackFrom,
+            ...answeredBy,
+            at: this.now(),
+          },
         };
       }
       const kind = kindOf(provider.engine);
       if (!kind || ENGINE_CAPS[kind].cacheAsFallback || choice.engine === provider.engine)
         this.remember(key, template, provider.engine, output);
-      return { output, cached: false, engine: provider.engine, generatedBy: by(provider.engine) };
+      return {
+        output,
+        cached: false,
+        engine: provider.engine,
+        generatedBy: { ...by(provider.engine), ...answeredBy, at: this.now() },
+      };
     }
     throw failure;
   }

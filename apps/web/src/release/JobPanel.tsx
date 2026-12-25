@@ -1,4 +1,5 @@
 import { lazy, Suspense } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   ArrowRight,
   Check,
@@ -17,7 +18,7 @@ import { TimeAgo } from '@/components/TimeAgo';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button, type ButtonProps } from '@/components/ui/button';
 import { ApiError, describeError } from '@/lib/api';
-import { useJobAction, type JobAction } from '@/lib/releaseApi';
+import { useJobAction, useStartRelease, type JobAction } from '@/lib/releaseApi';
 import { useLogView } from '@/lib/visuals';
 import { ModeSwitch } from '@/components/ModeSwitch';
 import { safeHref } from '@/lib/utils';
@@ -277,6 +278,11 @@ export function JobPanel({
           <AlertDescription className="break-words">{job.error}</AlertDescription>
         </Alert>
       )}
+      {job.status === 'failed' &&
+        job.state.flow === 'direct' &&
+        job.error?.includes('is protected') === true && (
+          <ProtectedSwitch repo={repo} view={view} baseBranch={baseBranch} />
+        )}
 
       {stranded && (
         <StrandedAlert
@@ -434,5 +440,55 @@ export function JobPanel({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * A direct version push that a protected branch refused: cancel the failed job and start the same version again as a
+ * merge request, in one press.
+ */
+function ProtectedSwitch({
+  repo,
+  view,
+  baseBranch,
+}: {
+  repo: string;
+  view: ReleaseJobView;
+  baseBranch: string;
+}) {
+  const { t } = useTranslation();
+  const cancel = useJobAction(repo, view.job.id, 'cancel');
+  const start = useStartRelease(repo);
+  const override = typeof view.job.state.override === 'string' ? view.job.state.override : null;
+  const busy = cancel.isPending || start.isPending;
+  return (
+    <Alert variant="warning">
+      <AlertTitle>{t('release.protected.title', { branch: baseBranch })}</AlertTitle>
+      <AlertDescription className="grid gap-2">
+        <span>{t('release.protected.body')}</span>
+        <span>
+          <Button
+            size="sm"
+            disabled={busy}
+            onClick={() =>
+              cancel.mutate(undefined, {
+                onSuccess: () =>
+                  start.mutate({
+                    mode: view.job.mode,
+                    flow: 'mr',
+                    ...(override ? { version: override } : {}),
+                  }),
+              })
+            }
+          >
+            {busy && <Spinner className="size-4" />}
+            {t('release.protected.switch')}
+          </Button>
+        </span>
+        {(cancel.isError || start.isError) && (
+          <span className="text-destructive">{describeError(cancel.error ?? start.error)}</span>
+        )}
+      </AlertDescription>
+    </Alert>
   );
 }

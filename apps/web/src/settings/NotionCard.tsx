@@ -12,6 +12,7 @@ import { useSaveGlobal, useTestNotion } from '@/lib/settingsApi';
 import { STAGES, stagesFromGroups } from '@/setup/notion/autoMap';
 import { useDraft } from './drafts';
 import { OAuthConnect } from './OAuthConnect';
+import { ReasonStatusesField } from './ReasonStatusesField';
 import { ErrorAlert, SectionCard } from './SectionCard';
 import { Advanced, ExtLink, ModeSwitch, Steps, Ui } from './SetupGuide';
 
@@ -233,6 +234,7 @@ function SetupStatus({ settings, intro }: { settings: GlobalConfigPublic; intro:
           {intro} One more step: pick your board and check how Relay reads it.
         </p>
       )}
+      {setUp && <ReasonStatusesField settings={settings} />}
       <div className="flex flex-wrap items-center gap-3">
         <Button asChild size="sm" variant={setUp ? 'outline' : 'default'}>
           <Link to="/setup/notion">{setUp ? 'Run the setup again' : 'Set up Notion'}</Link>

@@ -43,6 +43,10 @@ export interface MrLiveReader {
   /** Stack check: without these the drawer's gate reports `stack_unknown` (fails closed). */
   getMrCommitShas?: StackReader['getMrCommitShas'];
   listOpenMrsInto?: StackReader['listOpenMrsInto'];
+  /** Moved-parent check: without it only current heads link a stack. */
+  getMrVersions?: StackReader['getMrVersions'];
+  /** Restack marker of a merged parent: whether this MR's head holds the parent's final head. */
+  compare?: StackReader['compare'];
   getProjectSquashOption?(): Promise<string | null>;
 }
 
@@ -248,6 +252,8 @@ export async function buildMrDetail(i: MrDetailInput): Promise<MrDetail | null> 
           {
             getMrCommitShas: live.getMrCommitShas.bind(live),
             listOpenMrsInto: live.listOpenMrsInto.bind(live),
+            ...(live.getMrVersions ? { getMrVersions: live.getMrVersions.bind(live) } : {}),
+            ...(live.compare ? { compare: live.compare.bind(live) } : {}),
           },
           { iid: i.iid, sourceBranch: base.sourceBranch, targetBranch: base.targetBranch },
           {

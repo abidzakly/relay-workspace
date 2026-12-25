@@ -1,8 +1,11 @@
 import { z } from 'zod';
 import { EpochMsSchema, NotionIdSchema, RepoIdSchema } from './common';
+import { AccountSwitchEventSchema } from './agentAccounts';
+import { MeetingAiStageSchema } from './calendar';
 import { CardStartStageSchema } from './cockpit';
 import { NotificationEventSchema } from './config';
 import { JobModeSchema, JobStatusSchema, JobStepNameSchema } from './jobs';
+import { JarvisReportSaySchema } from './jarvisReports';
 
 /**
  * GitLab webhook `object_kind` values we subscribe to:
@@ -33,7 +36,7 @@ export const AppEventSchema = z.discriminatedUnion('type', [
   /** Mobile Dev Cockpit state moved: ready-for-MR list, agent sessions, workspaces. */
   z.object({
     type: z.literal('cockpit.changed'),
-    what: z.enum(['ready', 'sessions', 'workspaces', 'queue']),
+    what: z.enum(['ready', 'sessions', 'chats', 'workspaces', 'queue']),
     /** Session id for `sessions` (agent finished / waits), when one session is meant. */
     id: z.string().max(64).optional(),
   }),
@@ -45,6 +48,18 @@ export const AppEventSchema = z.discriminatedUnion('type', [
     /** e.g. the base the worktree is made from. */
     detail: z.string().max(255).optional(),
   }),
+  /** One step of a meeting brief or follow-up: `progressId` is the id its request carried. */
+  z.object({
+    type: z.literal('meeting.ai.progress'),
+    progressId: z.string().uuid(),
+    stage: MeetingAiStageSchema,
+    /** How many were found, e.g. related MRs, guests, words of notes. */
+    count: z.number().int().nonnegative().optional(),
+    /** Out of how many looked at, e.g. all open MRs. */
+    of: z.number().int().nonnegative().optional(),
+    /** e.g. the engine and model that answers. */
+    detail: z.string().max(255).optional(),
+  }),
   /** Test Bench state of a branch moved (ticks, findings, a run). `runId` when an AI run reports progress. */
   z.object({
     type: z.literal('testbench.changed'),
@@ -53,6 +68,32 @@ export const AppEventSchema = z.discriminatedUnion('type', [
     runId: z.string().max(64).optional(),
   }),
   z.object({ type: z.literal('health.changed') }),
+  /** An agent's accounts changed (added, reordered, signed in, limited). */
+  z.object({ type: z.literal('ai.accounts.changed') }),
+  /** The baton moved between accounts (or agents): a limit, a manual switch, a recovered account. */
+  z.object({
+    type: z.literal('ai.account.switched'),
+    at: EpochMsSchema,
+    ...AccountSwitchEventSchema.shape,
+  }),
+  /** `autoSwitch: 'ask'`: the account answering is spent; the user picks what happens next. */
+  z.object({
+    type: z.literal('ai.account.ask'),
+    at: EpochMsSchema,
+    kind: AccountSwitchEventSchema.shape.kind,
+    from: z.string().max(64),
+    resetsAt: z.number().int().nonnegative().optional(),
+    sessionId: z.string().max(64).optional(),
+  }),
+  /** A watched GitLab pipeline or one of its jobs moved (Pipelines page). */
+  /** Promote's pick run moved (a step, a conflict, the MR). */
+  z.object({ type: z.literal('promote.changed'), repoId: RepoIdSchema }),
+  z.object({
+    type: z.literal('ci.pipeline.changed'),
+    repoId: RepoIdSchema,
+    pipelineId: z.number().int().positive(),
+    status: z.string().max(40),
+  }),
   z.object({ type: z.literal('settings.changed') }),
   /** The Reviews desk was re-read or a local mark changed. */
   z.object({ type: z.literal('reviews.changed') }),
@@ -118,6 +159,22 @@ export const AppEventSchema = z.discriminatedUnion('type', [
     body: z.string(),
     repoId: RepoIdSchema.nullable(),
     url: z.string().nullable(),
+    /** The push tag (`uploaded:<jobId>`, `deploy:…`): the tab's toast merges repeats and its job's toast by it. */
+    tag: z.string().max(100).optional(),
+  }),
+  /**
+   * Something Jarvis may say by itself (Settings → Jarvis → Reports): a notification the Notifier qualified, heard
+   * before the notification toggles. One tab speaks it; the toast and push are the `notification` event's own.
+   */
+  z.object({
+    type: z.literal('jarvis.report'),
+    key: z.string().max(200),
+    event: NotificationEventSchema,
+    title: z.string(),
+    url: z.string().nullable(),
+    /** What the spoken line names (a chat title, a repo, an MR) and how it went; absent = the title is said. */
+    say: JarvisReportSaySchema.optional(),
+    at: EpochMsSchema,
   }),
 ]);
 export type AppEvent = z.infer<typeof AppEventSchema>;

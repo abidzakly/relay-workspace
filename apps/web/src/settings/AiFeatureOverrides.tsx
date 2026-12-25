@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown } from 'lucide-react';
 import {
@@ -14,6 +14,7 @@ import {
   type AiModelKey,
   type GlobalConfigPublic,
 } from '@relay/shared';
+import { AiInfo } from '@/components/AiInfo';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
 import { useSaveGlobal } from '@/lib/settingsApi';
@@ -96,6 +97,7 @@ export function AiFeatureOverrides({ settings }: { settings: GlobalConfigPublic 
                 {g.features.map((f) => (
                   <FeatureRow
                     key={f}
+                    info={<AiInfo feature={f} />}
                     name={t(`aiTiers.feature.${f}.label`)}
                     hint={t(`aiTiers.feature.${f}.hint`)}
                     choice={settings.aiModels[f] ?? {}}
@@ -120,9 +122,12 @@ function FeatureRow({
   choice,
   disabled,
   onChange,
+  info,
 }: {
   name: string;
   hint: string;
+  /** The "?" about the feature, beside the row's toggle (a button cannot hold it). */
+  info?: ReactNode;
   choice: AiModelChoice;
   disabled: boolean;
   onChange: (next: AiModelChoice) => void;
@@ -137,33 +142,36 @@ function FeatureRow({
   const summary = parts.length ? parts.join(' · ') : null;
   return (
     <li className="rule-row first:border-0">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-        className="group flex w-full items-baseline gap-2 rounded-control py-2 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-      >
-        <ChevronDown
-          aria-hidden
-          className={cn(
-            'size-3.5 shrink-0 self-center text-muted-foreground transition-transform motion-reduce:transition-none',
-            !open && '-rotate-90',
-          )}
-        />
-        <span className="grid min-w-0">
-          <span className="text-sm">{name}</span>
-          <span className="truncate text-xs text-muted-foreground">{hint}</span>
-        </span>
-        <span aria-hidden className="mx-1 min-w-6 flex-1 border-b border-dotted border-border" />
-        <span
-          className={cn(
-            'shrink-0 text-xs',
-            summary ? 'font-medium text-foreground' : 'text-muted-foreground',
-          )}
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+          className="group flex w-full min-w-0 flex-1 items-baseline gap-2 rounded-control py-2 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         >
-          {summary ?? t('aiTiers.advanced.usesTier')}
-        </span>
-      </button>
+          <ChevronDown
+            aria-hidden
+            className={cn(
+              'size-3.5 shrink-0 self-center text-muted-foreground transition-transform motion-reduce:transition-none',
+              !open && '-rotate-90',
+            )}
+          />
+          <span className="grid min-w-0">
+            <span className="text-sm">{name}</span>
+            <span className="truncate text-xs text-muted-foreground">{hint}</span>
+          </span>
+          <span aria-hidden className="mx-1 min-w-6 flex-1 border-b border-dotted border-border" />
+          <span
+            className={cn(
+              'shrink-0 text-xs',
+              summary ? 'font-medium text-foreground' : 'text-muted-foreground',
+            )}
+          >
+            {summary ?? t('aiTiers.advanced.usesTier')}
+          </span>
+        </button>
+        {info}
+      </div>
       {open && (
         <div className="grid gap-2 pb-3 pl-5.5">
           <ModelRow name={name} choice={choice} disabled={disabled} onChange={onChange} />

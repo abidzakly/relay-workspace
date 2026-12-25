@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -9,6 +10,7 @@ import {
   type UsageWindow,
   type UsageWindowId,
 } from '@relay/shared';
+import { currentEnv } from './accountHome';
 
 /**
  * How much of each agent login's plan limit is left, read on the computer where the logins live.
@@ -30,7 +32,8 @@ const KEYCHAIN_SERVICE = 'Claude Code-credentials';
 
 let cached: { at: number; value: HostAgentUsage } | undefined;
 let inflight: Promise<HostAgentUsage> | undefined;
-let lastGoodClaude: ProbeUsage | undefined;
+/** The last good answer per Claude config folder ('' = the default login). */
+const lastGood = new Map<string, ProbeUsage>();
 
 type Json = Record<string, unknown>;
 const rec = (v: unknown): Json =>
@@ -55,12 +58,22 @@ interface ClaudeLogin {
   plan: string | null;
 }
 
+/**
+ * Claude Code names its Keychain item after the config folder when `CLAUDE_CONFIG_DIR` is set (`…-credentials-<hash>`,
+ * the first 8 hex of the folder's SHA-256), so each account's login is its own item.
+ */
+function keychainService(): string {
+  const dir = currentEnv().CLAUDE_CONFIG_DIR?.trim();
+  if (!dir) return KEYCHAIN_SERVICE;
+  return `${KEYCHAIN_SERVICE}-${createHash('sha256').update(dir).digest('hex').slice(0, 8)}`;
+}
+
 function keychainSecret(): Promise<string | null> {
   if (process.platform !== 'darwin') return Promise.resolve(null);
   return new Promise((resolve) => {
     execFile(
       'security',
-      ['find-generic-password', '-s', KEYCHAIN_SERVICE, '-w'],
+      ['find-generic-password', '-s', keychainService(), '-w'],
       { timeout: 10_000, maxBuffer: 64 * 1024 },
       (err, stdout) => resolve(err ? null : stdout.trim() || null),
     );
@@ -68,7 +81,7 @@ function keychainSecret(): Promise<string | null> {
 }
 
 function credentialsFile(): string | null {
-  const dir = process.env.CLAUDE_CONFIG_DIR?.trim() || join(homedir(), '.claude');
+  const dir = currentEnv().CLAUDE_CONFIG_DIR?.trim() || join(homedir(), '.claude');
   try {
     return readFileSync(join(dir, '.credentials.json'), 'utf8');
   } catch {
@@ -117,7 +130,9 @@ export function parseClaudeUsage(body: unknown): UsageWindow[] {
   return out;
 }
 
-async function claudeUsage(): Promise<ProbeUsage> {
+export async function claudeUsage(): Promise<ProbeUsage> {
+  const slot = currentEnv().CLAUDE_CONFIG_DIR?.trim() ?? '';
+  const lastGoodClaude = lastGood.get(slot);
   const login = parseClaudeCredentials((await keychainSecret()) ?? credentialsFile() ?? '');
   if (!login) return none('signed_out');
   if (login.expiresAt !== null && login.expiresAt <= Date.now()) {
@@ -137,13 +152,14 @@ async function claudeUsage(): Promise<ProbeUsage> {
     if (!res.ok) return lastGoodClaude ?? none('failed', 'error');
     const windows = parseClaudeUsage(await res.json());
     if (windows.length === 0) return lastGoodClaude ?? none('failed', 'error');
-    lastGoodClaude = {
+    const good: ProbeUsage = {
       state: 'ok',
       windows,
       asOf: new Date().toISOString(),
       ...(login.plan ? { plan: login.plan } : {}),
     };
-    return lastGoodClaude;
+    lastGood.set(slot, good);
+    return good;
   } catch {
     return lastGoodClaude ?? none('failed', 'error');
   }
@@ -151,7 +167,7 @@ async function claudeUsage(): Promise<ProbeUsage> {
 
 // ───────────────────────────── Codex ─────────────────────────────
 
-const codexHome = () => process.env.CODEX_HOME?.trim() || join(homedir(), '.codex');
+const codexHome = () => currentEnv().CODEX_HOME?.trim() || join(homedir(), '.codex');
 
 const childDirs = (dir: string): string[] => {
   try {
@@ -196,7 +212,7 @@ function newestCodexLogs(limit = 5): string[] {
 }
 
 /** The last 512 KB of a file: the latest `token_count` is near the end. */
-function tail(path: string, bytes = 512 * 1024): string {
+export function tail(path: string, bytes = 512 * 1024): string {
   const fd = openSync(path, 'r');
   try {
     const size = statSync(path).size;
@@ -265,7 +281,7 @@ export function parseCodexRateLimits(text: string, now = Date.now()): ProbeUsage
   return null;
 }
 
-function codexUsage(): ProbeUsage {
+export function codexUsage(): ProbeUsage {
   for (const path of newestCodexLogs()) {
     try {
       const u = parseCodexRateLimits(tail(path));

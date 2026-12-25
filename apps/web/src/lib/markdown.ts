@@ -1,6 +1,7 @@
 import DOMPurify from 'dompurify';
-import { Marked, type Tokens, type TokenizerAndRendererExtension } from 'marked';
+import { Marked, Renderer, type Tokens, type TokenizerAndRendererExtension } from 'marked';
 import type { MrRef } from '@relay/shared';
+import { i18n } from '@/i18n';
 import { SIZE_VALUE_RE, sizeAttrs } from './imageSize';
 
 /**
@@ -15,6 +16,8 @@ import { SIZE_VALUE_RE, sizeAttrs } from './imageSize';
  *     (`/api/mrs/:repo/uploads/…`, the CSP allows `img-src 'self'` only). Any other image becomes a plain link.
  *     GitLab's size block (`![x](url){width=300}`) becomes `width` / `height` on the image.
  *  5. `!123` (another MR of the same repo) links to its drawer; `@user` is highlighted. Both skip code.
+ *  6. A blockquote that opens with `[!KIND]` (GitHub's alerts plus Relay's chat callouts, see `CALLOUTS`) becomes a
+ *     callout box with its translated label. Every table sits in a `.md-table` box, so a page can let it scroll or widen.
  */
 
 /** What the text is about: lets `!123` and comment images resolve. Without it, both stay plain. */
@@ -24,6 +27,8 @@ export interface MarkdownContext {
   refs?: Readonly<Record<string, MrRef>>;
   /** Usernames that are "me" (their mentions are marked). */
   me?: readonly string[];
+  /** Raw HTML in the source shows as text (`List<String>` stays readable). For text people type in a chat. */
+  literalHtml?: boolean;
 }
 
 const escapeHtml = (s: string): string =>
@@ -49,6 +54,12 @@ export function uploadSrc(href: string, repo: string | undefined): string | null
   }
   if (!FILENAME_RE.test(name)) return null;
   return `/api/mrs/${repo}/uploads/${m[1]}/${encodeURIComponent(name)}`;
+}
+
+/** Our download path for a non-image GitLab upload of `repo` (any file, served as an attachment), or null. */
+export function uploadFileHref(href: string, repo: string | undefined): string | null {
+  const src = uploadSrc(href, repo);
+  return src ? `${src}/file` : null;
 }
 
 let ctx: MarkdownContext = {};
@@ -78,7 +89,14 @@ const mrRef: TokenizerAndRendererExtension = {
     if (!ctx.repo || !REPO_RE.test(ctx.repo)) return `!${iid}`;
     const state = ref && ref.state !== 'opened' ? ` (${escapeHtml(ref.state)})` : '';
     const title = ref ? ` title="${escapeHtml(ref.title)}"` : '';
-    return `<a class="mr-ref" href="/mrs/${ctx.repo}/${iid}"${title}>!${iid}${state}</a>`;
+    const tone = !ref
+      ? ''
+      : ref.state === 'merged'
+        ? ' mr-ref-merged'
+        : ref.state === 'closed'
+          ? ' mr-ref-closed'
+          : ' mr-ref-open';
+    return `<a class="mr-ref${tone}" href="/mrs/${ctx.repo}/${iid}"${title}>!${iid}${state}</a>`;
   },
 };
 
@@ -149,6 +167,43 @@ const sizedImage: TokenizerAndRendererExtension = {
   },
 };
 
+/**
+ * The callout kinds: GitHub's five alerts, and the ones Relay asks chat agents to use (`relayCalloutsInstruction` in
+ * `@relay/shared`). Anything else stays a plain blockquote.
+ */
+export const CALLOUTS = [
+  'decision',
+  'important',
+  'warning',
+  'action',
+  'result',
+  'note',
+  'tip',
+  'caution',
+] as const;
+export type CalloutKind = (typeof CALLOUTS)[number];
+const CALLOUT_SET = new Set<string>(CALLOUTS);
+/** `[!KIND]` at the start of a blockquote's first paragraph, with the rest of that line as an optional title. */
+const CALLOUT_HEAD = /^<p>\[!([A-Za-z]{2,12})\][ \t]*([\s\S]*?)[ \t]*(?:<br>\s*|(?=<\/p>))/;
+
+const baseRenderer = new Renderer();
+
+function renderBlockquote(this: Renderer, token: Tokens.Blockquote): string {
+  const body = this.parser.parse(token.tokens);
+  const m = CALLOUT_HEAD.exec(body);
+  const kind = m?.[1]!.toLowerCase();
+  if (!m || !kind || !CALLOUT_SET.has(kind)) return `<blockquote>\n${body}</blockquote>\n`;
+  const label = escapeHtml(i18n.t(`chatView.callout.${kind as CalloutKind}`));
+  // The title after the marker is already rendered (escaped) markdown text.
+  const title = m[2] ? ` <span class="callout-text">${m[2]}</span>` : '';
+  const rest = `<p>${body.slice(m[0].length)}`.replace(/^<p>\s*<\/p>\n?/, '');
+  return `<div class="callout callout-${kind}"><p class="callout-title">${label}${title}</p>\n${rest}</div>\n`;
+}
+
+function renderTable(this: Renderer, token: Tokens.Table): string {
+  return `<div class="md-table">${baseRenderer.table.call(this, token)}</div>\n`;
+}
+
 const marked = new Marked({
   gfm: true,
   breaks: true,
@@ -158,6 +213,11 @@ const marked = new Marked({
     image({ href, title, text }) {
       return renderImage(href, title, text);
     },
+    html({ text }) {
+      return ctx.literalHtml ? escapeHtml(text) : text;
+    },
+    blockquote: renderBlockquote,
+    table: renderTable,
   },
 });
 
@@ -192,7 +252,23 @@ const MR_HREF = /^\/mrs\/[a-z0-9-]+\/\d{1,7}$/;
 /** Only our proxy paths may be an image source. */
 const SAFE_SRC =
   /^\/api\/mrs\/(?:[a-z0-9-]+|~[1-9][0-9]{0,11})\/uploads\/[0-9a-f]{32}\/[\w.()%-]+$/;
-const CLASSES = new Set(['mr-ref', 'mention', 'mention-me', 'md-img']);
+/** Our download proxy for a comment's uploaded file. */
+const FILE_HREF =
+  /^\/api\/mrs\/(?:[a-z0-9-]+|~[1-9][0-9]{0,11})\/uploads\/[0-9a-f]{32}\/[\w.()%-]+\/file$/;
+const CLASSES = new Set([
+  'mr-ref',
+  'mr-ref-open',
+  'mr-ref-merged',
+  'mr-ref-closed',
+  'mention',
+  'mention-me',
+  'md-img',
+  'md-table',
+  'callout',
+  'callout-title',
+  'callout-text',
+  ...CALLOUTS.map((k) => `callout-${k}`),
+]);
 const FENCE_LANG = /^language-[a-z0-9+#.-]{1,24}$/i;
 
 let hooked = false;
@@ -215,6 +291,14 @@ function installHooks(): void {
     if (node.tagName === 'A') {
       const href = node.getAttribute('href')?.trim() ?? null;
       if (href !== null && MR_HREF.test(href)) return;
+      // A comment's uploaded file (`[notes.md](/uploads/…)`): downloaded through our proxy, as GitLab offers it.
+      const file = href !== null ? uploadFileHref(href, ctx.repo) : null;
+      if (file !== null && FILE_HREF.test(file)) {
+        node.setAttribute('href', file);
+        node.setAttribute('target', '_blank');
+        node.setAttribute('rel', 'noopener noreferrer nofollow');
+        return;
+      }
       if (href !== null && !SAFE_HREF.test(href)) node.removeAttribute('href');
       if (node.hasAttribute('href')) {
         node.setAttribute('target', '_blank');

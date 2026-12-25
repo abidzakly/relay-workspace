@@ -65,6 +65,65 @@ describe('ClaudeConversation', () => {
     t = setup();
   });
 
+  it('Chat mode runs read-only calls and refuses a change', async () => {
+    t.conv.write(JSON.stringify({ type: 'mode', mode: 'ask' }));
+    expect(t.sent.at(-1)).toMatchObject({
+      request: { subtype: 'set_permission_mode', mode: 'default' },
+    });
+    await t.feed({
+      type: 'control_request',
+      request_id: 'req-3',
+      request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'git log -3' } },
+    });
+    expect(replyTo(t.sent, 'req-3')).toMatchObject({ behavior: 'allow' });
+    await t.feed(askBash);
+    expect(replyTo(t.sent, 'req-2')).toMatchObject({ behavior: 'deny' });
+    expect(t.events.at(-1)).toMatchObject({
+      k: 'refused',
+      tool: 'Bash',
+      summary: 'git push',
+    });
+    expect(t.events.some((e) => e.k === 'ask')).toBe(false);
+  });
+
+  it('registers a PreToolUse hook before any message', () => {
+    expect(t.sent[0]).toMatchObject({
+      type: 'control_request',
+      request: {
+        subtype: 'initialize',
+        hooks: { PreToolUse: [{ matcher: '.*', hookCallbackIds: ['relay_ask_guard'] }] },
+      },
+    });
+  });
+
+  it('Chat mode refuses an allowlisted change in the hook, before the CLI allow rules', async () => {
+    const hook = (id: string, command: string) => ({
+      type: 'control_request',
+      request_id: id,
+      request: {
+        subtype: 'hook_callback',
+        callback_id: 'relay_ask_guard',
+        input: {
+          hook_event_name: 'PreToolUse',
+          tool_name: 'Bash',
+          tool_input: { command },
+        },
+      },
+    });
+    // Allow everything: the hook stays out of the way.
+    t.conv.write(JSON.stringify({ type: 'mode', mode: 'acceptEdits' }));
+    await t.feed(hook('h-1', 'pnpm build'));
+    expect(replyTo(t.sent, 'h-1')).toEqual({});
+    t.conv.write(JSON.stringify({ type: 'mode', mode: 'ask' }));
+    await t.feed(hook('h-2', 'git status'));
+    expect(replyTo(t.sent, 'h-2')).toEqual({});
+    await t.feed(hook('h-3', 'pnpm build'));
+    expect(replyTo(t.sent, 'h-3')).toMatchObject({
+      hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny' },
+    });
+    expect(t.events.at(-1)).toMatchObject({ k: 'refused', tool: 'Bash', summary: 'pnpm build' });
+  });
+
   it('never answers a permission request on its own', async () => {
     await t.feed(askBash);
     expect(replyTo(t.sent, 'req-2')).toBeUndefined();
@@ -75,7 +134,7 @@ describe('ClaudeConversation', () => {
       detail: 'git push',
       canRemember: true,
     });
-    expect(t.statuses.at(-1)).toEqual({ working: false, waiting: true });
+    expect(t.statuses.at(-1)).toEqual({ working: false, waiting: true, asking: true });
   });
 
   it('approving a plan allows file edits and reports the new mode', async () => {
@@ -177,7 +236,7 @@ describe('ClaudeConversation', () => {
 
   it('turns a prompt and its turn into events and status', async () => {
     t.conv.write(JSON.stringify({ type: 'prompt', text: 'hi' }));
-    expect(t.statuses.at(-1)).toEqual({ working: true, waiting: false });
+    expect(t.statuses.at(-1)).toEqual({ working: true, waiting: false, asking: false });
     await t.feed({
       type: 'assistant',
       message: {
@@ -216,7 +275,7 @@ describe('ClaudeConversation', () => {
       { k: 'tool_done', id: 't1', ok: true, output: 'code' },
       { k: 'turn', outcome: 'done' },
     ]);
-    expect(t.statuses.at(-1)).toEqual({ working: false, waiting: true });
+    expect(t.statuses.at(-1)).toEqual({ working: false, waiting: true, asking: false });
   });
 
   it('reports an interrupted turn as stopped, and closes its open decisions', async () => {
@@ -244,6 +303,31 @@ describe('ClaudeConversation', () => {
       behavior: 'allow',
       updatedInput: { questions, answers: { 'Which?': 'A' } },
     });
+    expect(t.events.at(-1)).toMatchObject({
+      k: 'ask_done',
+      id: 'q',
+      outcome: 'answered',
+      answers: { 'Which?': 'A' },
+    });
+  });
+
+  it('marks the recommended option of a question', async () => {
+    const questions = [
+      {
+        question: 'Which?',
+        options: [{ label: 'A (Recommended)', description: 'first' }, { label: 'B' }],
+      },
+    ];
+    await t.feed({
+      type: 'control_request',
+      request_id: 'q',
+      request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input: { questions } },
+    });
+    const ask = t.events.find((e) => e.k === 'ask');
+    expect(ask?.k === 'ask' && ask.questions[0]?.options).toEqual([
+      { label: 'A (Recommended)', description: 'first', recommended: true },
+      { label: 'B', description: null },
+    ]);
   });
 });
 

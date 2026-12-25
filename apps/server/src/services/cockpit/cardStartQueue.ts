@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
-import type { AgentKind, CardStartAttachment, QueuedCardStart } from '@relay/shared';
+import type {
+  AgentKind,
+  CardStartAttachment,
+  FigmaLink,
+  NotionDocLink,
+  QueuedCardStart,
+} from '@relay/shared';
 import type { AppDb } from '../../db';
 import { cardStartQueue } from '../../db/schema';
 import type { EventBus } from '../../sync/eventBus';
@@ -29,8 +35,11 @@ interface Payload {
   branchName?: string;
   extraPrompt?: string;
   figmaUrl?: string;
+  figmaLinks?: FigmaLink[];
+  notionDocs?: NotionDocLink[];
   attachments?: CardStartAttachment[];
   figmaWrite?: boolean;
+  grill?: boolean;
 }
 
 export interface EnqueueInput extends Payload {
@@ -266,8 +275,11 @@ export class CardStartQueueService {
         ...(p.branchName ? { branchName: p.branchName } : {}),
         ...(p.extraPrompt ? { extraPrompt: p.extraPrompt } : {}),
         ...(p.figmaUrl ? { figmaUrl: p.figmaUrl } : {}),
-        ...(p.figmaWrite ? { figmaWrite: true } : {}),
+        ...(p.figmaLinks?.length ? { figmaLinks: p.figmaLinks } : {}),
+        ...(p.notionDocs?.length ? { notionDocs: p.notionDocs } : {}),
         ...(p.attachments?.length ? { attachments: p.attachments } : {}),
+        ...(p.figmaWrite ? { figmaWrite: true } : {}),
+        ...(p.grill ? { grill: true } : {}),
       });
       // The files are with the agent now; they need not stay in the DB.
       set({

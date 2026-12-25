@@ -17,8 +17,25 @@ const NOTION_REVOKE_URL = 'https://api.notion.com/v1/oauth/revoke';
 /** Read-only calendar; Drive only sees the files and folders Relay itself creates (`drive.file`, no Google review). */
 export const GOOGLE_FEATURE_SCOPES: Record<GoogleFeature, string> = {
   calendar: 'https://www.googleapis.com/auth/calendar.events.readonly',
+  calendarWrite: 'https://www.googleapis.com/auth/calendar.events',
+  // The people you e-mailed ("Other contacts"); asked together with CONTACTS_MORE_SCOPES.
+  contacts: 'https://www.googleapis.com/auth/contacts.other.readonly',
+  // Busy times only (no titles), of the calendars your company shares with you: guests, for "Find a time".
+  freebusy: 'https://www.googleapis.com/auth/calendar.freebusy',
+  // Your Meet calls' records and transcripts (read-only), for a follow-up from the transcript.
+  transcripts: 'https://www.googleapis.com/auth/meetings.space.readonly',
   drive: 'https://www.googleapis.com/auth/drive.file',
+  meet: 'https://www.googleapis.com/auth/meetings.space.created',
 };
+/** Makes Google Meet rooms (Meet API `spaces.create`): only the rooms Relay creates, nothing else of Meet. */
+export const MEET_SCOPE = GOOGLE_FEATURE_SCOPES.meet;
+/** Adds and changes events: only asked for an extra calendar account you let Relay save meetings to. */
+export const CALENDAR_WRITE_SCOPE = GOOGLE_FEATURE_SCOPES.calendarWrite;
+/** With `contacts`: your saved contacts, and the company directory (Workspace accounts; a personal one has none). */
+export const CONTACTS_MORE_SCOPES = [
+  'https://www.googleapis.com/auth/contacts.readonly',
+  'https://www.googleapis.com/auth/directory.readonly',
+];
 /** Lists the calendars (names and ids only), so they are picked instead of typed. */
 export const CALENDAR_LIST_SCOPE = 'https://www.googleapis.com/auth/calendar.calendarlist.readonly';
 const GOOGLE_BASE_SCOPES = ['openid', 'email'];
@@ -90,7 +107,7 @@ function gitlabBase(ctx: ProviderContext): string {
 export function authorizeUrl(
   provider: OAuthProvider,
   ctx: ProviderContext,
-  o: { state: string; challenge: string; scopes: string[] },
+  o: { state: string; challenge: string; scopes: string[]; prompt?: string; loginHint?: string },
 ): string {
   const common = {
     client_id: ctx.client.clientId,
@@ -106,8 +123,9 @@ export function authorizeUrl(
       code_challenge_method: 'S256',
       // A refresh token every time: Relay keeps working after the browser tab is gone.
       access_type: 'offline',
-      prompt: 'consent',
+      prompt: o.prompt ?? 'consent',
       include_granted_scopes: 'true',
+      ...(o.loginHint ? { login_hint: o.loginHint } : {}),
     });
     return `${GOOGLE_AUTH_URL}?${q.toString()}`;
   }
