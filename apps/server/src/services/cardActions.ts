@@ -1,7 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto';
 import {
+  needsStatusReason,
   normalizeName,
   statusGroupTest,
+  statusReasonComment,
   type AuditEntry,
   type BulkFailure,
   type BulkReadyKind,
@@ -82,7 +84,7 @@ export class CardActionError extends ActionError {
 /** The subset of `NotionService` this class needs (keeps the dependency explicit). */
 export type CardNotionPort = Pick<
   NotionService,
-  'readPageStatus' | 'resolveStatusOption' | 'statusProperty' | 'setPageStatus'
+  'readPageStatus' | 'resolveStatusOption' | 'statusProperty' | 'setPageStatus' | 'addPageComment'
 >;
 
 export interface CardActionsDeps {
@@ -244,6 +246,11 @@ export class CardActions {
     }
   }
 
+  /** `to` is one of `notion.reasonStatuses`: the change needs a reason. */
+  private needsReason(to: string): boolean {
+    return needsStatusReason(to, this.d.config.getGlobal().notion.reasonStatuses);
+  }
+
   private changed(cardId: string): void {
     try {
       this.d.bus?.emit({ type: 'cards.changed', cardIds: [cardId] });
@@ -309,12 +316,13 @@ export class CardActions {
       dryRun: this.d.config.isDryRun(),
       ruleId,
       warnings,
+      reasonRequired: this.needsReason(to),
     };
   }
 
   /** Step 2: `PATCH /api/cards/:id/status`. Needs the token from `previewStatus` for this exact change. */
   async setStatus(rawId: string, req: CardStatusRequest): Promise<CardStatusResult> {
-    return this.write(rawId, req.status, req.confirmToken, null);
+    return this.write(rawId, req.status, req.confirmToken, null, req.reason);
   }
 
   /**
@@ -422,9 +430,19 @@ export class CardActions {
     requested: string,
     confirmToken: string,
     ruleId: string | null,
+    rawReason?: string,
   ): Promise<CardStatusResult> {
     const { id } = this.cachedCard(rawId);
     const to = this.canonicalStatus(requested);
+    // Only statuses that need one keep a reason; checked before anything is read or the token is spent.
+    const reason = this.needsReason(to) ? rawReason?.trim() || null : null;
+    if (this.needsReason(to) && !reason) {
+      throw new CardActionError(
+        400,
+        'reason_required',
+        `Moving a card to "${to}" needs a reason. Type why in the confirm dialog.`,
+      );
+    }
     if (this.writing.has(id)) {
       throw new CardActionError(409, 'write_in_progress', 'A change to this card is in progress');
     }
@@ -445,7 +463,9 @@ export class CardActions {
       }
       const target = await this.resolveTarget(to);
 
-      const out = await this.guarded(id, before, target, { action: 'card.status', ruleId });
+      // The reason goes on the card first: if Notion refuses the comment, the status stays as it was.
+      if (reason && !this.d.config.isDryRun()) await this.postReason(id, target.name, reason);
+      const out = await this.guarded(id, before, target, { action: 'card.status', ruleId, reason });
       return {
         dryRun: out.dryRun,
         auditId: out.auditId,
@@ -454,9 +474,25 @@ export class CardActions {
         after: out.after,
         undoable: out.undoable,
         ruleId,
+        reason,
       };
     } finally {
       this.writing.delete(id);
+    }
+  }
+
+  private async postReason(cardId: string, status: string, reason: string): Promise<void> {
+    try {
+      await this.d.notion.addPageComment(cardId, statusReasonComment(status, reason));
+    } catch (e) {
+      if (e instanceof NotionApiError && e.kind === 'forbidden') {
+        throw new CardActionError(
+          502,
+          'notion_comment_forbidden',
+          'Relay\'s Notion connection cannot add comments, so the reason could not be posted and the status was not changed. Turn on "Insert comments" for the integration in Notion.',
+        );
+      }
+      return mapNotionError(e);
     }
   }
 
@@ -487,6 +523,8 @@ export class CardActions {
     o: {
       action: 'card.status' | 'card.bulkReady.item' | 'undo';
       ruleId?: string | null;
+      /** Why the card moves (a status in `notion.reasonStatuses`): kept in the audit row. */
+      reason?: string | null;
       undoOf?: number;
       batchId?: string;
       /** A dry-run release stays simulated if the setting has gone off since. */
@@ -518,6 +556,7 @@ export class CardActions {
             optionId: target.optionId,
             lastEditedAt: null,
             ...(o.ruleId ? { ruleId: o.ruleId } : {}),
+            ...(o.reason ? { reason: o.reason } : {}),
           },
           reversible: o.action === 'card.status',
           ...(o.undoOf !== undefined ? { undoOf: o.undoOf } : {}),
@@ -529,6 +568,7 @@ export class CardActions {
             optionId: live?.optionId ?? target.optionId,
             lastEditedAt: live?.lastEditedAt ?? null,
             ...(o.ruleId ? { ruleId: o.ruleId } : {}),
+            ...(o.reason ? { reason: o.reason } : {}),
           }),
           run: () => this.setOnNotion(cardId, target),
         },
@@ -831,7 +871,7 @@ export class CardActions {
   async applyFix(req: SyncFixRequest): Promise<CardStatusResult> {
     const { fix } = this.findFix(req);
     if (fix.type !== 'set_card_status') throw new Error('unreachable');
-    return this.write(fix.cardId, fix.to, req.confirmToken, req.ruleId);
+    return this.write(fix.cardId, fix.to, req.confirmToken, req.ruleId, req.reason);
   }
 
   // ───────────── undo ─────────────

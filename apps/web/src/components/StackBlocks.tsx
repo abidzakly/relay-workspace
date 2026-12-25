@@ -91,7 +91,7 @@ export function StackBlocks({ d }: { d: MrDetail }) {
                   initial="hidden"
                   animate="shown"
                   exit="gone"
-                  transition={{ layout: SPRING.wobble }}
+                  transition={{ layout: SPRING.settle }}
                 >
                   {node.iid === null || here ? (
                     <div className={block} aria-current={here ? 'true' : undefined}>

@@ -14,6 +14,8 @@ import {
 } from '@/lib/cockpitApi';
 import { useRepos } from '@/lib/settingsApi';
 import { RepoMark, RepoMarkPicker } from '@/components/RepoMark';
+import { AgentReachBlock } from './AgentReachBlock';
+import { ChatFoldersBlock } from './ChatFoldersBlock';
 import { ErrorAlert, SectionCard } from './SectionCard';
 import { WorkspaceBranchPicker } from './WorkspaceBranchPicker';
 import { sameGitRemote, workspaceName } from './workspaceForm';
@@ -223,6 +225,8 @@ export function WorkspacesCard() {
         </div>
       </form>
       <ErrorAlert error={add.error ?? pick.error ?? remove.error ?? list.error} />
+      <ChatFoldersBlock />
+      <AgentReachBlock />
     </SectionCard>
   );
 }

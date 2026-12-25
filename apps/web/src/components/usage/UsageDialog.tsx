@@ -16,7 +16,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Spinner } from '@/components/loading';
+import { LoadingBlock, SkeletonRows } from '@/components/loading';
 import { describeError } from '@/lib/api';
 import { useAiStatus, useAiUsage, useRefreshAiUsage } from '@/lib/cockpitApi';
 import { useNow } from '@/lib/useNow';
@@ -62,10 +62,7 @@ export function UsageDialog() {
         </DialogHeader>
 
         {usage.isPending ? (
-          <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-            <Spinner className="size-4" aria-hidden="true" />
-            {t('usage.loading')}
-          </p>
+          <LoadingBlock label={t('usage.loading')} skeleton={<SkeletonRows count={3} />} />
         ) : usage.isError ? (
           <p className="text-sm text-destructive" role="alert">
             {t('usage.loadError', { error: describeError(usage.error) })}

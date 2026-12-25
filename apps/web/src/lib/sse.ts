@@ -56,7 +56,7 @@ export type Invalidation = readonly QueryKey[] | 'all';
  *  build.upload    builds view (the answer carries the bytes sent so far)
  *  gamification.changed  the level panel
  *  notification, notifications.changed  the notification center
- *  release.done, mr.activity, job.log, ping: nothing to refetch (log lines have their own stream; toasts are a UI concern)
+ *  release.done, jarvis.report, mr.activity, job.log, ping: nothing to refetch (log lines have their own stream; toasts are a UI concern)
  *
  *  Notification center: each row's actions are derived from MRs, cards, links, health, jobs, sessions and settings,
  *  so a change to any of them refreshes it. That is how "Merge now" disappears the moment the MR is merged.
@@ -128,6 +128,9 @@ export function invalidationsFor(event: AppEvent): Invalidation {
       ];
     case 'build.upload':
       return [FUTURE.builds];
+    case 'ci.pipeline.changed':
+    case 'promote.changed':
+      return [['ci', event.repoId]];
     case 'gamification.changed':
       return [gamificationKeys.root];
     case 'reviews.changed':
@@ -136,6 +139,15 @@ export function invalidationsFor(event: AppEvent): Invalidation {
       return [calendarKeys.root];
     case 'cockpit.changed':
       return [['cockpit', event.what], notificationKeys.root];
+    case 'ai.accounts.changed':
+      return [['ai', 'accounts']];
+    case 'ai.account.switched':
+      return [
+        ['ai', 'accounts'],
+        ['cockpit', 'sessions'],
+      ];
+    case 'ai.account.ask':
+      return [['ai', 'accounts']];
     case 'testbench.changed':
       return [
         ['test-bench', event.repoId, event.branch],
@@ -146,9 +158,11 @@ export function invalidationsFor(event: AppEvent): Invalidation {
     case 'notifications.changed':
       return [notificationKeys.root];
     case 'release.done':
+    case 'jarvis.report': // spoken by one tab (`voice/reportQueue.ts`); the notification event carries the data
     case 'mr.activity': // `mrs.changed` carries the cache change
     case 'job.log':
     case 'card.start.progress':
+    case 'meeting.ai.progress':
     case 'ping':
       return [];
     default: {

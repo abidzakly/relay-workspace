@@ -59,14 +59,26 @@ export const testFindings = sqliteTable(
     title: text('title').notNull(),
     severity: text('severity').notNull(),
     acKey: text('ac_key'),
+    /** Free context about the finding, shown under its title. */
+    description: text('description').notNull().default(''),
     steps: text('steps').notNull().default(''),
     expected: text('expected').notNull().default(''),
     actual: text('actual').notNull().default(''),
     screenshotPath: text('screenshot_path'),
+    /** JSON `FindingImage[]`: images attached by the tester (files in `<DATA_DIR>/testbench-findings/<id>/`). */
+    images: text('images').notNull().default('[]'),
+    /** JSON `FigmaLink[]`: labelled Figma node links, mentionable in the text as `@figma:<label>`. */
+    figma: text('figma').notNull().default('[]'),
     source: text('source').notNull(),
     status: text('status').notNull(),
     runId: text('run_id'),
     fixCommitSha: text('fix_commit_sha'),
+    /** The fixed finding whose retest failed and led to this one (a follow-up). */
+    parentId: text('parent_id'),
+    /** The Cockpit session it was logged or closed from (a proposal applied there). */
+    originSession: text('origin_session'),
+    /** Why it was closed (won't fix / verified), as written when it was closed from a Cockpit session. */
+    closeNote: text('close_note').notNull().default(''),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
   },

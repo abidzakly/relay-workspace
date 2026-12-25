@@ -32,7 +32,8 @@ import type { NormalizedEvent } from './webhookEvents';
  * Turns qualifying events into notifications. Webhook deliveries are qualified by the pure rules in
  * `notificationRules.ts`; "mismatch detected" comes from the Sync Health report after each sync.
  *
- *   qualify -> per-event toggle (Settings) -> dedupe -> bus `notification` event + every configured channel
+ *   qualify -> Jarvis hears it (its own switches) -> per-event toggle (Settings) -> dedupe
+ *           -> bus `notification` event + every configured channel
  *
  * Nothing here writes to GitLab or Notion, and nothing throws into its callers (the webhook processor and the
  * event bus): failures are logged by name only. Notification text never contains a secret.
@@ -48,6 +49,11 @@ export interface NotifierDeps {
   now?: () => number;
   /** A mismatch must persist this long before it notifies (a card edit about to be followed by its MR must not ping). */
   mismatchSettleMs?: number;
+  /**
+   * Jarvis's background reports: hears every qualified candidate BEFORE the notification toggles and the dedupe, so
+   * its own switches (Settings → Jarvis) decide what it says. Absent = no reports.
+   */
+  jarvis?: { hear(c: Candidate): void };
 }
 
 /** In-memory "same notification inside its window" guard. Bounded; expired keys are dropped as it grows. */
@@ -142,17 +148,10 @@ export class Notifier {
         ev,
       );
       this.emitActivity(repoId, ev, base);
-      if (cfg.notifications.events.length === 0) return;
+      if (cfg.notifications.events.length === 0 && !this.d.jarvis) return;
       const ctx = { ...base, ignoreOwn: cfg.notifications.ignoreOwn };
       const enabled = new Set<string>(cfg.notifications.events);
-      for (const c of qualifyWebhook(ev, ctx)) {
-        if (!enabled.has(c.event)) continue;
-        if (!this.dedupe.claim(c.key, c.ttlMs)) {
-          this.d.log.debug({ event: c.event }, 'notification deduplicated');
-          continue;
-        }
-        this.dispatch(c);
-      }
+      for (const c of qualifyWebhook(ev, ctx)) this.offer(c, enabled);
     } catch (e) {
       this.d.log.error({ err: (e as Error).name }, 'notification qualification failed');
     }
@@ -208,7 +207,11 @@ export class Notifier {
             .get()?.n ?? 0;
         repliesToExisting = n > 0;
       }
-    } else if (ev.kind === 'pipeline' && ev.status === 'failed' && !ev.tag) {
+    } else if (
+      ev.kind === 'pipeline' &&
+      (ev.status === 'failed' || ev.status === 'success') &&
+      !ev.tag
+    ) {
       const open = ['opened', 'locked'];
       const byIid = ev.mrIid;
       const byRef = ev.ref;
@@ -238,9 +241,7 @@ export class Notifier {
   notifyUploaded(input: Parameters<typeof uploadedCandidate>[0]): void {
     if (this.closed) return;
     try {
-      if (!this.d.config.getGlobalStored().notifications.events.includes('buildDone')) return;
-      const candidate = uploadedCandidate(input);
-      if (this.dedupe.claim(candidate.key, candidate.ttlMs)) this.dispatch(candidate);
+      this.offer(uploadedCandidate(input), this.enabled());
     } catch (e) {
       this.d.log.error({ err: (e as Error).name }, 'upload notification failed');
     }
@@ -255,8 +256,7 @@ export class Notifier {
   notifyCockpit(candidate: Candidate): void {
     if (this.closed) return;
     try {
-      if (!this.d.config.getGlobalStored().notifications.events.includes(candidate.event)) return;
-      if (this.dedupe.claim(candidate.key, candidate.ttlMs)) this.dispatch(candidate);
+      this.offer(candidate, this.enabled());
     } catch (e) {
       this.d.log.error({ err: (e as Error).name }, 'cockpit notification failed');
     }
@@ -268,10 +268,8 @@ export class Notifier {
   notifyKpi(candidates: readonly Candidate[]): void {
     if (this.closed) return;
     try {
-      const enabled = new Set<string>(this.d.config.getGlobalStored().notifications.events);
-      for (const c of candidates) {
-        if (enabled.has(c.event) && this.dedupe.claim(c.key, c.ttlMs)) this.dispatch(c);
-      }
+      const enabled = this.enabled();
+      for (const c of candidates) this.offer(c, enabled);
     } catch (e) {
       this.d.log.error({ err: (e as Error).name }, 'KPI notification failed');
     }
@@ -362,10 +360,15 @@ export class Notifier {
     if (fresh.length === 0) return;
 
     const repoName = (id: string) => repos.find((r) => r.id === id)?.name ?? id;
+    // Mismatch findings are only tracked while their toggle is on (above): Jarvis hears the ones that are sent.
+    const send = (c: Candidate) => {
+      this.hear(c);
+      this.dispatch(c);
+    };
     if (fresh.length > MISMATCH_MAX_INDIVIDUAL) {
-      this.dispatch(mismatchSummary(fresh.length));
+      send(mismatchSummary(fresh.length));
     } else {
-      for (const v of fresh) this.dispatch(mismatchCandidate(v, repoName));
+      for (const v of fresh) send(mismatchCandidate(v, repoName));
     }
   }
 
@@ -403,6 +406,30 @@ export class Notifier {
 
   // ───────────────────────────── delivery ─────────────────────────────
 
+  private enabled(): ReadonlySet<string> {
+    return new Set<string>(this.d.config.getGlobalStored().notifications.events);
+  }
+
+  /** Every qualified candidate: Jarvis hears it first, then the toggle and the dedupe decide whether it is sent. */
+  private offer(c: Candidate, enabled: ReadonlySet<string>): void {
+    this.hear(c);
+    if (!enabled.has(c.event)) return;
+    if (!this.dedupe.claim(c.key, c.ttlMs)) {
+      this.d.log.debug({ event: c.event }, 'notification deduplicated');
+      return;
+    }
+    this.dispatch(c);
+  }
+
+  /** Jarvis's reports must never cost a notification. */
+  private hear(c: Candidate): void {
+    try {
+      this.d.jarvis?.hear(c);
+    } catch (e) {
+      this.d.log.error({ err: (e as Error).name }, 'jarvis report failed');
+    }
+  }
+
   private dispatch(c: Candidate): void {
     const parsed = PushPayloadSchema.safeParse({
       v: PUSH_PAYLOAD_VERSION,
@@ -428,6 +455,7 @@ export class Notifier {
       body: payload.body,
       repoId: payload.repoId,
       url: payload.url,
+      tag: payload.tag,
     });
     for (const ch of this.d.channels) {
       if (!ch.isConfigured()) continue;

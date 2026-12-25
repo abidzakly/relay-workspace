@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { GlassSync } from '@/components/liquid/GlassSync';
 import { inkBleed, rememberInkOrigin } from '@/lib/inkBleed';
 import { applyLiteAttr } from '@/lib/lightweight';
 import { skyPhase } from '@/lib/daypart';
@@ -47,5 +48,6 @@ export function ThemeSync() {
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
   }, []);
-  return null;
+  // Every glass surface's light rim and, on Chromium, its lens.
+  return <GlassSync />;
 }

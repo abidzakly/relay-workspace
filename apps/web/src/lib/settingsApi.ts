@@ -8,6 +8,8 @@ import {
   type RepoConfigPublic,
 } from '@relay/shared';
 import { ApiError, del, get, patch, post, put, type ApiIssue } from './api';
+import { i18n } from '@/i18n';
+import { connectionTested, onDone } from './actionToasts';
 
 export const keys = {
   settings: ['settings'] as const,
@@ -101,6 +103,7 @@ export function useSaveGlobal() {
       if (!parsed.success) throw validationError(parsed.error.issues);
       return (await put<SettingsResponse>('/api/settings', body)).settings;
     },
+    meta: { successToast: 'toast.saved' },
     onSuccess: (settings) => {
       qc.setQueryData(keys.settings, settings);
       // The key path may have changed.
@@ -127,6 +130,7 @@ export function useSaveRepo() {
           : await put<RepoResponse>(`/api/repos/${encodeURIComponent(args.id)}`, args.body);
       return res.repo;
     },
+    meta: { successToast: 'toast.saved' },
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.repos }),
   });
 }
@@ -139,6 +143,11 @@ export function useSetRepoEnabled() {
       patch<RepoResponse>(`/api/repos/${encodeURIComponent(args.id)}/enabled`, {
         enabled: args.enabled,
       }),
+    meta: {
+      successToast: onDone<unknown, { enabled: boolean }>((_r, v) =>
+        i18n.t(v.enabled ? 'toast.actions.repoOnBoard' : 'toast.actions.repoOffBoard'),
+      ),
+    },
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.repos }),
   });
 }
@@ -147,6 +156,7 @@ export function useDeleteRepo() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => del<void>(`/api/repos/${encodeURIComponent(id)}`),
+    meta: { successToast: 'toast.actions.repoDeleted' },
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.repos }),
   });
 }
@@ -156,16 +166,19 @@ export function useTestRepo() {
   return useMutation({
     mutationFn: (id: string) =>
       post<ConnectionTestResult>(`/api/repos/${encodeURIComponent(id)}/test`),
+    meta: { successToast: connectionTested },
   });
 }
 export function useTestNotion() {
   return useMutation({
     mutationFn: () => post<ConnectionTestResult>('/api/settings/test-notion'),
+    meta: { successToast: connectionTested },
   });
 }
 export function useTestDrive() {
   return useMutation({
     mutationFn: (folderId?: string) =>
       post<ConnectionTestResult>('/api/settings/test-drive', folderId ? { folderId } : undefined),
+    meta: { successToast: connectionTested },
   });
 }

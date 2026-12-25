@@ -22,6 +22,8 @@ import {
 } from '@relay/shared';
 import { ApiError, get, post } from './api';
 import { useFallbackPollMs } from './sseState';
+import { i18n } from '@/i18n';
+import { unlessDryRun } from './actionToasts';
 
 /** Route state on an MR deep link: the drawer opens its merge dialog, if the gate allows. Merging still needs Confirm. */
 export const MR_OPEN_MERGE_STATE = { openMerge: true } as const;
@@ -45,7 +47,7 @@ export const mrKeys = {
 };
 
 /** Read-only, from the server's local cache. Push-driven (SSE); polls only while the stream is down. */
-export function useMrInbox(f: InboxFilters) {
+export function useMrInbox(f: InboxFilters, opts: { enabled?: boolean } = {}) {
   const pollMs = useFallbackPollMs();
   const qs = new URLSearchParams({ state: f.state });
   if (f.repo) qs.set('repo', f.repo);
@@ -54,6 +56,7 @@ export function useMrInbox(f: InboxFilters) {
     queryKey: mrKeys.inbox(f),
     queryFn: ({ signal }) => get<MrInbox>(`/api/mrs?${qs.toString()}`, { signal }),
     refetchInterval: pollMs,
+    enabled: opts.enabled ?? true,
   });
 }
 
@@ -244,6 +247,7 @@ export function useDeleteNote(repo: string, iid: number) {
   return useMutation<MrNoteChangeResult, Error, { discussionId: string; noteId: number }, Snapshot>(
     {
       mutationFn: (v) => post<MrNoteChangeResult>(`${mrPath(repo, iid)}/note/delete`, v),
+      meta: { successToast: unlessDryRun(() => i18n.t('toast.actions.noteDeleted')) },
       onMutate: async (v) => {
         await qc.cancelQueries({ queryKey: key });
         const previous = qc.getQueryData<MrDetail>(key);
@@ -352,6 +356,11 @@ export function useUndo(repo: string, iid: number) {
 export function useMerge(repo: string, iid: number) {
   const qc = useQueryClient();
   return useMutation<MrMergeResult, Error, void>({
+    meta: {
+      successToast: unlessDryRun<MrMergeResult>((r) =>
+        i18n.t(r.merged ? 'toast.actions.merged' : 'toast.actions.mergeSent'),
+      ),
+    },
     mutationFn: () => post<MrMergeResult>(`${mrPath(repo, iid)}/merge`),
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: mrKeys.detail(repo, iid) });

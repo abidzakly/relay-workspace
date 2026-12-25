@@ -1,7 +1,7 @@
 import { useUiStore, type LogView, type LogViewPage, type VisualPage } from '@/store/ui';
 
 /** Release and Builds keep their visuals when the "other pages" switch is off: their start gestures live there. */
-const OWN_SWITCH_ONLY: ReadonlySet<VisualPage> = new Set(['builds', 'release']);
+const OWN_SWITCH_ONLY: ReadonlySet<VisualPage> = new Set(['builds', 'release', 'pipelines']);
 
 /** Whether this page shows its visual (Settings, Page visuals). New pages default to on. Lightweight mode hides all. */
 export function useVisual(page: VisualPage): boolean {

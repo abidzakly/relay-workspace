@@ -1,22 +1,29 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   BaseSuggestResult,
   CardContentPreview,
   StackSuggestResult,
+  MrOrderResult,
   CardStartAttachment,
   ExplainThreadChatResult,
   ExplainThreadResult,
+  ThreadChatState,
   MrChatMessage,
+  ChatFileRef,
   QueuedCardStart,
   SessionStackLink,
   AgentKind,
   CardStartStage,
   CardStartStatus,
+  FigmaLink,
+  NotionDocLink,
 } from '@relay/shared';
 import { useEffect, useState } from 'react';
 import { getEventStream } from './sse';
 import { del, get, post } from './api';
 import { sessionKeys } from './sessionApi';
+import { i18n } from '@/i18n';
+import { onDone } from './actionToasts';
 
 /** Cockpit: attention inbox, integrity gate, card start; agent sessions from reviewer threads. */
 export interface AttentionItem {
@@ -77,6 +84,13 @@ export function useStackSuggest() {
   });
 }
 
+/** MR inbox "Merge order": the AI's suggested order to merge one repo's open MRs. Read-only. */
+export function useMrOrder() {
+  return useMutation<MrOrderResult, Error, { repoId: string; fresh?: boolean }>({
+    mutationFn: (b) => post('/api/cockpit/mr-order', b),
+  });
+}
+
 export function useBaseSuggest() {
   return useMutation<BaseSuggestResult, Error, { cardId: string; workspaceId: string }>({
     mutationFn: (b) => post('/api/cockpit/base-suggest', b),
@@ -92,20 +106,94 @@ interface ThreadExplainInput {
   model?: string;
 }
 
-/** "Ask AI" on a reviewer's thread: checks the comment against the MR's commits and changes. */
-export function useThreadExplain() {
-  return useMutation<ExplainThreadResult, Error, ThreadExplainInput & { context?: string }>({
-    mutationFn: (b) => post('/api/cockpit/thread-explain', b),
+type ThreadIds = Pick<ThreadExplainInput, 'repoId' | 'iid' | 'discussionId'>;
+
+const threadChatKey = (k: ThreadIds) => ['threadChat', k.repoId, k.iid, k.discussionId] as const;
+
+/** The thread's saved "Ask AI" conversation (null = none yet), so reopening shows the same answers. */
+export function useThreadChatState(k: ThreadIds) {
+  return useQuery({
+    queryKey: threadChatKey(k),
+    queryFn: ({ signal }) =>
+      get<{ saved: ThreadChatState | null }>(
+        `/api/cockpit/thread-chat?${new URLSearchParams({
+          repoId: k.repoId,
+          iid: String(k.iid),
+          discussionId: k.discussionId,
+        }).toString()}`,
+        { signal },
+      ).then((r) => r.saved),
+    staleTime: 60_000,
   });
 }
 
-/** A follow-up in a thread's "Ask AI" chat: the server keeps nothing, so the history goes along each time. */
-export function useThreadChat() {
+/**
+ * The saved "Ask AI" verdict of each of these threads (null = not checked yet), read like `useThreadChatState` and
+ * kept in the same cache, so a check made in a thread's panel shows here at once.
+ */
+export function useThreadVerdicts(repoId: string, iid: number, discussionIds: readonly string[]) {
+  return useQueries({
+    queries: discussionIds.map((discussionId) => {
+      const k = { repoId, iid, discussionId };
+      return {
+        queryKey: threadChatKey(k),
+        queryFn: ({ signal }: { signal: AbortSignal }) =>
+          get<{ saved: ThreadChatState | null }>(
+            `/api/cockpit/thread-chat?${new URLSearchParams({
+              repoId,
+              iid: String(iid),
+              discussionId,
+            }).toString()}`,
+            { signal },
+          ).then((r) => r.saved),
+        staleTime: 60_000,
+      };
+    }),
+    combine: (results) => ({
+      loading: results.some((r) => r.isLoading),
+      verdicts: new Map(
+        discussionIds.map((id, i) => [id, results[i]?.data?.explanation ?? null] as const),
+      ),
+    }),
+  });
+}
+
+/** "Ask AI" on a reviewer's thread: checks the comment against the MR's commits and changes. Saved on the server. */
+export function useThreadExplain() {
+  const qc = useQueryClient();
   return useMutation<
-    ExplainThreadChatResult,
+    ExplainThreadResult & { saved: ThreadChatState },
     Error,
-    ThreadExplainInput & { question: string; history: MrChatMessage[] }
-  >({ mutationFn: (b) => post('/api/cockpit/thread-explain', b) });
+    ThreadExplainInput & { context?: string }
+  >({
+    mutationFn: (b) => post('/api/cockpit/thread-explain', b),
+    onSuccess: (r, b) => qc.setQueryData(threadChatKey(b), r.saved),
+  });
+}
+
+/**
+ * A follow-up in a thread's "Ask AI" chat. The history goes along for the prompt; the server saves the first `keep`
+ * turns plus this question and answer (fewer than saved = regenerate from there).
+ */
+export function useThreadChat() {
+  const qc = useQueryClient();
+  return useMutation<
+    ExplainThreadChatResult & { saved: ThreadChatState },
+    Error,
+    ThreadExplainInput & {
+      question: string;
+      history: MrChatMessage[];
+      keep: number;
+      mentions?: string[];
+      /** Files sent with the question (`POST /api/chat-files`). */
+      files?: ChatFileRef[];
+      /** Images go by name only (the picked agent cannot see them). */
+      skipImages?: boolean;
+    }
+  >({
+    mutationFn: (b) => post('/api/cockpit/thread-explain', b),
+    onSuccess: (r, b) => qc.setQueryData(threadChatKey(b), r.saved),
+  });
 }
 
 export type ThreadAgentMode = 'review' | 'fix';
@@ -132,11 +220,46 @@ export function useThreadAgent() {
       model?: string;
       /** The thread's "Ask AI" chat so far, handed to the agent as context. */
       conversation?: MrChatMessage[];
+      /** Files `@`-mentioned in that chat: listed for the agent to open. */
+      mentions?: string[];
       /** Start a fresh session even when one already works on this MR. */
       newSession?: boolean;
     }
   >({
     mutationFn: (b) => post('/api/cockpit/thread-agent', b),
+    onSettled: () => void qc.invalidateQueries({ queryKey: sessionKeys.list }),
+  });
+}
+
+/** "Fix all threads": the selected unresolved threads in one agent session; the caller then navigates to it. */
+export function useThreadsAgent() {
+  const qc = useQueryClient();
+  return useMutation<
+    {
+      workspaceId: string;
+      sessionId: string;
+      branch: string;
+      threads: number;
+      attachments: number;
+      failedAttachments: number;
+      reused: boolean;
+    },
+    Error,
+    {
+      repoId: string;
+      iid: number;
+      discussionIds: string[];
+      /** Grill me on the open decisions before the agent plans. */
+      grill: boolean;
+      agent?: AgentKind;
+      model?: string;
+      /** Start a fresh session even when one already works on this MR. */
+      newSession?: boolean;
+      /** My notes for the agent (markdown; its GitLab image uploads are downloaded for it). */
+      notes?: string;
+    }
+  >({
+    mutationFn: (b) => post('/api/cockpit/threads-agent', b),
     onSettled: () => void qc.invalidateQueries({ queryKey: sessionKeys.list }),
   });
 }
@@ -155,8 +278,10 @@ export interface ReviseBrief {
   model?: string;
   extraPrompt?: string;
   figmaUrl?: string;
-  figmaWrite?: boolean;
+  /** Figma node links with their `@figma:` labels. */
+  figmaLinks?: FigmaLink[];
   attachments?: CardStartAttachment[];
+  figmaWrite?: boolean;
 }
 
 /** "Make more changes" on a draft MR: a new agent session on its branch with the user's brief; the caller navigates. */
@@ -206,10 +331,18 @@ export function useCardStart() {
       replaceSession?: string;
       extraPrompt?: string;
       figmaUrl?: string;
-      figmaWrite?: boolean;
+      figmaLinks?: FigmaLink[];
+      notionDocs?: NotionDocLink[];
       attachments?: CardStartAttachment[];
+      figmaWrite?: boolean;
+      grill?: boolean;
     }
   >({
+    meta: {
+      successToast: onDone<{ branch: string }>((r) =>
+        i18n.t('toast.actions.cardStarted', { branch: r.branch }),
+      ),
+    },
     mutationFn: (b) => post('/api/cockpit/card-start', b),
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: sessionKeys.list });
@@ -259,6 +392,7 @@ export function useInsertBefore() {
 export function useRetryStackLink() {
   const qc = useQueryClient();
   return useMutation<SessionStackLink, Error, string>({
+    meta: { successToast: 'toast.actions.stackRetried' },
     mutationFn: (id) => post(`/api/cockpit/card-start/stacks/${e(id)}/retry`, {}),
     onSettled: () => void qc.invalidateQueries({ queryKey: queueKey }),
   });
@@ -285,10 +419,18 @@ export function useEnqueueCardStart() {
       branchName?: string;
       extraPrompt?: string;
       figmaUrl?: string;
-      figmaWrite?: boolean;
+      figmaLinks?: FigmaLink[];
+      notionDocs?: NotionDocLink[];
       attachments?: CardStartAttachment[];
+      figmaWrite?: boolean;
+      grill?: boolean;
     }
   >({
+    meta: {
+      successToast: onDone<QueuedCardStart>((r) =>
+        i18n.t('toast.actions.cardQueued', { parent: r.parentTitle }),
+      ),
+    },
     mutationFn: (b) => post('/api/cockpit/card-start/queue', b),
     onSettled: () => void qc.invalidateQueries({ queryKey: queueKey }),
   });

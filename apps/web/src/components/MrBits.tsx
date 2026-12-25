@@ -52,8 +52,18 @@ export function PipelineBadge({ pipeline }: { pipeline: HeadPipeline | null }) {
   );
 }
 
-export function ActionBadge({ action }: { action: NeedsAction }) {
+export function ActionBadge({
+  action,
+  restackNeeded,
+}: {
+  action: NeedsAction;
+  /** The stack parent moved: the MR waits for a restack, not for the parent. */
+  restackNeeded?: boolean;
+}) {
   const { t } = useTranslation();
+  if (restackNeeded) {
+    return <Badge variant="warning">{t('mrInbox.action.restackNeeded')}</Badge>;
+  }
   return (
     <Badge variant={action.yours ? 'warning' : action.kind === 'merged' ? 'success' : 'secondary'}>
       {action.yours && <ArrowRight aria-hidden />}

@@ -13,11 +13,30 @@ const inFloatingMenu = (e: Event) =>
   e.target instanceof Element && e.target.closest('[data-floating-menu]') !== null;
 
 /**
+ * The same for focus: an open dialog traps focus inside itself, so it pulled focus straight back from a portalled
+ * menu's own field (the filter box of a searchable `Dropdown`), and typing went nowhere. Focus moving into such a menu
+ * is hidden from the trap. Installed once; it does nothing while no dialog is open.
+ */
+if (typeof window !== 'undefined') {
+  const intoFloatingMenu = (e: FocusEvent) => {
+    const to = e.type === 'focusin' ? e.target : e.relatedTarget;
+    if (!(to instanceof Element) || to.closest('[data-floating-menu]') === null) return;
+    if (document.querySelector('[role="dialog"][data-state="open"]')) e.stopImmediatePropagation();
+  };
+  window.addEventListener('focusin', intoFloatingMenu, true);
+  window.addEventListener('focusout', intoFloatingMenu, true);
+}
+
+/**
  * `sheet`: a bottom sheet on phones, a centred dialog from `sm` up. Callers add only their size (`sm:max-w-*`,
  * `max-h-*`, padding).
  */
 const SHEET =
   'top-auto bottom-0 w-full max-w-none translate-y-0 rounded-t-sheet rounded-b-none sm:top-1/2 sm:bottom-auto sm:w-[calc(100%-1.5rem)] sm:-translate-y-1/2 sm:rounded-sheet';
+
+/** `full`: fills the window but a small margin (the code viewer). The caller lays out its own rows. */
+const FULL =
+  'inset-2 top-2 left-2 h-[calc(100dvh-1rem)] max-h-none w-auto max-w-none translate-x-0 translate-y-0 grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden p-0 sm:p-0';
 
 export function DialogContent({
   className,
@@ -25,8 +44,9 @@ export function DialogContent({
   variant = 'center',
   onPointerDownOutside,
   onInteractOutside,
+  onEscapeKeyDown,
   ...props
-}: ComponentProps<typeof DialogPrimitive.Content> & { variant?: 'center' | 'sheet' }) {
+}: ComponentProps<typeof DialogPrimitive.Content> & { variant?: 'center' | 'sheet' | 'full' }) {
   const { t } = useTranslation();
   return (
     <DialogPrimitive.Portal>
@@ -35,6 +55,7 @@ export function DialogContent({
         className={cn(
           'fixed top-1/2 left-1/2 z-[60] grid max-h-[90vh] w-[calc(100%-1.5rem)] max-w-lg grid-cols-[minmax(0,1fr)] -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto rounded-sheet border border-hairline bg-popover p-5 shadow-float sm:p-8 dialog-settle data-[state=closed]:animate-out data-[state=closed]:fade-out-0',
           variant === 'sheet' && SHEET,
+          variant === 'full' && FULL,
           className,
         )}
         onPointerDownOutside={(e) => {
@@ -44,6 +65,11 @@ export function DialogContent({
         onInteractOutside={(e) => {
           if (inFloatingMenu(e)) e.preventDefault();
           onInteractOutside?.(e);
+        }}
+        // Esc inside an open menu (a Dropdown's filter box) closes that menu, not the dialog with the form in it.
+        onEscapeKeyDown={(e) => {
+          if (inFloatingMenu(e)) e.preventDefault();
+          onEscapeKeyDown?.(e);
         }}
         {...props}
       >

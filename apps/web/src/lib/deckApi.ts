@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import {
   deckSourceKey,
+  type CardStartAttachment,
   type DeckExplainRequest,
   type DeckExplainResult,
   type DeckGradeResult,
@@ -12,6 +13,7 @@ import {
   type DeckStatePatch,
   type DeckStatus,
   type DeckSummary,
+  type SaveAttachmentsResult,
 } from '@relay/shared';
 import { get, post, put } from './api';
 
@@ -90,6 +92,11 @@ export function useGrade(deckId: string) {
   return useMutation<DeckGradeResult, Error, { cardId: string; answer: string }>({
     mutationFn: (b) => post(`/api/deck/${deckId}/grade`, b),
   });
+}
+
+/** Saves images dropped into a review note; the note gets `@<path>` for each. */
+export function saveDeckAttachments(deckId: string, attachments: CardStartAttachment[]) {
+  return post<SaveAttachmentsResult>(`/api/deck/${deckId}/attachments`, { attachments });
 }
 
 export function useRequestChange(deckId: string) {

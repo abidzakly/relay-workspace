@@ -1,8 +1,8 @@
 import type { ScriptConfigService } from '../services/scriptConfig';
 import { registerScriptRoutes } from './routes/scripts';
-import { registerFigmaAgentToolRoutes } from './routes/figmaAgentTools';
-import type { FigmaAgentTools } from '../services/figma/agentTools';
 import { registerSystemRoutes } from './routes/system';
+import { registerRelayBuildRoutes } from './routes/relayBuild';
+import type { RelayBuildService } from '../services/relayBuild/service';
 import { NO_PRESETS, type LoadedPresets } from '../config/presets';
 import type { ReviewDeskService } from '../services/reviewDesk';
 import { registerReviewsRoutes } from './routes/reviews';
@@ -12,6 +12,17 @@ import { registerGitlabPickerRoutes } from './routes/gitlabPickers';
 import { registerDriveSetupRoutes } from './routes/driveSetup';
 import type { OAuthHub } from '../services/oauth/oauthHub';
 import type { CalendarService } from '../services/calendar/calendarService';
+import { registerNotionDocsRoutes } from './routes/notionDocs';
+import type { NotionDocsService } from '../services/notionDocs';
+import type { NotionAgentTools } from '../services/notionAgentTools';
+import { registerFigmaAgentToolRoutes } from './routes/figmaAgentTools';
+import { registerMeetingsAgentToolRoutes } from './routes/meetingsAgentTools';
+import { registerRelayAgentToolRoutes } from './routes/relayAgentTools';
+import { Proposals } from '../services/voice/proposals';
+import { RelayAgentTools, type RelayApi } from '../services/relayAgentTools';
+import type { MeetingsAgentTools } from '../services/calendar/meetingsAgentTools';
+import type { MeetingInsights } from '../services/calendar/meetingInsights';
+import type { FigmaAgentTools } from '../services/figma/agentTools';
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import type { AuditWriter } from '../audit/auditLog';
 import type { SyncStatus } from '@relay/shared';
@@ -38,6 +49,9 @@ import { WebhookRegistry } from '../services/webhookRegistry';
 import type { EventBus } from '../sync/eventBus';
 import { registerBackupRoutes } from './routes/backup';
 import { registerBuildRoutes } from './routes/builds';
+import { previewBranchLister } from '../services/previewBranches';
+import { registerBuildAiRoutes } from './routes/buildAi';
+import { BuildDiagnoseService } from '../services/buildDiagnose';
 import { registerSyncRefreshRoute } from './routes/syncRefresh';
 import { registerConnectionTestRoutes } from './routes/connectionTests';
 import { registerCardActionRoutes } from './routes/cardActions';
@@ -46,7 +60,13 @@ import { registerKpiRoutes } from './routes/kpi';
 import { registerReaderRoutes } from './routes/reader';
 import type { ReaderService } from '../services/readerService';
 import { registerMrActionRoutes } from './routes/mrActions';
+import { registerPipelineRoutes } from './routes/pipelines';
+import { CiService } from '../services/ciService';
+import { registerPromoteRoutes } from './routes/promote';
+import { PromoteService } from '../services/promote/promoteService';
+import { PickRunner } from '../services/promote/pickRunner';
 import { registerCockpitRoutes, type CockpitDeps } from './routes/cockpit';
+import { registerAgentPinHook } from '../services/ai/agentPin';
 import { registerMrRoutes } from './routes/mrs';
 import { registerNotificationRoutes } from './routes/notifications';
 import { registerPushRoutes } from './routes/push';
@@ -58,6 +78,11 @@ import { registerReviewRoutes } from './routes/review';
 import { registerSettingsRoutes } from './routes/settings';
 import { registerApiKeyRoutes } from '../services/ai/apiKeys';
 import { registerShareRoutes } from './routes/share';
+import { registerMentionRootsRoutes } from './routes/mentionRoots';
+import { registerVoiceRoutes } from './routes/voice';
+import type { VoiceStore } from '../services/voice/voiceStore';
+import type { JarvisSession } from '../services/voice/jarvisSession';
+import type { VoiceRemote } from '../services/voice/remote';
 import { registerShowcaseRoutes } from './routes/showcase';
 import { registerSigningRoutes } from './routes/signing';
 import { registerStateRoutes } from './routes/state';
@@ -111,6 +136,8 @@ export interface DashboardAppOptions {
   notifications?: NotificationCenter;
   /** Edition presets, reported by `GET /api/system`. */
   presets?: LoadedPresets;
+  /** "Rebuild Relay": when given, `/api/relay-build*` is served. */
+  relayBuild?: RelayBuildService;
   /** When given, the release job routes are served. */
   release?: ReleaseEngine;
   /** When given, the build routes, their log stream and `/apks/*` are served. */
@@ -139,6 +166,13 @@ export interface DashboardAppOptions {
   scripts?: ScriptConfigService;
   /** The agents' Figma bridge tools (absent in tests = no routes). */
   figmaTools?: FigmaAgentTools;
+  meetingsTools?: MeetingsAgentTools;
+  /** The voice assistant's data folder and settings (absent in tests = no voice routes). */
+  voice?: { store: VoiceStore; jarvis?: JarvisSession; remote?: VoiceRemote };
+  /** Notion docs for agents: the picker's search and the read-only notion tools (absent in tests = no routes). */
+  notionDocs?: { docs: NotionDocsService; tools: NotionAgentTools };
+  /** Meeting brief / follow-up (absent in tests = those routes answer 404). */
+  meetingInsights?: MeetingInsights;
   /** SSE tuning (tests / ops); defaults in `http/sse.ts`. */
   sse?: { heartbeatMs?: number; maxClients?: number };
 }
@@ -155,6 +189,14 @@ export async function buildDashboardApp(opts: DashboardAppOptions): Promise<Fast
     disableRequestLogging: true,
   });
   installErrorHandling(app);
+  // The voice assistant's route catalog (`api_routes`): every API route as it is registered.
+  const apiRoutes: { method: string; url: string }[] = [];
+  app.addHook('onRoute', (r) => {
+    if (!r.url.startsWith('/api/')) return;
+    for (const m of [r.method].flat()) apiRoutes.push({ method: String(m), url: r.url });
+  });
+  // The agent picked next to a text box (`x-relay-agent`) follows the request into every AI call it makes.
+  registerAgentPinHook(app);
   installSecurity(app, {
     port: opts.port,
     ...(opts.devUiPort ? { devUiPort: opts.devUiPort } : {}),
@@ -185,8 +227,38 @@ export async function buildDashboardApp(opts: DashboardAppOptions): Promise<Fast
       builds: opts.builds,
       share: opts.share,
       store: opts.store,
-      ...(opts.cache ? { cache: opts.cache } : {}),
+      ...(opts.cache
+        ? {
+            cache: opts.cache,
+            previewBranches: previewBranchLister({
+              config: opts.store,
+              cache: opts.cache,
+              http: opts.http ?? new HttpClient({ log: opts.log }),
+              log: opts.log,
+              builds: opts.builds,
+            }),
+          }
+        : {}),
     });
+    if (opts.cockpit && opts.cache) {
+      // "Analyze with AI" needs the AI service, which comes with the Cockpit.
+      const c = opts.cockpit;
+      registerBuildAiRoutes(app, {
+        builds: opts.builds,
+        diagnose: new BuildDiagnoseService({
+          builds: opts.builds,
+          ai: c.ai,
+          config: opts.store,
+          cache: opts.cache,
+        }),
+        store: opts.store,
+        cache: opts.cache,
+        audit: opts.audit,
+        log: opts.log,
+        http: opts.http ?? new HttpClient({ log: opts.log }),
+        cockpit: { workflow: c.workflow, workspaces: c.workspaces, sessions: c.sessions },
+      });
+    }
     registerShareRoutes(app, { share: opts.share });
     registerBuildLogStream(app, { builds: opts.builds });
     registerApkDownloads(app, { apksDir: opts.builds.apksDir });
@@ -195,6 +267,15 @@ export async function buildDashboardApp(opts: DashboardAppOptions): Promise<Fast
   if (opts.cockpit) registerCockpitRoutes(app, opts.cockpit);
   registerSettingsRoutes(app, opts);
   registerShowcaseRoutes(app, { store: opts.store });
+  if (opts.voice) registerVoiceRoutes(app, { ...opts.voice, audit: opts.audit });
+  registerMentionRootsRoutes(app, {
+    store: opts.store,
+    audit: opts.audit,
+    defaults:
+      opts.cockpit?.host && 'roots' in opts.cockpit.host
+        ? (opts.cockpit.host as { roots: readonly string[] }).roots
+        : null,
+  });
   registerApiKeyRoutes(app, {
     store: opts.store,
     anthropicFromEnv: opts.anthropicKeyFromEnv === true,
@@ -297,14 +378,127 @@ export async function buildDashboardApp(opts: DashboardAppOptions): Promise<Fast
     if (opts.reader) registerReaderRoutes(app, { reader: opts.reader });
     if (opts.gamification) registerGamificationRoutes(app, { gamification: opts.gamification });
     registerMrActionRoutes(app, { actions: mrActions });
+    const promote = new PromoteService({
+      config: opts.store,
+      audit: opts.audit,
+      http,
+      log: opts.log,
+      ...(opts.bus ? { bus: opts.bus } : {}),
+    });
+    const ci = new CiService({
+      isDeployJob: (repoId, name) => promote.isDeployJob(repoId, name),
+      config: opts.store,
+      audit: opts.audit,
+      http,
+      log: opts.log,
+      ...(opts.bus ? { bus: opts.bus } : {}),
+      ...(opts.notifier ? { notifier: opts.notifier } : {}),
+    });
+    const builds = opts.builds;
+    const runner = new PickRunner({
+      config: opts.store,
+      audit: opts.audit,
+      log: opts.log,
+      promote,
+      ship: {
+        runPipeline: async (repoId, ref) => {
+          const out = await ci.runPipeline(repoId, ref, []);
+          return { dryRun: out.dryRun, pipeline: out.pipeline };
+        },
+        ...(builds
+          ? {
+              build: async (input: Parameters<BuildQueue['enqueue']>[0]) => {
+                const job = await builds.enqueue(input);
+                return { id: job.id };
+              },
+            }
+          : {}),
+      },
+      ...(opts.bus ? { bus: opts.bus } : {}),
+      ...(opts.cockpit
+        ? {
+            cockpit: {
+              host: opts.cockpit.host,
+              workspaces: opts.cockpit.workspaces,
+              sessions: opts.cockpit.sessions,
+            },
+          }
+        : {}),
+    });
+    registerPromoteRoutes(app, { promote, runner });
+    registerPipelineRoutes(app, { ci });
     if (opts.reviewDesk) registerReviewsRoutes(app, { desk: opts.reviewDesk, audit: opts.audit });
-    if (opts.calendar) registerCalendarRoutes(app, { calendar: opts.calendar, audit: opts.audit });
+    if (opts.calendar)
+      registerCalendarRoutes(app, {
+        calendar: opts.calendar,
+        audit: opts.audit,
+        ai: opts.cockpit?.ai,
+        insights: opts.meetingInsights,
+      });
     if (opts.oauth)
       registerOAuthRoutes(app, { oauth: opts.oauth, store: opts.store, http, audit: opts.audit });
     registerGitlabPickerRoutes(app, { oauth: opts.oauth, store: opts.store, http });
     if (opts.scripts) registerScriptRoutes(app, { scripts: opts.scripts, audit: opts.audit });
     if (opts.figmaTools) registerFigmaAgentToolRoutes(app, opts.figmaTools);
+    if (opts.meetingsTools) registerMeetingsAgentToolRoutes(app, opts.meetingsTools);
+    if (opts.meetingsTools && opts.cockpit) {
+      // The voice assistant's own tools call Relay's routes in-process, as the page would.
+      const meetings = opts.meetingsTools;
+      const sessions = opts.cockpit.sessions;
+      const call = async (
+        method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+        url: string,
+        body?: unknown,
+      ): Promise<unknown> => {
+        const res = await app.inject({
+          method,
+          url,
+          headers: { host: `127.0.0.1:${opts.port}`, 'x-requested-with': 'relay' },
+          ...(body === undefined ? {} : { payload: body as object }),
+        });
+        if (res.statusCode >= 400) {
+          let msg = res.body;
+          try {
+            msg = (JSON.parse(res.body) as { message?: string }).message ?? msg;
+          } catch {
+            /* not JSON */
+          }
+          throw new Error(`${url} failed (${res.statusCode}): ${msg.slice(0, 200)}`);
+        }
+        return res.body ? JSON.parse(res.body) : {};
+      };
+      const api: RelayApi = {
+        get: (u) => call('GET', u),
+        post: (u, b, m) => call(m ?? 'POST', u, b ?? {}),
+        request: (m, u, b) => call(m, u, b),
+      };
+      registerRelayAgentToolRoutes(
+        app,
+        new RelayAgentTools({
+          api,
+          authorize: async (t) => void (await meetings.relayGrant(t)),
+          readChatLog: (id) => sessions.replayLog(id, 800),
+          // The voice assistant asks for the yes; without it a proposal is simply never run.
+          proposals: opts.voice?.jarvis?.proposals ?? new Proposals(),
+          ...(opts.voice?.jarvis ? { navigation: opts.voice.jarvis.navigation } : {}),
+          ...(opts.voice?.jarvis ? { effects: opts.voice.jarvis.effects } : {}),
+          ...(opts.voice?.jarvis ? { openPage: opts.voice.jarvis.openPage } : {}),
+          ...(opts.voice
+            ? {
+                selfChatId: () => opts.voice?.store.getJarvisSessionId(),
+                confirmAnswers: () => opts.voice?.store.getSettings().confirmAnswers === true,
+                notes: opts.voice.store.notes,
+                quiets: opts.voice.store.quiets,
+              }
+            : {}),
+          routes: () => apiRoutes,
+        }),
+      );
+    }
+    if (opts.notionDocs) registerNotionDocsRoutes(app, opts.notionDocs);
     registerSystemRoutes(app, opts.presets ?? NO_PRESETS);
+    if (opts.relayBuild)
+      registerRelayBuildRoutes(app, { relayBuild: opts.relayBuild, audit: opts.audit });
     registerCardActionRoutes(app, { actions: cardActions });
     registerUndoRoutes(app, { undo, audit: opts.audit, cache: opts.cache });
     registerWebhookHealthRoutes(app, {

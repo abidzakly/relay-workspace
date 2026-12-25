@@ -57,10 +57,13 @@ export const settings = {
     reviewer: 'Reviewer access',
     notion: 'Notion',
     google: 'Google: Calendar & Drive',
+    'calendar-accounts': 'Calendar accounts',
+    'calendar-feeds': 'Calendar feeds',
     ai: 'AI engines',
     'ai-prompts': 'AI prompts',
     repos: 'Repositories',
     workspaces: 'Workspaces',
+    'mention-folders': 'Files you can @-mention',
     scripts: 'Release scripts',
     webhooks: 'Webhook health',
     planning: 'Planning',
@@ -69,6 +72,59 @@ export const settings = {
     appearance: 'Appearance & 3D core',
     shortcuts: 'Keyboard shortcuts',
     visuals: 'Page visuals',
+  },
+  calendarDay: {
+    label: 'Morning look-ahead',
+    hint: 'A push after 07:00 on days with meetings: how many, clashes, Key meetings and the best free hour. Written by the AI when one is set up.',
+  },
+  reasonStatuses: {
+    label: 'Needs a reason',
+    hint: 'Moving a card to one of these statuses asks for a reason, which Relay posts as a comment on the Notion card. Separate with commas. Your Notion connection needs the "Insert comments" capability.',
+    inputLabel: 'Statuses that need a reason',
+    placeholder: 'Hold, Blocked',
+    save: 'Save',
+    saved: 'Saved.',
+  },
+  mentionFolders: {
+    default: 'Default: the workspace folders ({{roots}}).',
+    defaultRemote: 'Default: the workspace folders of the host agent (HOST_AGENT_WORKSPACE_ROOTS).',
+    current: 'Allowed folders',
+    wholeComputer: 'Whole computer (/)',
+    wholeComputerHint:
+      'Any file on this computer can be mentioned. Only names are listed until you pick a file.',
+    add: 'Add',
+    addPlaceholder: '~/Downloads',
+    addLabel: 'Folder to allow',
+    remove: 'Remove {{folder}}',
+    reset: 'Back to default',
+    usingDefault: 'Using the default.',
+    absolute: 'Use an absolute path or one starting with ~/.',
+  },
+  agentReach: {
+    title: 'Link reading (Agent Reach)',
+    description:
+      'When Agent Reach is installed on this computer, Claude chats read the links you paste with it: X, Reddit, YouTube subtitles, Bilibili, GitHub and more. It only reads; it never posts.',
+    installed: 'Installed · version {{version}}',
+    missing:
+      'Not installed. Install it here, or run the steps from github.com/Panniantong/Agent-Reach yourself.',
+    channels: 'Channels: {{list}}',
+    install: 'Install Agent Reach',
+    update: 'Update',
+    working: 'Working… (this can take a few minutes)',
+    loginNote:
+      'Sites that need a login (X, Reddit, Xiaohongshu…) use your own Chrome login, copied by Agent Reach itself. Relay never asks for or sees a password.',
+    done: 'Done: show the log',
+    failed: 'It did not finish: show the log',
+  },
+  chats: {
+    title: 'Chats',
+    description:
+      'Cockpit chats are not limited to the workspaces above: they can run in any folder the host allows ({{roots}}), except folders that hold keys or logins. Set HOST_AGENT_CHAT_ROOTS to change that.',
+    home: 'Chat folder',
+    homeHint:
+      'Plain chats get a folder of their own here, and new projects are made here. Made when missing.',
+    pick: 'Choose folder…',
+    save: 'Save',
   },
   descriptions: {
     about: 'The version this browser is running and what changed in it.',
@@ -82,6 +138,8 @@ export const settings = {
       "One entry per GitLab project. Only repos switched “On the board” put their cards on the Board. “Test connection” checks GitLab, sends a real test delivery to the repo's webhook, and checks its Drive folder, using the saved config.",
     workspaces:
       'Repo folders on this computer for the Cockpit (agent, terminal, editor, run app). They must be inside HOST_AGENT_WORKSPACE_ROOTS (default ~/Work).',
+    'mention-folders':
+      'Folders whose files an @ mention can list and read: Ask AI, chats and Test Bench findings. Workspaces stay inside HOST_AGENT_WORKSPACE_ROOTS.',
     scripts:
       'Settings for vu, mrc, vcheck, nts and reauthor. Asked only when a release needs them; kept for terminal runs too.',
     webhooks:
@@ -153,6 +211,21 @@ export const settings = {
     hint: 'Works on code in its own worktree: Cockpit, “Fix with agent” and “Review” (Deck, Test Bench, MR threads). A running session is reused. Only CLIs with an interactive mode can do this, so Hermes and the APIs answer the quick ones only.',
     label: 'Agent for new sessions',
     bulkStartMax: 'Cards per bulk start',
+    grillFirst: 'Grill me before fixing review threads',
+    grillFirstHint:
+      'MR Detail > Fix all with agent: the agent first asks you about the threads that need a decision, then plans. The dialog can still turn it off for one run.',
+    actionsAutoAllow: 'Suggested replies switch Chat to Allow everything without asking',
+    actionsAutoAllowHint:
+      'A suggested reply above the composer that asks the agent to make changes moves a Chat (read-only) conversation to Allow everything. Off: Relay asks first, and you can stop it asking for one chat there.',
+    modeSuggestAi: 'Suggest modes with AI when the rules are unsure',
+    modeSuggestAiHint:
+      'Chats suggest Chat, Allow everything, Plan first or Grill me from your draft and the agent’s replies. Clear cases use rules; with this on, a long draft or reply the rules cannot read goes to the Mode suggestion AI (a Light tier keeps it cheap).',
+    keyPointsAi: 'List key points in Cockpit chats',
+    keyPointsAiHint:
+      'The Chat key points AI lists a chat’s topics, decisions, open items and findings in a rail beside it (a Light tier keeps it cheap). The chat’s plans are kept there too, with no AI. Each chat can still turn the AI list off.',
+    keyPointsMinTurns: 'Start key points after',
+    keyPointsMinTurnsHint:
+      'How many turns (your message and the agent’s reply) a chat needs before its key points are listed. 1 starts right after the first reply, so a plan or grill made there shows up at once. 1 to 10.',
     bulkStartMaxHint:
       'Board > Select starts up to this many cards at once, each with its own agent and worktree. More agents use more CPU, memory and AI usage. 1 to {{max}}.',
     claudeHint:
@@ -227,9 +300,78 @@ export const settings = {
     description: '{{categories}}. This cannot be undone.',
     delete: 'Delete',
   },
+  storageCard: {
+    scan: 'Scan',
+    autoLabel: 'Clean safe leftovers daily',
+    autoHint:
+      'Agent attachments of finished work, old checkpoints, caches, temp files, and agent transcripts of chats that were ended. Branches, APKs, clones and chats always wait for you.',
+    lastAuto: 'Last daily run',
+    lastManual: 'Last cleanup',
+    lastSummary_one: '{{when}} {{at}}: removed {{count}} item',
+    lastSummary_other: '{{when}} {{at}}: removed {{count}} items',
+    failed: '{{count}} failed',
+    keptChanged: '{{count}} kept because they changed',
+    nothing: 'Nothing to clean.',
+    needsConfirmation: 'needs confirmation',
+    skipped: 'Skipped {{where}}: {{reason}}',
+    clean: 'Clean {{count}} selected',
+  },
+  storageChats: {
+    title: 'Chats',
+    hint: "Each chat keeps Relay's copy (its log and the files you sent) and the agent's own transcript, which it reads to resume. Nothing here is removed without a click.",
+    load: 'Check chat sizes',
+    refresh: 'Check again',
+    total_one: '{{count}} chat, {{size}} in total',
+    total_other: '{{count}} chats, {{size}} in total',
+    biggest: 'Heaviest chats',
+    idle_one: 'Untouched for {{count}} day or more',
+    idle_other: 'Untouched for {{count}} days or more',
+    all: 'All chats',
+    none: 'No chats kept.',
+    noneIdle: 'None.',
+    agentSession: 'Agent session',
+    running: 'running',
+    lastActive: 'last active {{date}}',
+    parts: 'Relay {{relay}} · agent transcript {{transcript}}',
+    noTranscript: 'Relay {{relay}} · no agent transcript',
+    why: 'Why is it big?',
+    hideWhy: 'Hide details',
+    heaviest: 'Heaviest items',
+    turn: 'prompt {{n}}',
+    slim: 'Slim',
+    slimHint:
+      'Removes images and files sent before the last {{keep}} prompts. The text stays and the chat still resumes. A backup is kept for 7 days.',
+    slimBusy: 'Wait for the running turn to finish.',
+    slimNone: 'Nothing to slim: no Claude transcript or chat files.',
+    slimmed: 'Slimmed: {{before}} → {{after}}',
+    delete: 'Delete',
+    deleteTitle: 'Delete "{{name}}"?',
+    deleteBody:
+      'The chat, its files and its agent transcript ({{size}}) are removed. The folder it ran in stays. This cannot be undone.',
+    deleteBodyBusy:
+      'The agent is working right now: it is stopped first. Then the chat, its files and its agent transcript ({{size}}) are removed. The folder it ran in stays.',
+    deleted: 'Deleted, {{size}} freed.',
+    badgeLabel: 'Mark heavy chats in Cockpit from',
+    badgeHint:
+      'Chats at or above this size get a size badge in the chat list. Every chat shows its size on hover.',
+    badgeUnit: 'MB',
+    categories: {
+      images: 'Images',
+      attachments: 'Files and documents',
+      tool_output: 'Tool output',
+      tool_calls: 'Tool calls',
+      agent_text: 'Agent replies',
+      user_text: 'Your messages',
+      asks: 'Questions and plans',
+      cursor_db: 'Cursor chat database',
+      other: 'Other',
+    },
+  },
   storageCategories: {
     attachments: 'Agent attachments',
     checkpoints: 'Checkpoint refs',
+    transcripts: 'Leftover agent transcripts',
+    'slim-backups': 'Slim backups',
     branches: 'Local branches',
     git: 'Git housekeeping',
     'clone-builds': 'Clone build output',
@@ -245,6 +387,13 @@ export const settings = {
   shortcuts: {
     toggleSidebar: 'Show or hide the sidebar',
     toggleSidebarHint: 'Works in the classic layout, also while you type in a field.',
+    toggleAgentBubble: 'Show or hide the agent bubble',
+    toggleAgentBubbleHint: 'Works on every page but the Cockpit, also while you type in a field.',
+    cycleComposerMode: 'Switch the composer mode',
+    cycleComposerModeHint:
+      'Chat → Allow everything → Plan first → Grill me, while you type a message. In a list or code block the key works as before.',
+    toggleVoiceMute: 'Mute or unmute the voice assistant',
+    toggleVoiceMuteHint: 'Stops the microphone listening for the wake phrase. Works on every page.',
     change: 'Change',
     recording: 'Press the new keys…',
     recordingHint: 'Esc cancels.',
@@ -262,6 +411,8 @@ export const settings = {
     lightweightVisuals:
       'Off while Lightweight mode is on (Appearance). Your choices come back when you turn it off.',
     language: 'Language',
+    languageHint:
+      'AI answers and agent sessions use this language too. Commit messages and MR text stay in English.',
     landing: 'Landing page',
     landingScene: 'Living Workspace — 3D world (default)',
     landingClassic: 'Classic — sidebar + Overview',
@@ -277,11 +428,19 @@ export const settings = {
     loaderBaton: 'Relay baton (default)',
     loaderOrb: 'Dream orb',
     loaderInk: 'Ink being written',
+    toast: 'Toasts',
+    toastSample: 'Saved: this is how toasts look now',
+    toastLab: 'Try it in the Appearance Lab',
+    toastExpressive: 'Expressive toasts',
     loaderPreview: 'Preview of the {{name}} loading animation',
     dropStyle: 'Drag-and-drop look',
     dropVeil: 'Glass veil (default)',
     dropPad: 'Landing pad',
     dropPreview: 'Preview of the {{name}} drag-and-drop look',
+    cockpitLayout: 'Cockpit layout',
+    cockpitFocus: 'Focus (default)',
+    cockpitClassic: 'Classic sheet and dock',
+    cockpitLayoutHint: 'Focus fills the window, with your sessions in a rail beside the chat.',
     scope: 'Progress scope',
     scopeCycle: 'Current release cycle',
     scopeAll: 'All-time',
@@ -299,5 +458,8 @@ export const settings = {
     soundHint: 'Marimba and wood sounds on rewards. Off until you turn it on.',
     haptics: 'Haptics',
     hapticsHint: 'A small vibration on rewards, on devices that support it.',
+    agentBubble: 'Agent bubble',
+    agentBubbleHint:
+      'A bubble at the bottom right of every page but the Cockpit: see what runs, stop it, and chat with an agent.',
   },
 };

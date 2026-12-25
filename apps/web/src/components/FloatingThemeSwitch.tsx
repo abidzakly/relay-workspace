@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 import { WakeDreamSwitch } from '@/components/ThemeToggle';
 import { SPRING } from '@/lib/motion/presets';
+import { useCockpitLayout } from '@/store/cockpitLayout';
 import { cn } from '@/lib/utils';
 
 /** Where the pill rests: `bottom-5`, centred. */
@@ -27,6 +28,8 @@ export function FloatingThemeSwitch() {
   const reduced = useReducedMotion();
   // The Cockpit on a phone gives every pixel to the chat: the top bar's theme toggle stands in for the pill.
   const onCockpit = useLocation().pathname.startsWith('/cockpit');
+  // The Focus Cockpit runs to the window's edge on a desk too: the session rail's theme toggle stands in.
+  const focus = useCockpitLayout((s) => s.layout === 'focus');
 
   useEffect(() => {
     let frame = 0;
@@ -66,11 +69,22 @@ export function FloatingThemeSwitch() {
     };
   }, []);
 
+  // Toast pills (and an island at the bottom centre) rest above the pill, wherever it has stepped to.
+  useEffect(() => {
+    const root = document.documentElement.style;
+    const h = ref.current?.offsetHeight ?? 0;
+    if (h > 0) root.setProperty('--theme-switch-h', `${h + lift + 8}px`);
+    else root.removeProperty('--theme-switch-h');
+    return () => {
+      root.removeProperty('--theme-switch-h');
+    };
+  }, [lift, onCockpit, focus]);
+
   return (
     <div
       className={cn(
         'pointer-events-none fixed bottom-5 left-1/2 z-40 -translate-x-1/2',
-        onCockpit && 'max-md:hidden',
+        onCockpit && (focus ? 'hidden' : 'max-md:hidden'),
       )}
     >
       <motion.div

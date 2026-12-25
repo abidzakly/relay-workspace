@@ -13,7 +13,7 @@ import {
   resolveKeyPath,
   type ServiceAccountKey,
 } from './drive';
-import { assertStagingOnly } from './shareRule';
+import { assertNotQaPreview, assertStagingOnly } from './shareRule';
 
 /**
  * Drive upload, over Google's documented resumable protocol (UNVERIFIED live):
@@ -56,7 +56,7 @@ export interface DriveServiceDeps {
 }
 
 export interface DriveUploadInput {
-  job: Pick<Job, 'mode'>;
+  job: Pick<Job, 'mode' | 'state'>;
   result: BuildResult;
   artifact: BuildArtifact;
   /** Empty: signed in with Google, and Relay makes (once) and reuses a folder for the repo. */
@@ -249,6 +249,7 @@ export class DriveService {
   /** Uploads one staging APK. A real write: reach it only through `guardedWrite`. */
   async upload(input: DriveUploadInput): Promise<BuildUpload> {
     assertStagingOnly(input.job, input.result);
+    assertNotQaPreview(input.job);
     const { artifact, signal } = input;
     if (artifact.kind !== 'apk') {
       throw new ActionError(403, 'prod_never_shared', 'Only an APK can be uploaded.');

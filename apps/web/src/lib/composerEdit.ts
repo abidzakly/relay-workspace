@@ -137,13 +137,36 @@ export function triggerAt(
 
 /** A name GitLab and our proxy both accept: `[\w.() -]`, at most 120 characters, extension kept. */
 export function safeFilename(name: string, type: string): string {
-  const ext =
-    { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' }[type] ??
-    'png';
+  const imageExt = (
+    { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' } as Record<
+      string,
+      string
+    >
+  )[type];
+  // Any other file keeps its own extension (`notes.md`), cleaned; a pasted file without a name gets none.
+  const ownExt = /\.([A-Za-z0-9]{1,10})$/.exec(name)?.[1]?.toLowerCase();
+  const ext = imageExt ?? ownExt ?? null;
   const base = name
     .replace(/\.[^.]*$/, '')
     .replace(/[^\w.() -]+/g, '_')
     .replace(/^[ .]+/, '')
     .slice(0, 100);
-  return `${base || `image-${Date.now()}`}.${ext}`;
+  const stem = base || `${imageExt ? 'image' : 'file'}-${Date.now()}`;
+  return ext ? `${stem}.${ext}` : stem;
+}
+
+/**
+ * Apply an edit through the browser's own editing so Undo still works, then set the selection. Falls back to a
+ * plain value change where `insertText` is not supported.
+ */
+export function applyEdit(el: HTMLTextAreaElement, e: Edit, setValue: (v: string) => void) {
+  el.focus();
+  el.setSelectionRange(e.from, e.to);
+  // `execCommand` is deprecated but still the only way to keep the textarea's undo stack.
+  const ok = document.execCommand?.('insertText', false, e.text);
+  if (!ok) {
+    const v = el.value.slice(0, e.from) + e.text + el.value.slice(e.to);
+    setValue(v);
+  }
+  requestAnimationFrame(() => el.setSelectionRange(e.selStart, e.selEnd));
 }

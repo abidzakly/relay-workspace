@@ -9,13 +9,17 @@ import {
   Compass,
 } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { emitTour } from '@/tour/tourBus';
 import { useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { LANGS } from '@/i18n';
 import { navLabel } from '@/i18n/labels';
+import { useSetLang } from '@/i18n/useSetLang';
 import { BULK_READY_MAX_CARDS } from '@relay/shared';
 import { useAiCheckStore } from '@/components/AiCheck';
 import { useShowcaseStore } from '@/components/ShowcaseDialog';
+import { useRelayUpdateStore } from '@/components/relayBuild/RelayUpdate';
+import { relayBuildDue, useRelayBuild } from '@/lib/relayBuildApi';
 import { bulkReadyCandidates, buildBoard, columnFor, NO_FILTER } from '@/board/model';
 import { BulkReadyDialog } from '@/components/BulkReadyDialog';
 import { ConfirmWriteDialog } from '@/components/ConfirmWriteDialog';
@@ -34,9 +38,11 @@ import { useRepos, useSaveGlobal, useSettings } from '@/lib/settingsApi';
 import { isPaletteKey, PALETTE_KEY_LABEL, refreshData, useGlobalShortcuts } from '@/lib/shortcuts';
 import { useHealthReport, useStateSnapshot } from '@/lib/stateApi';
 import { cn } from '@/lib/utils';
+import { useMeetStore } from '@/meetings/meetStore';
 import { usePaletteStore } from '@/store/palette';
 import { useUiStore, type AsciiMode, type CoreMode, type CoreScope, type Theme } from '@/store/ui';
 import { Spinner } from '@/components/loading';
+import { resetIslandPosition } from '@/components/toast/island';
 
 const RESULT_LIMIT = 50;
 const LIVE_MR_BOOST = 3;
@@ -83,6 +89,7 @@ function PaletteBody({ confirmWrite, bulkReady }: WriteOpeners) {
   const close = () => usePaletteStore.getState().setPaletteOpen(false);
   const setHelpOpen = usePaletteStore((s) => s.setHelpOpen);
   const ui = useUiStore();
+  const setLang = useSetLang();
   const stateQ = useStateSnapshot();
   const healthQ = useHealthReport();
   const settingsQ = useSettings();
@@ -101,6 +108,7 @@ function PaletteBody({ confirmWrite, bulkReady }: WriteOpeners) {
   const saveDryRun = save.mutate;
 
   const nav = useEnabledNav();
+  const rebuildDue = relayBuildDue(useRelayBuild().data);
   const items = useMemo(() => {
     // Only my cards, as on the Board. The month is not applied: a search should still find last month's card.
     const scopedState = stateQ.data
@@ -127,7 +135,54 @@ function PaletteBody({ confirmWrite, bulkReady }: WriteOpeners) {
         shortcut: 'r',
         run: refreshData,
       }),
+      item({
+        id: 'appearance-lab',
+        kind: 'action',
+        label: t('appearanceLab.open'),
+        hint: t('appearanceLab.paletteHint'),
+        keywords: 'appearance lab glass theme toast island loader motion layout tampilan',
+        run: () => void navigate('/appearance'),
+      }),
+      item({
+        id: 'reset-island',
+        kind: 'action',
+        label: t('toast.island.palette'),
+        keywords: 'island meeting toast position move reset top centre center',
+        run: resetIslandPosition,
+      }),
     );
+    if (nav.some((n) => n.to === '/meetings')) {
+      const meet = useMeetStore.getState();
+      out.push(
+        item({
+          id: 'meet-later',
+          kind: 'action',
+          label: t('palette.meetLater'),
+          hint: t('palette.meetLaterHint'),
+          keywords: 'meeting link google meet teams call later new share',
+          run: () => meet.start('later'),
+        }),
+        item({
+          id: 'meet-now',
+          kind: 'action',
+          label: t('palette.meetNow'),
+          hint: t('palette.meetNowHint'),
+          keywords: 'meeting instant call now google meet teams video start',
+          run: () => meet.start('instant'),
+        }),
+        item({
+          id: 'meet-schedule',
+          kind: 'action',
+          label: t('palette.meetSchedule'),
+          hint: t('palette.meetScheduleHint'),
+          keywords: 'meeting schedule add event calendar invite new',
+          run: () => {
+            meet.openSchedule();
+            void navigate('/meetings');
+          },
+        }),
+      );
+    }
     out.push(
       item({
         id: 'ai-check',
@@ -147,6 +202,18 @@ function PaletteBody({ confirmWrite, bulkReady }: WriteOpeners) {
         keywords: 'tour onboarding features intro what new help',
         run: () => useShowcaseStore.getState().setOpen(true),
       }),
+      ...(rebuildDue
+        ? [
+            item({
+              id: 'relay-rebuild',
+              kind: 'action',
+              label: t('relayBuild.pill'),
+              hint: t('relayBuild.paletteHint'),
+              keywords: 'rebuild restart update relay docker stack deploy agent pnpm',
+              run: () => useRelayUpdateStore.getState().setOpen(true),
+            }),
+          ]
+        : []),
       item({
         id: 'whats-new',
         kind: 'view',
@@ -229,7 +296,7 @@ function PaletteBody({ confirmWrite, bulkReady }: WriteOpeners) {
           label: t('palette.langItem', { label: lang.label }),
           keywords: 'language bahasa english indonesia',
           current: ui.lang === lang.id,
-          run: () => ui.setLang(lang.id),
+          run: () => setLang(lang.id),
         }),
       );
     }
@@ -414,6 +481,7 @@ function PaletteBody({ confirmWrite, bulkReady }: WriteOpeners) {
     return out;
   }, [
     nav,
+    rebuildDue,
     navigate,
     dryRun,
     saving,
@@ -424,6 +492,7 @@ function PaletteBody({ confirmWrite, bulkReady }: WriteOpeners) {
     healthQ.data,
     reposQ.data,
     ui,
+    setLang,
     setHelpOpen,
     confirmWrite,
     bulkReady,
@@ -568,6 +637,7 @@ export function CommandButton({ compact = false }: { compact?: boolean }) {
         variant="ghost"
         size="icon"
         aria-label={t('palette.open')}
+        data-tour="palette"
         title={t('palette.openTitle', { key: PALETTE_KEY_LABEL })}
         onClick={() => setOpen(true)}
       >
@@ -580,6 +650,7 @@ export function CommandButton({ compact = false }: { compact?: boolean }) {
       variant="outline"
       size="sm"
       className="w-full justify-between font-normal text-muted-foreground"
+      data-tour="palette"
       onClick={() => setOpen(true)}
     >
       <span className="flex items-center gap-2">
@@ -600,6 +671,9 @@ export function CommandPalette() {
   const [request, setRequest] = useState<WriteRequest | null>(null);
   const [bulkIds, setBulkIds] = useState<string[] | null>(null);
   useGlobalShortcuts();
+  useEffect(() => {
+    if (open) emitTour('palette.open');
+  }, [open]);
 
   return (
     <>

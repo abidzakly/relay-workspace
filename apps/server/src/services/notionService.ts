@@ -386,6 +386,21 @@ export class NotionService {
     return readLiveStatus(json, prop) ?? null;
   }
 
+  /**
+   * Adds a comment to a page (`POST /comments`). Sent exactly once: a replay would post it twice. The integration
+   * needs Notion's "Insert comments" capability; without it Notion answers 403 (`forbidden`).
+   */
+  async addPageComment(pageId: string, text: string): Promise<void> {
+    const c = this.creds();
+    await this.call(
+      c,
+      'POST',
+      '/comments',
+      { parent: { page_id: pageId }, rich_text: [{ type: 'text', text: { content: text } }] },
+      { once: true },
+    );
+  }
+
   // ───────────── query (pagination) ─────────────
 
   /**

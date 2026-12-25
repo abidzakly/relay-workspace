@@ -44,7 +44,7 @@ export function XpChip({ className }: { className?: string }) {
       if (reward.level === 'tick') return;
       setPulse(true);
       clearTimeout(timer);
-      timer = setTimeout(() => setPulse(false), 750);
+      timer = setTimeout(() => setPulse(false), 500);
     });
     return () => {
       unsubscribe();

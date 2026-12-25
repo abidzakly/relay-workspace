@@ -23,6 +23,7 @@ export function useCalendarList(enabled: boolean) {
 export function useUploadDriveKey() {
   const qc = useQueryClient();
   return useMutation({
+    meta: { successToast: 'toast.actions.driveKeyUploaded' },
     mutationFn: (json: string) =>
       post<{ ok: true; clientEmail: string }>('/api/drive/key', { json }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: [...keys.settings, 'drive-key'] }),

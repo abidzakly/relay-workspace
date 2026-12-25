@@ -6,13 +6,26 @@ import { useUiStore } from '@/store/ui';
  * `Mod+Shift+S`: `Mod` is ⌘ on macOS and Ctrl elsewhere, so one stored value means the natural key on each OS and
  * survives a backup restored on another machine. The store keeps only overrides; a missing id uses its default.
  */
-export type ShortcutId = 'toggleSidebar';
+export type ShortcutId =
+  'toggleSidebar' | 'toggleAgentBubble' | 'cycleComposerMode' | 'toggleVoiceMute';
 
-export const SHORTCUT_IDS: ShortcutId[] = ['toggleSidebar'];
+export const SHORTCUT_IDS: ShortcutId[] = [
+  'toggleSidebar',
+  'toggleAgentBubble',
+  'cycleComposerMode',
+  'toggleVoiceMute',
+];
 
 export const DEFAULT_BINDINGS: Record<ShortcutId, string> = {
   toggleSidebar: 'Mod+S',
+  toggleAgentBubble: 'Alt+A',
+  // Only in the Cockpit composer, where Tab has no other job outside lists and code.
+  cycleComposerMode: 'Shift+Tab',
+  toggleVoiceMute: 'Alt+M',
 };
+
+/** Shortcuts that act only inside the message box: a plain Shift+Tab is fine there (it never leaves the box). */
+const FIELD_ONLY: ReadonlySet<ShortcutId> = new Set(['cycleComposerMode']);
 
 const MODIFIER_KEYS = new Set(['Meta', 'Control', 'Alt', 'Shift', 'AltGraph', 'CapsLock', 'Fn']);
 
@@ -96,7 +109,8 @@ export function findConflict(
   overrides: Record<string, string>,
 ): ComboConflict | null {
   const parts = combo.split('+');
-  if (!parts.some((p) => p === 'Mod' || p === 'Ctrl' || p === 'Meta' || p === 'Alt')) {
+  const fieldTab = FIELD_ONLY.has(id) && combo === 'Shift+Tab';
+  if (!fieldTab && !parts.some((p) => p === 'Mod' || p === 'Ctrl' || p === 'Meta' || p === 'Alt')) {
     return { kind: 'modifier' };
   }
   if (combo === 'Mod+K' || (IS_MAC && combo === 'Ctrl+K')) return { kind: 'palette' };

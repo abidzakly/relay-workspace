@@ -13,9 +13,13 @@ const MEDIA_TYPES: Record<string, string> = {
   ico: 'image/x-icon',
   js: 'text/javascript; charset=utf-8',
   json: 'application/json; charset=utf-8',
+  // Module workers, e.g. pdf.js's (the Reader's PDF view).
+  mjs: 'text/javascript; charset=utf-8',
   png: 'image/png',
   svg: 'image/svg+xml',
   txt: 'text/plain; charset=utf-8',
+  // onnxruntime-web's engine for the optional fast wake word; browsers need this type to compile it.
+  wasm: 'application/wasm',
   webmanifest: 'application/manifest+json',
   woff: 'font/woff',
   woff2: 'font/woff2',

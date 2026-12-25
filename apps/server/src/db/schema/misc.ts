@@ -141,6 +141,10 @@ export const readerDocs = sqliteTable(
     body: text('body').notNull(),
     /** Where the reader left off, 0–1 of the page height. */
     lastPos: real('last_pos').notNull().default(0),
+    /** The original file kept beside the text (`<data>/reader-files/<id>`), or null for a text document. */
+    fileKind: text('file_kind').$type<'pdf' | 'docx' | 'xlsx'>(),
+    fileName: text('file_name'),
+    fileSize: integer('file_size'),
     createdAt: createdAtCol(),
     updatedAt: updatedAtCol(),
   },

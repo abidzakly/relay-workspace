@@ -146,6 +146,29 @@ export class HostAgentClient {
     return (await res.json()) as T;
   }
 
+  /** POST that answers with a raw stream (spoken audio), plus the response headers. */
+  async postStream(
+    path: string,
+    body: unknown,
+    signal: AbortSignal,
+  ): Promise<{ headers: Headers; body: AsyncIterable<Uint8Array> }> {
+    let res: Response;
+    try {
+      res = await fetch(`${this.o.url}${path}`, {
+        method: 'POST',
+        headers: { ...this.headers(), 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+        signal,
+      });
+    } catch (e) {
+      if (signal.aborted) throw e;
+      throw new AgentUnreachableError(this.o.url, (e as Error).message);
+    }
+    if (!res.ok || !res.body)
+      throw new AgentRefusedError(res.status, await res.text().catch(() => ''));
+    return { headers: res.headers, body: res.body as unknown as AsyncIterable<Uint8Array> };
+  }
+
   /** Raw streaming GET (NDJSON). */
   async stream(path: string, signal: AbortSignal): Promise<AsyncIterable<Uint8Array>> {
     let res: Response;

@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
+import { toastCopied } from '@/components/toast';
 
 /**
  * Pieces for the setup help inside the settings cards: a fold for what most people never touch, numbered steps with
@@ -29,6 +30,7 @@ export function CopyLine({ value, label = 'value' }: { value: string; label?: st
         onClick={() =>
           void navigator.clipboard?.writeText(value).then(() => {
             setCopied(true);
+            toastCopied();
             setTimeout(() => setCopied(false), 1500);
           })
         }
@@ -40,7 +42,7 @@ export function CopyLine({ value, label = 'value' }: { value: string; label?: st
 }
 
 /** A link to an outside page, opened in a new tab. */
-export function ExtLink({ href, children }: { href: string; children: ReactNode }) {
+export function ExtLink({ href, children }: { href: string; children?: ReactNode }) {
   return (
     <a
       href={href}

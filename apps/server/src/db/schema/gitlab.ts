@@ -127,6 +127,22 @@ export const mrCommits = sqliteTable(
     headSha: text('head_sha').notNull(),
     /** `target...source`, newest first. */
     shas: text('shas', { mode: 'json' }).$type<string[]>().notNull(),
+    /**
+     * Earlier heads of the MR (GitLab diff versions, one per push), so a child built on an old head stays in the
+     * stack as "parent moved". null = not read yet.
+     */
+    pastHeads: text('past_heads', { mode: 'json' }).$type<string[]>(),
+    /**
+     * This MR was built on an OLD head of its stack parent (the parent got new pushes). Kept after the parent merges,
+     * when the commits no longer show it, so the MR stays "restack needed" until it holds `parentHead`.
+     */
+    staleParent: text('stale_parent', { mode: 'json' }).$type<{
+      parentIid: number;
+      parentBranch: string;
+      oldBase: string;
+      parentHead: string;
+      targetBranch: string;
+    }>(),
     fetchedAt: integer('fetched_at').notNull(),
   },
   (t) => [primaryKey({ columns: [t.repoId, t.iid] })],

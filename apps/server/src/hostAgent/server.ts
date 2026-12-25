@@ -13,6 +13,8 @@ import { LocalCockpitHost, type LocalCockpitHostOptions } from '../services/cock
 import { registerCockpitAgentRoutes } from './cockpitRoutes';
 import { registerDeviceAgentRoutes } from './deviceRoutes';
 import { registerFigmaAgentRoutes } from './figmaRoutes';
+import { registerVoiceAgentRoutes } from './voiceRoutes';
+import { registerRelayAgentRoutes, type RelayAgentOptions } from './relayRoutes';
 import type { FigmaBridge } from '../services/figma/bridgeClient';
 import { DeviceBridge } from '../services/device/deviceBridge';
 import {
@@ -56,6 +58,10 @@ export interface HostAgentOptions {
   scrcpyDir?: string;
   /** The Figma MCP bridge on the Mac (the plugin in the Figma desktop app connects to it). */
   figma: FigmaBridge;
+  /** The voice folder's models (`<data dir>/voice/models`): whisper, edge-tts and piper run here. Absent = not served. */
+  voiceModelsDir?: string;
+  /** "Rebuild Relay" (`/v1/relay/*`): absent = not served. */
+  relay?: Omit<RelayAgentOptions, 'log' | 'cockpit'>;
 }
 
 interface PtyRun {
@@ -229,6 +235,7 @@ export async function createHostAgent(o: HostAgentOptions): Promise<FastifyInsta
   // Mobile Dev Cockpit (AI, workspaces, sessions): behind the same bearer token.
   const cockpit = new LocalCockpitHost({ log: o.log, ...(o.cockpit ?? {}) });
   registerCockpitAgentRoutes(app, cockpit);
+  if (o.relay) registerRelayAgentRoutes(app, { ...o.relay, log: o.log, cockpit });
 
   // Test Bench device bridge (the phone is plugged into this Mac).
   const devices = new DeviceBridge({
@@ -237,6 +244,7 @@ export async function createHostAgent(o: HostAgentOptions): Promise<FastifyInsta
   });
   registerDeviceAgentRoutes(app, devices);
   registerFigmaAgentRoutes(app, o.figma);
+  if (o.voiceModelsDir) registerVoiceAgentRoutes(app, { modelsDir: o.voiceModelsDir });
 
   app.addHook('onClose', async () => {
     await devices.close();

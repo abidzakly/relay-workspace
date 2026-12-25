@@ -45,6 +45,9 @@ export function Combobox({
   className,
   inputClassName,
   disabled,
+  hideEmpty = false,
+  autoComplete = 'off',
+  search = false,
 }: {
   value: string;
   /** Every keystroke and every pick. */
@@ -58,6 +61,15 @@ export function Combobox({
   className?: string;
   inputClassName?: string;
   disabled?: boolean;
+  /** No menu at all while nothing matches (suggestions only, not a list to pick from). */
+  hideEmpty?: boolean;
+  /** The input's `autocomplete`. Chrome may ignore it on a field it takes for an e-mail: see `search`. */
+  autoComplete?: string;
+  /**
+   * A search box (`type="search"`): Chrome never lays its address / e-mail autofill over one, whatever the field's
+   * label says. Its own clear button is hidden.
+   */
+  search?: boolean;
 }) {
   const { t } = useTranslation();
   const id = useId();
@@ -161,13 +173,16 @@ export function Combobox({
     <div ref={wrap} className={cn('relative', className)}>
       <input
         ref={input}
+        type={search ? 'search' : 'text'}
         role="combobox"
         aria-label={label}
         aria-expanded={open}
         aria-controls={`${id}-list`}
         aria-autocomplete="list"
         aria-activedescendant={open && active >= 0 ? `${id}-opt-${active}` : undefined}
-        autoComplete="off"
+        autoComplete={autoComplete}
+        data-1p-ignore=""
+        data-lpignore="true"
         spellCheck={false}
         value={value}
         placeholder={placeholder}
@@ -188,6 +203,7 @@ export function Combobox({
         className={cn(
           'flex h-9 w-full min-w-0 rounded-control border border-input bg-card/60 py-1 pr-8 pl-3 text-sm transition-colors outline-none placeholder:text-muted-foreground hover:border-foreground/60 focus-visible:border-foreground focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
           open && 'border-foreground bg-card',
+          search && '[&::-webkit-search-cancel-button]:appearance-none',
           inputClassName,
         )}
       />
@@ -216,7 +232,7 @@ export function Combobox({
       </button>
       {createPortal(
         <AnimatePresence>
-          {open && (
+          {open && !(hideEmpty && rows.length === 0) && (
             <motion.div
               ref={menu}
               data-floating-menu=""

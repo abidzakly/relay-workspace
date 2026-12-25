@@ -76,6 +76,31 @@ export function signalTree(pid: number, sig: NodeJS.Signals, fallback?: () => vo
   }
 }
 
+/** How long a stopped child gets to exit on SIGTERM before `stopTree` kills it outright. */
+export const STOP_TREE_GRACE_MS = 3_000;
+
+/**
+ * Stop a spawned child and everything it started: SIGTERM now, then SIGKILL after `graceMs` if the child has not exited
+ * by then (a CLI that ignores or hangs on SIGTERM). Never throws.
+ */
+export function stopTree(
+  child: {
+    readonly pid?: number | undefined;
+    readonly exitCode: number | null;
+    readonly signalCode: NodeJS.Signals | null;
+    kill(sig?: NodeJS.Signals): boolean;
+  },
+  graceMs = STOP_TREE_GRACE_MS,
+): void {
+  const pid = child.pid;
+  if (!pid) return;
+  signalTree(pid, 'SIGTERM', () => child.kill('SIGTERM'));
+  setTimeout(() => {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    signalTree(pid, 'SIGKILL', () => child.kill('SIGKILL'));
+  }, graceMs).unref();
+}
+
 /** The interactive shell for a terminal session: `$SHELL`, else zsh, else bash; PowerShell on Windows. */
 export function defaultShell(): { file: string; args: string[] } {
   if (IS_WINDOWS) {

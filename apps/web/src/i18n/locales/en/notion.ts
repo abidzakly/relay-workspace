@@ -1,0 +1,53 @@
+/** Notion docs handed to an agent: the Start dialogs, Bulk start and the Cockpit chat composer. */
+export const notion = {
+  docs: {
+    label: 'Notion docs (optional)',
+    placeholder: 'Notion page link or page ID',
+    inputLabel: 'Notion page link or page ID',
+    add: 'Add Notion doc',
+    remove: 'Remove this Notion doc',
+    search: 'Search Notion',
+    hint: 'Relay reads each page with the Notion connection in Settings and saves it as markdown, with its images, for the agent. Sub-pages are listed, not read. Up to {{max}} docs.',
+    labelInput: 'Label of this Notion doc',
+    labelPlaceholder: 'label (optional)',
+    labelPending: 'reading…',
+    labelHint:
+      'Mention it as @notion:<label> in the text. Left empty, Relay names it after the page title (no AI).',
+    notNotion: 'Not a Notion page link or page ID: {{link}}',
+    database: 'This is a Notion database. Link one of its pages instead.',
+    badLabel: 'A label uses only a-z, 0-9 and dashes, and starts with a letter or digit.',
+    dupLabel: 'Two docs have this label: give each its own.',
+    dupPage: 'This page is already in the list.',
+    check: 'check Notion doc',
+    autoLabels: 'Labels Relay made, to mention in the text: {{labels}}',
+    found: 'Linked in the card:',
+    foundAdd: 'Add {{title}}',
+    untitled: 'Untitled page',
+  },
+  picker: {
+    title: 'Search Notion',
+    placeholder: 'Search page titles…',
+    close: 'Close the search',
+    loading: 'Searching Notion…',
+    empty:
+      'No page found. Relay sees only pages shared with its Notion connection; paste the link instead.',
+    added: 'Added',
+    parentDatabase: 'database row',
+    parentPage: 'sub-page',
+    parentWorkspace: 'workspace page',
+  },
+  chat: {
+    attach: 'Attach Notion doc',
+    attachHint:
+      'Search Notion or paste a page link: Relay reads it and sends it with your message.',
+    pasted_one: 'A Notion page is linked in your message.',
+    pasted_other: '{{count}} Notion pages are linked in your message.',
+    attachPasted_one: 'Attach it',
+    attachPasted_other: 'Attach them',
+    dismiss: 'Keep as a link',
+    attached: 'Sent with your message:',
+    removeDoc: 'Remove {{label}}',
+    labelsNote_one: 'Notion doc of this session:',
+    labelsNote_other: 'Notion docs of this session:',
+  },
+};

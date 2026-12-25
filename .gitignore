@@ -1,6 +1,8 @@
 node_modules/
 dist/
 data/
+# Throwaway data dirs of a second local server (DATA_DIR=./data-<topic>)
+data-*/
 .env
 .env.*
 !.env.example
@@ -8,6 +10,7 @@ data/
 *.tsbuildinfo
 .DS_Store
 coverage/
+.vitest/
 
 docker/tailscale/authkey
 

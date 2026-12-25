@@ -1,10 +1,12 @@
 import { useMemo, useState, type MouseEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router';
 import type { MrRef } from '@relay/shared';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { renderMarkdown } from '@/lib/markdown';
 import { useMyUsernames } from '@/lib/settingsApi';
 import { cn } from '@/lib/utils';
+import '@/components/callouts.css';
 
 /**
  * The ONLY place that renders GitLab markdown. The HTML always comes from `renderMarkdown` (marked -> DOMPurify,
@@ -25,6 +27,9 @@ export function Markdown({
   refs?: Readonly<Record<string, MrRef>>;
 }) {
   const me = useMyUsernames().data;
+  // Callout labels are translated, so the HTML follows the language.
+  const { i18n } = useTranslation();
+  const lang = i18n.language;
   const html = useMemo(
     () =>
       renderMarkdown(source, {
@@ -32,7 +37,8 @@ export function Markdown({
         ...(refs ? { refs } : {}),
         ...(me ? { me } : {}),
       }),
-    [source, repo, refs, me],
+    // `lang` re-renders the callout labels.
+    [source, repo, refs, me, lang],
   );
   const navigate = useNavigate();
   const { pathname, search } = useLocation();

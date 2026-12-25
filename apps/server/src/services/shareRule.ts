@@ -25,3 +25,22 @@ export function assertStagingOnly(job: Pick<Job, 'mode'>, result: BuildResult): 
     );
   }
 }
+
+/**
+ * HARD RULE: a QA preview (MRs or branches merged locally, never pushed) is a local check build, never a release to
+ * QA. It carries the next alpha's version, so on Drive it would pass for the real alpha. Its merge list marks it.
+ */
+export function isQaPreview(job: Pick<Job, 'state'>): boolean {
+  const integration = job.state.integration;
+  return Array.isArray(integration) && integration.length > 0;
+}
+
+export function assertNotQaPreview(job: Pick<Job, 'state'>): void {
+  if (isQaPreview(job)) {
+    throw new ActionError(
+      403,
+      'preview_never_shared',
+      'QA previews are local builds and are never uploaded to Drive. Download the APK instead.',
+    );
+  }
+}

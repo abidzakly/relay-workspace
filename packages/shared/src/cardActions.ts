@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { NotionIdSchema, RepoIdSchema } from './common';
+import { STATUS_REASON_MAX } from './statusReason';
 
 /**
  * Card status changes, one-click Fixes and their confirmation step.
@@ -21,8 +22,15 @@ export const StatusNameSchema = z.string().trim().min(1).max(100);
 export const CardStatusPreviewRequestSchema = z.object({ status: StatusNameSchema }).strict();
 export type CardStatusPreviewRequest = z.infer<typeof CardStatusPreviewRequestSchema>;
 
+/** Why the card moves to a status that needs one (`notion.reasonStatuses`). Posted to Notion as a comment. */
+export const StatusReasonSchema = z.string().trim().min(1).max(STATUS_REASON_MAX);
+
 export const CardStatusRequestSchema = z
-  .object({ status: StatusNameSchema, confirmToken: ConfirmTokenSchema })
+  .object({
+    status: StatusNameSchema,
+    confirmToken: ConfirmTokenSchema,
+    reason: StatusReasonSchema.optional(),
+  })
   .strict();
 export type CardStatusRequest = z.infer<typeof CardStatusRequestSchema>;
 
@@ -51,6 +59,7 @@ export type SyncFixPreviewRequest = z.infer<typeof SyncFixPreviewRequestSchema>;
 
 export const SyncFixRequestSchema = SyncFixPreviewRequestSchema.extend({
   confirmToken: ConfirmTokenSchema,
+  reason: StatusReasonSchema.optional(),
 }).strict();
 export type SyncFixRequest = z.infer<typeof SyncFixRequestSchema>;
 
@@ -76,6 +85,8 @@ export const CardWritePreviewSchema = z.object({
   ruleId: z.string().nullable(),
   /** Situational notes, e.g. the cache was behind Notion. */
   warnings: z.array(z.string()),
+  /** `after` is one of `notion.reasonStatuses`: the write needs a `reason`. */
+  reasonRequired: z.boolean().default(false),
 });
 export type CardWritePreview = z.infer<typeof CardWritePreviewSchema>;
 
@@ -89,6 +100,8 @@ export const CardStatusResultSchema = z.object({
   /** The audit row carries an undo token (`POST /api/audit/:auditId/undo`). Never in dry-run. */
   undoable: z.boolean(),
   ruleId: z.string().nullable(),
+  /** The reason sent with the change (posted as a Notion comment), or null. */
+  reason: z.string().nullable().default(null),
 });
 export type CardStatusResult = z.infer<typeof CardStatusResultSchema>;
 

@@ -17,6 +17,7 @@ import { cardMonth } from './kpiEngine';
 import { mrInvolves, mrKeysLinkedToMyCards } from './mineScope';
 import { readSyncState, rowToCard } from './notionStore';
 import { buildPendingReleases } from './releaseCheck';
+import { latestStatusReasons } from './statusReasons';
 import { mrKey } from './syncHealthEngine';
 import { isVersionMr } from './versionMr';
 
@@ -96,8 +97,11 @@ export function buildStateSnapshot(
         domainState: d.state,
         domainRepoId: d.repoId,
         domainRepoIds: d.repoIds,
+        statusReason: null,
       };
     });
+  const reasons = latestStatusReasons(app, cardRows, global.notion.reasonStatuses);
+  for (const c of cardRows) c.statusReason = reasons.get(c.id) ?? null;
 
   return {
     generatedAt: now,

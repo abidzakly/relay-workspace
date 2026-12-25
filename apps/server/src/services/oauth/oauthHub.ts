@@ -13,9 +13,12 @@ import type { HttpClient } from '../httpClient';
 import {
   authorizeUrl,
   CALENDAR_LIST_SCOPE,
+  CALENDAR_WRITE_SCOPE,
+  CONTACTS_MORE_SCOPES,
   exchangeCode,
   gitlabUsername,
   GOOGLE_FEATURE_SCOPES,
+  MEET_SCOPE,
   OAuthError,
   providerName,
   refreshToken,
@@ -61,6 +64,17 @@ interface Pending {
   verifier: string;
   feature: GoogleFeature | undefined;
   at: number;
+  /** An extra Google calendar account (not the main sign-in): its tokens go to `onGoogleAccount`. */
+  extra?: { write: boolean };
+}
+
+/** Tokens of an extra Google calendar account, handed to the calendar. */
+export interface GoogleAccountGrant {
+  accessToken: string;
+  expiresAt: number | null;
+  refreshToken: string;
+  scopes: string[];
+  account: string | null;
 }
 
 export interface OAuthHubDeps {
@@ -83,6 +97,7 @@ export class OAuthHub {
   private readonly errors = new Map<OAuthProvider, string>();
   private readonly refreshing = new Map<OAuthProvider, Promise<string>>();
   private timer: NodeJS.Timeout | undefined;
+  private onGoogleAccount: ((g: GoogleAccountGrant) => void) | undefined;
 
   constructor(private readonly d: OAuthHubDeps) {
     this.now = d.now ?? Date.now;
@@ -204,8 +219,73 @@ export class OAuthHub {
       if (f) scopes.push(GOOGLE_FEATURE_SCOPES[f]);
       // Calendar also lists the calendars, for the picker. Not part of "has Calendar": older grants keep working.
       if (scopes.includes(GOOGLE_FEATURE_SCOPES.calendar)) scopes.push(CALENDAR_LIST_SCOPE);
+      // People to invite: contacts and the directory come with "Other contacts".
+      if (scopes.includes(GOOGLE_FEATURE_SCOPES.contacts)) scopes.push(...CONTACTS_MORE_SCOPES);
     }
     return authorizeUrl(p, this.context(p), { state, challenge, scopes: [...new Set(scopes)] });
+  }
+
+  // ───────────────────────── extra Google calendar accounts ─────────────────────────
+
+  /** Who keeps the tokens of an extra Google calendar account (the calendar). It may throw an `OAuthError`. */
+  setGoogleAccountHandler(fn: (g: GoogleAccountGrant) => void): void {
+    this.onGoogleAccount = fn;
+  }
+
+  /**
+   * Google's sign-in page for one more calendar account, with the same client as the main sign-in. Google asks which
+   * account (`select_account`); `write` adds the scope to add events, `meet` the one to make Meet links.
+   */
+  beginGoogleAccount(o: {
+    write: boolean;
+    meet?: boolean | undefined;
+    loginHint?: string | undefined;
+  }): string {
+    const reason = this.unavailableReason('google');
+    if (reason) throw new OAuthError(reason);
+    this.prune();
+    const state = randomBytes(24).toString('base64url');
+    const verifier = randomBytes(48).toString('base64url');
+    const challenge = createHash('sha256').update(verifier).digest('base64url');
+    this.pending.set(state, {
+      provider: 'google',
+      verifier,
+      feature: undefined,
+      at: this.now(),
+      extra: { write: o.write },
+    });
+    const scopes = [
+      GOOGLE_FEATURE_SCOPES.calendar,
+      CALENDAR_LIST_SCOPE,
+      ...(o.write ? [CALENDAR_WRITE_SCOPE] : []),
+      ...(o.meet ? [MEET_SCOPE] : []),
+    ];
+    return authorizeUrl('google', this.context('google'), {
+      state,
+      challenge,
+      scopes,
+      prompt: 'select_account consent',
+      ...(o.loginHint ? { loginHint: o.loginHint } : {}),
+    });
+  }
+
+  /** A fresh access token for an extra account's refresh token. */
+  refreshGoogleAccount(token: string): Promise<TokenResult> {
+    return refreshToken(
+      this.d.http,
+      'google',
+      this.context('google'),
+      { refreshToken: token },
+      this.now(),
+    );
+  }
+
+  async revokeGoogleAccount(token: string): Promise<void> {
+    try {
+      await revokeToken(this.d.http, 'google', this.context('google'), token);
+    } catch {
+      /* best effort */
+    }
   }
 
   /** The provider's redirect: checks the one-time `state`, trades the code for tokens and keeps them. */
@@ -213,7 +293,7 @@ export class OAuthHub {
     p: OAuthProvider,
     code: string,
     state: string,
-  ): Promise<{ account: string | null; feature: GoogleFeature | undefined }> {
+  ): Promise<{ account: string | null; feature: GoogleFeature | undefined; extra?: boolean }> {
     this.prune();
     const pend = this.pending.get(state);
     this.pending.delete(state);
@@ -229,6 +309,18 @@ export class OAuthHub {
     );
     if (p === 'google' && !t.refreshToken)
       throw new OAuthError('Google did not hand out offline access. Try connecting again.');
+    if (pend.extra) {
+      if (!this.onGoogleAccount) throw new OAuthError('Calendar accounts are not available.');
+      this.onGoogleAccount({
+        accessToken: t.accessToken,
+        expiresAt: t.expiresAt,
+        refreshToken: t.refreshToken!,
+        scopes: t.scopes ?? [],
+        account: t.account ?? null,
+      });
+      this.d.log.info('extra google calendar account connected');
+      return { account: t.account ?? null, feature: undefined, extra: true };
+    }
     let account = t.account ?? null;
     if (p === 'gitlab') account = (await gitlabUsername(this.d.http, ctx, t.accessToken)) ?? null;
     const before = this.read(p);
