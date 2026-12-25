@@ -10,6 +10,33 @@ export const READER_FORMATS = ['md', 'txt'] as const;
 export const ReaderFormatSchema = z.enum(READER_FORMATS);
 export type ReaderFormat = z.infer<typeof ReaderFormatSchema>;
 
+/**
+ * Office and PDF files kept beside a document: the original is stored as uploaded and shown in its own layout, while
+ * `body` holds the text taken from it (Markdown), read with the Reader's own typography and tools.
+ */
+export const READER_FILE_KINDS = ['pdf', 'docx', 'xlsx'] as const;
+export const ReaderFileKindSchema = z.enum(READER_FILE_KINDS);
+export type ReaderFileKind = z.infer<typeof ReaderFileKindSchema>;
+/** An original file is at most this many bytes. */
+export const READER_FILE_MAX = 50 * 1024 * 1024;
+
+export const ReaderFileSchema = z.object({
+  kind: ReaderFileKindSchema,
+  /** The uploaded file's name, for the download. */
+  name: z.string(),
+  /** Bytes. */
+  size: z.number().int(),
+});
+export type ReaderFile = z.infer<typeof ReaderFileSchema>;
+
+/** The kind a file name stands for, or null when the Reader does not keep originals of it. */
+export function readerFileKindOf(name: string): ReaderFileKind | null {
+  const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase();
+  return ext && (READER_FILE_KINDS as readonly string[]).includes(ext)
+    ? (ext as ReaderFileKind)
+    : null;
+}
+
 export const ReaderDocSummarySchema = z.object({
   id: z.string(),
   title: z.string(),
@@ -18,6 +45,8 @@ export const ReaderDocSummarySchema = z.object({
   size: z.number().int(),
   /** Where the reader left off, 0–1 of the page height. */
   lastPos: z.number().min(0).max(1),
+  /** The original file the text came from, or null for a document written as text. */
+  file: ReaderFileSchema.nullable(),
   createdAt: z.number().int(),
   updatedAt: z.number().int(),
 });
