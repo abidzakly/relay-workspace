@@ -8,6 +8,8 @@ import {
   deckCoverage,
   deckSourceKey,
   type AiGeneratedBy,
+  type CardStartAttachment,
+  type SessionMrLink,
   type DeckCard,
   type DeckCardState,
   type DeckExplainRequest,
@@ -71,7 +73,14 @@ export type DeckCommitReader = (
 ) => Promise<{ commits: { id: string; message: string }[]; truncated: boolean }>;
 
 /** Sends a prompt to the workspace's agent session. */
-export type AgentSender = (workspaceId: string, prompt: string) => Promise<{ sessionId: string }>;
+export type AgentSender = (
+  workspaceId: string,
+  prompt: string,
+  /** Files for the agent to open: saved in the workspace and listed under the prompt. */
+  attachments?: readonly CardStartAttachment[],
+  /** `mr`: the MR the prompt is about (its session first, then linked). `newSession`: never reuse a session. */
+  opts?: { mr?: SessionMrLink; newSession?: boolean },
+) => Promise<{ sessionId: string }>;
 
 /**
  * Gets the deck's workspace ready for an agent: on an MR or compare deck that means the deck's branch. Null = no
@@ -288,6 +297,11 @@ export class ReviewDeckService {
 
   private row(deckId: string) {
     return this.d.store.db.select().from(reviewDecks).where(eq(reviewDecks.deckId, deckId)).get();
+  }
+
+  /** The deck's source: where files dropped into its notes are saved. */
+  sourceOf(deckId: string): DeckSource {
+    return this.loaded(deckId).r.source as DeckSource;
   }
 
   private loaded(deckId: string) {

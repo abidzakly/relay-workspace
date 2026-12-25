@@ -1,4 +1,5 @@
 import type { InboxMr } from '@relay/shared';
+import { OPEN_LANES, laneOfMr, type OpenLane } from '@/mrInbox/lanes';
 
 /**
  * MR Inbox client-side filters. The server filters repo / state / reviewer; these run over what it returned, so they
@@ -20,6 +21,8 @@ export interface LocalFilters {
   tab: InboxTab;
   needsMe: boolean;
   unresolved: boolean;
+  /** What the MR waits for (`mrInbox/lanes.ts`): the pulse numbers set it. */
+  lane: OpenLane | '';
   author: string;
   pipeline: PipelineFilter | '';
   labels: string[];
@@ -36,6 +39,7 @@ export function readLocalFilters(p: URLSearchParams): LocalFilters {
     tab: pick(INBOX_TABS, p.get('tab')) || 'mine',
     needsMe: p.get('me') === '1',
     unresolved: p.get('unres') === '1',
+    lane: pick(OPEN_LANES, p.get('lane')),
     author: p.get('author') ?? '',
     pipeline: pick(PIPELINE_FILTERS, p.get('pipe')),
     labels: (p.get('labels') ?? '').split(',').filter(Boolean),
@@ -51,6 +55,7 @@ export function localParams(f: Partial<LocalFilters>): Record<string, string> {
   if (f.tab !== undefined) out.tab = f.tab === 'mine' ? '' : f.tab;
   if (f.needsMe !== undefined) out.me = f.needsMe ? '1' : '';
   if (f.unresolved !== undefined) out.unres = f.unresolved ? '1' : '';
+  if (f.lane !== undefined) out.lane = f.lane;
   if (f.author !== undefined) out.author = f.author;
   if (f.pipeline !== undefined) out.pipe = f.pipeline;
   if (f.labels !== undefined) out.labels = f.labels.join(',');
@@ -65,7 +70,12 @@ export const moreFiltersSet = (f: LocalFilters): boolean =>
   !!(f.author || f.pipeline || f.labels.length || f.draft || f.stale);
 
 export const anyLocalFilter = (f: LocalFilters): boolean =>
-  f.tab !== 'mine' || f.needsMe || f.unresolved || f.sort !== 'priority' || moreFiltersSet(f);
+  f.tab !== 'mine' ||
+  f.needsMe ||
+  f.unresolved ||
+  !!f.lane ||
+  f.sort !== 'priority' ||
+  moreFiltersSet(f);
 
 const RUNNING = new Set([
   'running',
@@ -91,10 +101,16 @@ export function inTab(m: InboxMr, tab: InboxTab): boolean {
   return m.mine;
 }
 
-/** Everything except the tab (the tab counts are taken over this). */
-export function matchesLocal(m: InboxMr, f: LocalFilters, now: number): boolean {
+/** Everything except the tab (the tab counts are taken over this). `me`: my usernames, for the lane filter. */
+export function matchesLocal(
+  m: InboxMr,
+  f: LocalFilters,
+  now: number,
+  me: readonly string[] = [],
+): boolean {
   if (f.needsMe && !m.action.yours) return false;
   if (f.unresolved && !(m.unresolvedCount ?? 0)) return false;
+  if (f.lane && laneOfMr(m, me) !== f.lane) return false;
   if (f.author && m.author?.toLowerCase() !== f.author.toLowerCase()) return false;
   if (f.pipeline) {
     const s = m.headPipeline?.status ?? null;

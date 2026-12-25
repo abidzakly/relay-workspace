@@ -3,6 +3,12 @@ import type { mrDetail as en } from '../en/mrDetail';
 
 export const mrDetail: Messages<typeof en> = {
   loading: 'Memuat (membaca GitLab langsung, bisa sebentar)…',
+  progress: {
+    fetch: 'Mengambil MR dari GitLab…',
+    threads: 'Membaca thread…',
+    pipeline: 'Mengecek pipeline…',
+    slow: 'GitLab sedang lambat, sebentar lagi…',
+  },
   loadError: 'Gagal memuat MR ini',
   notLive: 'Sebagian data tidak langsung dari GitLab',
   tabs: {
@@ -26,6 +32,131 @@ export const mrDetail: Messages<typeof en> = {
     draft: 'Masih draft',
     draftNote: 'Tandai siap di bawah sebelum bisa di-merge.',
   },
+  restack: {
+    title: 'Perlu restack',
+    whyMerged:
+      '{{parent}} sudah di-merge, tetapi mendapat commit baru setelah MR ini dibangun di atasnya. MR ini masih membawa commit lamanya, jadi merge tetap diblokir sampai MR ini di-restack ke branch target.',
+    conflictFiles_one: '{{count}} file konflik',
+    conflictFiles_other: '{{count}} file konflik',
+    conflictCommit: 'Berhenti di commit MR ini',
+    analyzeErrors_one: 'dart analyze menemukan {{count}} error baru setelah restack',
+    analyzeErrors_other: 'dart analyze menemukan {{count}} error baru setelah restack',
+    analyzeHint:
+      'Rebase-nya sendiri bersih, tetapi hasilnya tidak bisa dikompilasi: sering karena import file yang di-rename atau dipindah oleh parent. Tidak ada yang di-push.',
+    analyzeFailed:
+      'dart analyze menemukan error baru di {{branch}} setelah restack. Tidak ada yang di-push: perbaiki dengan sesi AI atau secara manual.',
+    resolveManually: 'Selesaikan manual',
+    blockedBy: 'Menunggu konflik di {{mr}} diselesaikan',
+    resolve: {
+      back: 'Kembali ke MR',
+      eyebrow: 'Restack',
+      title: 'Selesaikan restack {{mr}}',
+      loading: 'Membaca restack…',
+      intro:
+        'Relay memutar ulang commit milik MR ini ke head baru induknya di worktree terpisah di Mac ini, jadi checkout-mu tidak tersentuh. Relay berhenti di setiap commit yang konflik, dan kamu menyelesaikannya di sini.',
+      start: 'Mulai restack',
+      step: 'Commit {{n}} dari {{of}}:',
+      sides:
+        '“Induk” adalah head baru {{onto}} (tujuan MR ini dipindah). “MR ini” adalah commit yang sedang diputar ulang. Ambil salah satu sisi, atau edit file untuk mempertahankan keduanya.',
+      takeParent: 'Ambil induk',
+      takeMine: 'Ambil MR ini',
+      edit: 'Edit',
+      view: 'Bandingkan',
+      hide: 'Sembunyikan',
+      markResolved: 'Tandai selesai',
+      markResolvedHint: 'Kamu sudah memperbaiki file di editormu sendiri (di worktree di bawah).',
+      editHint:
+        'File dengan penanda konflik. Pertahankan yang dibutuhkan kedua sisi dan hapus setiap baris <<<<<<<, ======= dan >>>>>>>, lalu simpan.',
+      editLabel: 'Edit {{file}}',
+      save: 'Simpan dan tandai selesai',
+      parentSide: 'Induk (origin/{{onto}})',
+      mineSide: 'MR ini',
+      noDiff: 'Kedua sisi sama.',
+      absent: '(file ini tidak ada di sisi ini)',
+      empty:
+        'Setelah diselesaikan, commit ini tidak mengubah apa pun (induk sudah memilikinya). Lewati untuk lanjut.',
+      skip: 'Lewati commit ini',
+      continue: 'Lanjut',
+      left_one: '{{count}} file tersisa',
+      left_other: '{{count}} file tersisa',
+      doneTitle: 'Semua commit sudah diterapkan',
+      doneHint:
+        'Branch sudah dibangun ulang di atas origin/{{onto}} tetapi belum di-push. Push untuk memperbarui MR; MR yang ditumpuk di atasnya akan di-restack setelahnya.',
+      push: 'Push restack',
+      pushConfirm: 'Force-push branch hasil restack?',
+      pushed: 'Sudah di-push. MR sudah di-restack.',
+      abort: 'Batalkan restack',
+      abortConfirm: 'Batalkan restack?',
+      abortHint: 'Worktree dan semua yang sudah diselesaikan dibuang. MR di GitLab tidak berubah.',
+      aiDrops:
+        'Restack yang sedang berjalan di sini dibatalkan dulu: agent mulai ulang di workspace-mu.',
+      pathHint:
+        'Worktree restack ini: buka di editormu untuk menyelesaikan di sana, lalu tekan Tandai selesai.',
+      copyPath: 'Salin path',
+      analyze: {
+        running: 'Memeriksa hasil dengan dart analyze…',
+        notRun: 'dart analyze belum memeriksa hasil ini (atau ini bukan proyek Flutter).',
+        ok: 'dart analyze: tidak ada error baru.',
+        dirty:
+          'Worktree punya perubahan yang belum di-commit. Commit perubahan itu: jadi satu commit tambahan, lalu dart analyze dijalankan lagi.',
+        fixHint:
+          'Perbaiki di worktree di bawah dengan editormu, lalu tekan Commit perbaikanku. Push tetap diblokir sampai dart analyze lolos.',
+        commitFix: 'Commit perbaikanku dan periksa',
+        recheck: 'Periksa lagi',
+      },
+      conflicts: {
+        eyebrow: 'Konflik merge',
+        title: 'Selesaikan konflik {{mr}}',
+        intro:
+          'Relay me-rebase commit MR ini ke branch target terkini di worktree terpisah di Mac ini, jadi checkout-mu tidak tersentuh. Relay berhenti di setiap commit yang konflik, dan kamu menyelesaikannya di sini. Di akhir, branch di-force-push dengan lease.',
+        sides:
+          '“{{onto}}” adalah branch target terkini. “MR ini” adalah commit yang sedang diputar ulang. Ambil salah satu sisi, atau edit file untuk mempertahankan keduanya.',
+        takeTarget: 'Ambil {{onto}}',
+        targetSide: 'Target (origin/{{onto}})',
+        aiTitle: 'Selesaikan konflik dengan sesi AI?',
+        aiIntro:
+          'Sesi agent me-rebase MR ini ke branch target terkini. Sesi mulai dalam plan mode, menunjukkan setiap konflik dan cara menyelesaikannya, dan baru force-push (dengan lease) setelah kamu setujui.',
+        button: 'Selesaikan konflik',
+        stackedHint:
+          'MR bertumpuk: selesaikan konflik di MR paling bawah stack, lalu restack MR ini.',
+      },
+    },
+    why: '{{parent}} mendapat commit baru setelah MR ini dibangun di atasnya. Merge MR ini sekarang akan memasukkan commit lama induk tanpa commit baru itu, jadi merge diblokir sampai MR ini di-restack.',
+    button: 'Restack',
+    running: 'Sedang restack…',
+    confirmTitle: 'Restack ke head baru {{parent}}?',
+    aiButton: 'Selesaikan dengan sesi AI',
+    aiConfirmTitle: 'Restack dengan sesi AI?',
+    notesLabel: 'Catatan untuk AI (opsional)',
+    notesHint:
+      'Agent membaca ruleset/ruleset.md di repositori ini dan catatan ini sebelum memutuskan cara menyelesaikan konflik. Ketik @ untuk file (file yang konflik paling atas), dan tempel atau seret gambar.',
+    notesPlaceholder:
+      'Bagaimana setiap konflik harus diselesaikan? (markdown, @ untuk file, boleh gambar)',
+    aiIntro:
+      'Sesi agent me-rebase commit milik MR ini ke head baru induknya. Sesi mulai dalam plan mode, menunjukkan setiap konflik dan cara menyelesaikannya, dan baru force-push (dengan lease) setelah kamu setujui.',
+    risk: {
+      rewrite:
+        'Branch ditulis ulang dan di-force-push dengan lease. Komentar baris lama bisa tampil sebagai outdated.',
+      approval: 'GitLab bisa me-reset approval MR ini, tergantung setting project.',
+      others: 'Siapa pun yang punya salinan lokal branch ini harus pull dengan rebase setelahnya.',
+      ai: 'Agent bisa salah menyelesaikan konflik. Baca diff-nya sebelum kamu menyetujui push.',
+    },
+    state: {
+      pending: 'Restack sudah diantrekan: mulai setelah induk berhenti menerima push.',
+      running: 'Sedang restack…',
+      conflict: 'Restack berhenti karena konflik, jadi tidak ada yang di-push.',
+      analyze: 'Restack berhenti karena error dart analyze, jadi tidak ada yang di-push.',
+      failed: 'Belum di-restack.',
+    },
+    done_one: '{{count}} MR di-restack.',
+    done_other: '{{count}} MR di-restack.',
+    dryRun: 'Dry run aktif: tidak ada yang di-push.',
+    conflict:
+      '{{branch}} konflik dengan commit baru induk. Tidak ada yang di-push: selesaikan dengan sesi AI atau manual.',
+    autoLabel: 'Restack otomatis setelah induk di-push',
+    autoHint:
+      'Relay sendiri yang force-push child-nya (dengan lease), hanya jika induk mendapat commit baru di atasnya, semua child adalah MR milikmu, dan tidak ada konflik.',
+  },
   overview: {
     openThreads_one: 'Thread terbuka',
     openThreads_other: 'Thread terbuka ({{count}})',
@@ -33,15 +164,81 @@ export const mrDetail: Messages<typeof en> = {
     allActivity_one: 'Lihat semua aktivitas ({{count}})',
     allActivity_other: 'Lihat semua aktivitas ({{count}})',
   },
+  suggest: {
+    label: 'Langkah berikut yang disarankan',
+    fix: 'Perbaiki sekarang',
+    fixHint:
+      'Menunjuk ke Fix di bawah: pilih agen dan model, lalu Fix memulai sesi dengan percakapan ini.',
+    reply: 'Kirim balasan yang disarankan',
+    replyHint: 'Menaruh balasan yang disarankan di kotak balasan thread ini. Sunting, lalu kirim.',
+    replyResolve: 'Balas & selesaikan',
+    replyResolveHint:
+      'Menaruh balasan yang disarankan di kotak balasan; thread diselesaikan setelah kamu mengirimnya.',
+    ask: 'Tanya reviewer',
+    askHint: 'Menaruh pertanyaan untuk reviewer di kotak balasan. Sunting, lalu kirim.',
+    resolvesAfter: 'Thread diselesaikan setelah kamu mengirim balasan ini.',
+    fixAll_one: 'Perbaiki {{count}} thread sekarang',
+    fixAll_other: 'Perbaiki {{count}} thread sekarang',
+    fixAllHint: 'Thread yang menurut AI reviewer-nya benar, dalam satu sesi agen.',
+    checkAll_one: 'Cek {{count}} thread terbuka dengan AI',
+    checkAll_other: 'Cek {{count}} thread terbuka dengan AI',
+    checkAllHint: 'Menanyakan ke AI setiap thread terbuka yang belum punya verdict.',
+    checkAllTitle_one: 'Cek {{count}} thread dengan AI?',
+    checkAllTitle_other: 'Cek {{count}} thread dengan AI?',
+    checkAllBody_one:
+      'Ini memakai {{count}} panggilan AI. Thread yang sudah punya verdict dilewati.',
+    checkAllBody_other:
+      'Ini memakai {{count}} panggilan AI, 3 sekaligus. Thread yang sudah punya verdict dilewati.',
+    checkAllConfirm_one: 'Cek {{count}} thread',
+    checkAllConfirm_other: 'Cek {{count}} thread',
+    checked: '{{done}} dari {{total}} sudah dicek',
+    checkFailed_one: '{{count}} gagal',
+    checkFailed_other: '{{count}} gagal',
+  },
+  fixThreads: {
+    open: 'Perbaiki semua dengan agent',
+    openHint:
+      'Satu sesi agent merangkum thread ini, menanyakan keputusan yang masih terbuka, lalu memperbaiki semuanya sekaligus.',
+    title: 'Perbaiki thread review dengan agent',
+    description:
+      'Satu sesi agent di {{branch}} merangkum thread yang Anda pilih dan menyusun satu rencana perbaikan. Agent membuat commit di branch, tidak pernah push, dan menyiapkan draf balasan per thread. Tidak ada yang dikirim ke GitLab.',
+    threads: 'Thread',
+    selectAll: 'Pilih semua',
+    selectNone: 'Kosongkan pilihan',
+    general: 'Komentar umum',
+    grill: 'Tanya saya dulu (grill me)',
+    grillHint:
+      'Sebelum menyusun rencana, agent menanyakan thread yang perlu keputusan, per ronde, masing-masing dengan rekomendasi jawaban. Jika mati: agent menyebutkan pilihannya sendiri.',
+    newSession: 'Sesi baru',
+    continues: 'Melanjutkan sesi agent MR ini ({{state}}).',
+    agent: 'Agent',
+    model: 'Model',
+    noWorkspace:
+      'Belum ada workspace Cockpit untuk repositori ini. Tambahkan di Settings → Workspaces.',
+    notesLabel: 'Catatan untuk agent (opsional)',
+    notesHint:
+      'Agent membaca catatan ini sebelum menyusun rencana; jika relevan, catatan ini mengalahkan penilaiannya sendiri. @ untuk memilih file atau orang; tempel, seret, atau lampirkan gambar.',
+    notesPlaceholder: 'Bagaimana agent harus menangani thread ini? Konteks, keputusan, screenshot…',
+    start_one: 'Perbaiki {{count}} thread',
+    start_other: 'Perbaiki {{count}} thread',
+  },
   changes: {
     review: 'Komentari di Code Reviewer',
     loading: 'Membaca perubahan dari GitLab…',
     error: 'Gagal membaca perubahan',
   },
+  fullFile: {
+    open: 'File lengkap',
+    openAria: 'Buka file lengkap {{path}} beserta perubahannya',
+  },
   header: {
     makeChanges: 'Ubah lagi',
     makeChangesAria: 'Ubah lagi dengan agen',
     makeChangesTitle: 'Ubah lagi: sesi agen baru di branch MR draft ini',
+    propose: 'Usulkan perubahan',
+    proposeAria: 'Usulkan perubahan untuk di-commit agen di branch ini',
+    proposeTitle:
+      'Usulkan perubahan: pilih file atau seluruh branch, agen membuat commit di branch ini, Anda yang push',
     review: 'Review',
     reviewTitle: 'Review di Code Reviewer',
     openGitlab: 'Buka di GitLab',

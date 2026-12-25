@@ -157,4 +157,21 @@ export const mrCreate = {
       'Create the MR with the commits as they are; nothing is rewritten. Pick this when the branch needs them.',
     cancel: 'Cancel',
   },
+  revise: {
+    titlePropose: 'Propose changes',
+    titleMore: 'Make more changes',
+    description:
+      'A new agent session on <0>{{branch}}</0>. It plans first, then adds commits. It does not push: review and test them, then push yourself.',
+    noWorkspace:
+      'No Cockpit workspace is linked to this repository. Add one in Settings → Workspaces.',
+    agent: 'Agent',
+    model: 'Model',
+    modelTitle:
+      'Plans on this model, then switches to {{exec}} ({{effort}}) when you approve the plan',
+    placeholderBranch: 'What to change on this branch: fixes, additions, what to leave alone…',
+    placeholderMr: 'What to change on this MR: fixes, additions, what to leave alone…',
+    readError: 'Could not read a file: {{error}}',
+    cancel: 'Cancel',
+    start: 'Start',
+  },
 };

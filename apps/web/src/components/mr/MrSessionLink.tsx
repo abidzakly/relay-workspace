@@ -36,7 +36,11 @@ export function MrSessionLink({
           aria-hidden
           className={cn(
             'absolute -top-0.5 -right-0.5 size-2 rounded-full ring-2 ring-background',
-            s.waiting ? 'bg-primary' : s.state === 'running' ? 'bg-moss' : 'bg-muted-foreground',
+            state === 'needs you'
+              ? 'bg-primary'
+              : s.state === 'running'
+                ? 'bg-moss'
+                : 'bg-muted-foreground',
           )}
         />
       </span>

@@ -1,8 +1,10 @@
 import { Wand2 } from 'lucide-react';
+import { DialogAgentSwitch } from '@/components/agent/DialogAgentSwitch';
 import { useState } from 'react';
+import { Trans, useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { agentModelLabel, type AgentKind } from '@relay/shared';
-import { agentOptions, useAgentPicker } from '@/lib/agentPicker';
+import { useAgentPicker } from '@/lib/agentPicker';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -16,7 +18,8 @@ import {
   briefAttachments,
   BriefFields,
   EMPTY_BRIEF,
-  figmaLinkProblem,
+  briefFigmaProblem,
+  figmaRequest,
   figmaWriteRequest,
   type Brief,
 } from '@/cockpit/CardBrief';
@@ -46,6 +49,7 @@ export function MrReviseDialog({
   open: boolean;
   onClose: () => void;
 }) {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const mrRevise = useMrRevise();
   const branchRevise = useBranchRevise();
@@ -61,7 +65,7 @@ export function MrReviseDialog({
   const { agent, model, models, agents, cfg } = useAgentPicker(agentPick, modelPick);
 
   const busy = revise.isPending || encoding;
-  const figmaProblem = figmaLinkProblem(brief.figmaUrl);
+  const figmaProblem = briefFigmaProblem(brief);
   const treeDirty = revise.error instanceof ApiError && revise.error.code === 'ws_dirty';
 
   const go = async () => {
@@ -71,7 +75,7 @@ export function MrReviseDialog({
     try {
       attachments = await briefAttachments(brief.files);
     } catch (e) {
-      setEncodeError(`Could not read a file: ${(e as Error).message}`);
+      setEncodeError(t('mrCreate.revise.readError', { error: (e as Error).message }));
       return;
     } finally {
       setEncoding(false);
@@ -81,7 +85,7 @@ export function MrReviseDialog({
       agent,
       model,
       ...(brief.extraPrompt.trim() ? { extraPrompt: brief.extraPrompt.trim() } : {}),
-      ...(brief.figmaUrl.trim() ? { figmaUrl: brief.figmaUrl.trim() } : {}),
+      ...figmaRequest(brief),
       ...(attachments.length > 0 ? { attachments } : {}),
       ...figmaWriteRequest(brief, agent),
     };
@@ -101,42 +105,46 @@ export function MrReviseDialog({
     <Dialog open={open} onOpenChange={(o) => !o && !busy && onClose()}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>{iid === null ? 'Propose changes' : 'Make more changes'}</DialogTitle>
+          <DialogTitle>
+            {iid === null ? t('mrCreate.revise.titlePropose') : t('mrCreate.revise.titleMore')}
+          </DialogTitle>
           <DialogDescription>
-            A new agent session on{' '}
-            <span className="font-mono text-xs [overflow-wrap:anywhere]">{branch}</span>. It plans
-            first, then adds commits. It does not push: review and test them, then push yourself.
+            <Trans
+              i18nKey="mrCreate.revise.description"
+              values={{ branch }}
+              components={[<span className="font-mono text-xs [overflow-wrap:anywhere]" />]}
+            />
           </DialogDescription>
         </DialogHeader>
 
         {workspaces.isSuccess && !ws ? (
-          <p className="text-sm text-muted-foreground">
-            No Cockpit workspace is linked to this repository. Add one in Settings → Workspaces.
-          </p>
+          <p className="text-sm text-muted-foreground">{t('mrCreate.revise.noWorkspace')}</p>
         ) : (
           <div className="grid gap-3">
             <div className="grid gap-2 sm:grid-cols-2">
               <label className="grid gap-1 text-xs text-muted-foreground">
-                Agent
-                <Select
+                {t('mrCreate.revise.agent')}
+                <DialogAgentSwitch
+                  surface="mrRevise"
                   value={agent}
-                  disabled={busy}
-                  onChange={(e) => {
-                    setAgentPick(e.target.value as AgentKind);
+                  kinds={agents}
+                  onChange={(k) => {
+                    setAgentPick(k);
                     setModelPick(null);
                   }}
-                >
-                  {agentOptions(agents)}
-                </Select>
+                />
               </label>
               <label className="grid gap-1 text-xs text-muted-foreground">
-                Model
+                {t('mrCreate.revise.model')}
                 <Select
                   value={model}
                   disabled={busy}
                   title={
                     agent === 'claude' && cfg && model === cfg.planModel && cfg.execModel !== model
-                      ? `Plans on this model, then switches to ${cfg.execModel} (${cfg.execEffort}) when you approve the plan`
+                      ? t('mrCreate.revise.modelTitle', {
+                          exec: cfg.execModel,
+                          effort: cfg.execEffort,
+                        })
                       : undefined
                   }
                   onChange={(e) => setModelPick(e.target.value)}
@@ -155,11 +163,16 @@ export function MrReviseDialog({
 
             {ws && (
               <BriefFields
+                workspaceId={ws.id}
+                agent={agent}
                 value={brief}
                 onChange={setBrief}
                 disabled={busy}
-                agent={agent}
-                instructionsPlaceholder={`What to change on this ${iid === null ? 'branch' : 'MR'}: fixes, additions, what to leave alone…`}
+                instructionsPlaceholder={
+                  iid === null
+                    ? t('mrCreate.revise.placeholderBranch')
+                    : t('mrCreate.revise.placeholderMr')
+                }
               />
             )}
 
@@ -173,7 +186,7 @@ export function MrReviseDialog({
 
             <div className="flex justify-end gap-2">
               <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
-                Cancel
+                {t('mrCreate.revise.cancel')}
               </Button>
               <Button
                 type="button"
@@ -185,7 +198,7 @@ export function MrReviseDialog({
                 ) : (
                   <Wand2 className="size-4" aria-hidden />
                 )}
-                Start
+                {t('mrCreate.revise.start')}
               </Button>
             </div>
           </div>

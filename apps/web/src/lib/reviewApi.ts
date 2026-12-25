@@ -3,16 +3,21 @@ import type {
   BranchList,
   CompareReview,
   MrApproveResult,
+  MrFileTexts,
   MrReplyResult,
   MrResolveResult,
   MrReview,
   ReviewCommentResult,
   ReviewDiscussion,
   ReviewPosition,
+  ResolveSymbolResult,
   ReviewScopeMode,
 } from '@relay/shared';
+import type { ViewerSource } from '@/review/viewer/store';
 import { get, post } from './api';
 import { mrKeys } from './mrApi';
+import { i18n } from '@/i18n';
+import { unlessDryRun } from './actionToasts';
 
 /**
  * Code Reviewer data. The MR review hangs off the MR detail key (`['mr', repo, iid, 'review']`), so the existing
@@ -26,6 +31,21 @@ export const reviewKeys = {
   compare: (repo: string, from: string, to: string, scope: ReviewScopeMode = 'own') =>
     ['review', 'compare', repo, from, to, scope] as const,
   branches: (repo: string, search: string) => ['review', 'branches', repo, search] as const,
+  file: (repo: string, iid: number, path: string, oldPath: string | null) =>
+    [...reviewKeys.mr(repo, iid), 'file', path, oldPath] as const,
+  viewerFile: (source: ViewerSource, path: string, oldPath: string | null) =>
+    source.kind === 'mr'
+      ? reviewKeys.file(source.repo, source.iid, path, oldPath)
+      : ([
+          'review',
+          'compare',
+          source.repo,
+          source.from,
+          source.to,
+          'file',
+          path,
+          oldPath,
+        ] as const),
 };
 
 const enc = encodeURIComponent;
@@ -39,6 +59,67 @@ export function useMrReview(repo: string, iid: number, scope: ReviewScopeMode = 
     enabled: Boolean(repo) && iid > 0,
     staleTime: 30_000,
   });
+}
+
+/** One file's whole text at the MR base and head (the "full file" view of a diff thread). Read when opened. */
+export function useMrFile(
+  repo: string,
+  iid: number,
+  path: string,
+  oldPath: string | null,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: reviewKeys.file(repo, iid, path, oldPath),
+    queryFn: ({ signal }) => {
+      const q = new URLSearchParams({ path });
+      if (oldPath && oldPath !== path) q.set('oldPath', oldPath);
+      return get<MrFileTexts>(`/api/review/${enc(repo)}/mr/${iid}/file?${q.toString()}`, {
+        signal,
+      });
+    },
+    enabled: enabled && Boolean(repo && path) && iid > 0,
+    staleTime: 60_000,
+  });
+}
+
+/** The query part that says which refs a viewer source reads (`from`/`to` for a compare). */
+function sourceBase(source: ViewerSource): { base: string; q: URLSearchParams } {
+  if (source.kind === 'mr')
+    return { base: `/api/review/${enc(source.repo)}/mr/${source.iid}`, q: new URLSearchParams() };
+  return {
+    base: `/api/review/${enc(source.repo)}/compare`,
+    q: new URLSearchParams({ from: source.from, to: source.to }),
+  };
+}
+
+/** One file's whole text on both sides of an MR or a compare, for the code viewer. */
+export function useViewerFile(source: ViewerSource, path: string, oldPath: string | null) {
+  return useQuery({
+    queryKey: reviewKeys.viewerFile(source, path, oldPath),
+    queryFn: ({ signal }) => {
+      const { base, q } = sourceBase(source);
+      q.set('path', path);
+      if (oldPath && oldPath !== path) q.set('oldPath', oldPath);
+      return get<MrFileTexts>(`${base}/file?${q.toString()}`, { signal });
+    },
+    enabled: Boolean(source.repo && path),
+    staleTime: 60_000,
+  });
+}
+
+/** Where a clicked class (`symbol`) or import string (`import`) in `file` is declared, at the head side. */
+export function resolveSymbolAt(
+  source: ViewerSource,
+  file: string,
+  what: { symbol: string } | { import: string },
+  signal?: AbortSignal,
+) {
+  const { base, q } = sourceBase(source);
+  q.set('file', file);
+  if ('symbol' in what) q.set('symbol', what.symbol);
+  else q.set('import', what.import);
+  return get<ResolveSymbolResult>(`${base}/resolve?${q.toString()}`, signal ? { signal } : {});
 }
 
 export function useCompareReview(
@@ -194,6 +275,11 @@ export function confirmedApproval(
 export function useReviewApprove(repo: string, iid: number) {
   const qc = useQueryClient();
   return useMutation<MrApproveResult, Error, { approved: boolean }>({
+    meta: {
+      successToast: unlessDryRun<MrApproveResult>((r) =>
+        i18n.t(r.approved ? 'toast.actions.approved' : 'toast.actions.unapproved'),
+      ),
+    },
     mutationFn: (v) => post<MrApproveResult>(`${mrPath(repo, iid)}/approve`, v),
     onSuccess: (r) => {
       qc.setQueriesData<MrReview | undefined>({ queryKey: reviewKeys.mr(repo, iid) }, (d) =>

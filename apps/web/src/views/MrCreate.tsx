@@ -1,4 +1,6 @@
+import { AiInfo } from '@/components/AiInfo';
 import { CardLinkDialog } from '@/components/cardLink/CardLinkDialog';
+import { SurfaceAgentSwitch } from '@/components/agent/SurfaceAgentSwitch';
 import { RunBranchButton } from '@/components/runBranch/RunBranchButton';
 import {
   ArrowLeft,
@@ -8,7 +10,6 @@ import {
   ExternalLink,
   GitPullRequestCreate,
   Layers,
-  SendHorizontal,
   ShieldAlert,
   Smartphone,
   Sparkles,
@@ -17,12 +18,13 @@ import {
   X,
   Link2,
 } from 'lucide-react';
-import { useState, type KeyboardEvent } from 'react';
+import { useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import {
   MR_CHAT_MAX_HISTORY,
   MR_CHAT_MAX_MESSAGE,
   type AiGeneratedBy,
+  type ChatFileRef,
   type MrChatMessage,
   MrSquashConflictSchema,
   type MrCreatePreview,
@@ -38,7 +40,15 @@ import { SquashChoiceDialog } from '@/components/mr/SquashChoiceDialog';
 import { NextBranches } from '@/components/mr/NextBranches';
 import { Badge } from '@/components/Badge';
 import { GeneratedBy } from '@/components/GeneratedBy';
+import { Stamp } from '@/components/Stamp';
 import { MicButton } from '@/components/MicButton';
+import { Composer } from '@/components/composer/Composer';
+import { MarkAgainScope } from '@/components/chat/markAgainScope';
+import { SentMessage } from '@/components/chat/SentMessage';
+import { ImageAgentHint, useImageGuard } from '@/components/chat/ImageAgentGuard';
+import type { AttachFile } from '@/cockpit/attachments';
+import { useAgentPin } from '@/lib/agentPin';
+import { uploadChatFilesWithMarks } from '@/lib/chatFilesApi';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -58,7 +68,6 @@ import { useSettings } from '@/lib/settingsApi';
 import { useWorkspaces } from '@/lib/cockpitApi';
 import { useIntegrity } from '@/lib/workflowApi';
 import { safeHref } from '@/lib/utils';
-import { useCoarsePointer } from '@/workspace/useMedia';
 import { MrSteps } from '@/testBench/MrSteps';
 import type { SkipReviewState } from '@/review/deck/SkipReviewDialog';
 import { PageTitle } from '@/components/PageTitle';
@@ -156,17 +165,29 @@ function SetCardComplete({ cardId }: { cardId: string }) {
   );
 }
 
-function Created({ r, cardId }: { r: MrCreateResult; cardId: string | null }) {
+function Created({
+  r,
+  cardId,
+  at,
+}: {
+  r: MrCreateResult;
+  cardId: string | null;
+  /** When Create MR was pressed. */
+  at: number;
+}) {
   const { t } = useTranslation();
   const href = safeHref(r.webUrl);
   return (
     <Alert variant={r.dryRun ? 'warning' : 'success'}>
-      <AlertTitle>
-        {r.dryRun
-          ? t('mrCreate.created.dryRun')
-          : r.existed
-            ? t('mrCreate.created.existed')
-            : t('mrCreate.created.created', { iid: r.iid ?? '?' })}
+      <AlertTitle className="flex flex-wrap items-baseline justify-between gap-x-3">
+        <span>
+          {r.dryRun
+            ? t('mrCreate.created.dryRun')
+            : r.existed
+              ? t('mrCreate.created.existed')
+              : t('mrCreate.created.created', { iid: r.iid ?? '?' })}
+        </span>
+        <Stamp at={at} className="font-normal tracking-normal normal-case" />
       </AlertTitle>
       <AlertDescription className="grid gap-2">
         <span>{t('mrCreate.created.audit', { id: r.auditId })}</span>
@@ -258,7 +279,7 @@ function IntegrityGate({ wsId, wsName }: { wsId: string; wsName: string }) {
   );
 }
 
-type ShownChatMessage = MrChatMessage & { generatedBy?: AiGeneratedBy };
+type ShownChatMessage = MrChatMessage & { generatedBy?: AiGeneratedBy; at?: number };
 
 /** Follow-up questions about the AI summary. Lives in this component only: gone on reload or a new summary. */
 function SummaryChat({
@@ -272,93 +293,131 @@ function SummaryChat({
 }) {
   const { t } = useTranslation();
   const chat = useMrChat();
-  const touch = useCoarsePointer();
   const [messages, setMessages] = useState<ShownChatMessage[]>([]);
-  const [draft, setDraft] = useState('');
   const asked = chat.isPending ? chat.variables.question : null;
+  const askedFiles = chat.isPending ? chat.variables.files : undefined;
+  const [pick] = useAgentPin('mrCreate');
+  const guard = useImageGuard();
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<unknown>(null);
 
-  const send = () => {
-    const question = draft.trim();
-    if (!question || chat.isPending) return;
-    setDraft('');
-    chat.mutate(
-      {
-        repo,
-        branch,
-        summary,
-        history: messages
-          .slice(-MR_CHAT_MAX_HISTORY)
-          .map((m) => ({ role: m.role, text: m.text.slice(0, MR_CHAT_MAX_MESSAGE) })),
-        question,
-      },
-      {
-        onSuccess: ({ answer, generatedBy }) =>
-          setMessages((prev) => [
-            ...prev,
-            { role: 'user', text: question },
-            { role: 'assistant', text: answer, generatedBy },
-          ]),
-        // Keep the question so it can be retried, unless something new was typed meanwhile.
-        onError: () => setDraft((current) => current || question),
-      },
-    );
+  /** Saves the files in Relay, then asks; `done` clears the box once answered (a failed ask keeps the text). */
+  const send = (body: string, done: () => void, attached: readonly AttachFile[]) => {
+    if (chat.isPending || uploading) return;
+    guard.send(pick?.kind, attached, (choice) => {
+      void (async () => {
+        setUploadError(null);
+        let question = choice.notes ? `${body}\n\n${choice.notes}` : body;
+        let files: ChatFileRef[] = [];
+        if (attached.length) {
+          setUploading(true);
+          try {
+            // Marked images add their marked copy, and the marks' legend goes under the text.
+            ({ text: question, files } = await uploadChatFilesWithMarks(question, attached));
+          } catch (e) {
+            setUploadError(e);
+            return;
+          } finally {
+            setUploading(false);
+          }
+        }
+        const askedAt = Date.now();
+        chat.mutate(
+          {
+            repo,
+            branch,
+            summary,
+            history: messages.slice(-MR_CHAT_MAX_HISTORY).map((m) => ({
+              role: m.role,
+              text: m.text.slice(0, MR_CHAT_MAX_MESSAGE),
+              ...(m.files?.length ? { files: m.files } : {}),
+            })),
+            question,
+            ...(files.length ? { files } : {}),
+            ...(choice.skipImages ? { skipImages: true } : {}),
+            ...(choice.agent ? { agent: choice.agent } : {}),
+          },
+          {
+            onSuccess: ({ answer, generatedBy }) => {
+              setMessages((prev) => [
+                ...prev,
+                { role: 'user', text: question, at: askedAt, ...(files.length ? { files } : {}) },
+                { role: 'assistant', text: answer, generatedBy },
+              ]);
+              done();
+            },
+          },
+        );
+      })();
+    });
   };
-  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey && !touch && !e.nativeEvent.isComposing) {
-      e.preventDefault();
-      send();
-    }
-  };
-  const shown: ShownChatMessage[] = asked ? [...messages, { role: 'user', text: asked }] : messages;
+  const shown: ShownChatMessage[] = asked
+    ? [
+        ...messages,
+        {
+          role: 'user',
+          text: asked,
+          at: chat.submittedAt,
+          ...(askedFiles?.length ? { files: askedFiles } : {}),
+        },
+      ]
+    : messages;
 
   return (
-    <div className="grid gap-2 border-t pt-3">
-      <p className="text-xs font-medium text-muted-foreground">{t('mrCreate.chat.title')}</p>
-      {(shown.length > 0 || chat.isPending) && (
-        <ul className="grid gap-2" aria-live="polite">
-          {shown.map((m, i) => (
-            <li
-              key={i}
-              className={
-                m.role === 'user'
-                  ? 'max-w-[85%] justify-self-end rounded-xl bg-primary/10 px-3 py-2 whitespace-pre-wrap'
-                  : 'min-w-0 leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]'
-              }
-            >
-              {m.text}
-              {m.generatedBy && <GeneratedBy by={m.generatedBy} className="mt-1" />}
-            </li>
-          ))}
-          {chat.isPending && (
-            <li className="flex items-center gap-2 text-muted-foreground">
-              <Spinner className="size-4" /> {t('mrCreate.chat.thinking')}
-            </li>
-          )}
-        </ul>
-      )}
-      {chat.error && <p className="text-xs text-destructive">{describeError(chat.error)}</p>}
-      <div className="flex items-end gap-2">
-        <Textarea
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={onKeyDown}
+    <MarkAgainScope>
+      <div className="grid gap-2 border-t pt-3">
+        <p className="text-xs font-medium text-muted-foreground">{t('mrCreate.chat.title')}</p>
+        {(shown.length > 0 || chat.isPending) && (
+          <ul className="grid gap-2" aria-live="polite">
+            {shown.map((m, i) => (
+              <li
+                key={i}
+                className={
+                  m.role === 'user'
+                    ? 'grid max-w-[85%] justify-items-end gap-0.5 justify-self-end'
+                    : 'min-w-0 leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]'
+                }
+              >
+                {m.role === 'user' ? (
+                  <>
+                    <SentMessage
+                      text={m.text}
+                      files={m.files}
+                      bubbleClassName="rounded-xl bg-primary/10 px-3 py-2"
+                    />
+                    <Stamp at={m.at} />
+                  </>
+                ) : (
+                  m.text
+                )}
+                {m.generatedBy && <GeneratedBy by={m.generatedBy} className="mt-1" />}
+              </li>
+            ))}
+            {chat.isPending && (
+              <li className="flex items-center gap-2 text-muted-foreground">
+                <Spinner className="size-4" /> {t('mrCreate.chat.thinking')}
+              </li>
+            )}
+          </ul>
+        )}
+        {chat.error && <p className="text-xs text-destructive">{describeError(chat.error)}</p>}
+        <SurfaceAgentSwitch surface="mrCreate" side="top" />
+        <Composer
+          repo={repo}
+          fileInsert="path"
+          files="local"
+          maxLength={MR_CHAT_MAX_MESSAGE}
           placeholder={t('mrCreate.chat.placeholder')}
-          aria-label={t('mrCreate.chat.aria')}
-          maxLength={2000}
-          rows={1}
-          className="max-h-32 min-h-9 bg-background"
+          submitLabel={t('mrCreate.chat.send')}
+          pending={chat.isPending || uploading}
+          error={uploadError}
+          onSubmit={send}
+          belowBox={(attached) => <ImageAgentHint agent={pick?.kind} files={attached} />}
+          tools={(append) => <MicButton onText={append} />}
         />
-        <MicButton onText={(text) => setDraft((prev) => (prev ? `${prev} ${text}` : text))} />
-        <Button
-          size="icon"
-          aria-label={t('mrCreate.chat.send')}
-          disabled={!draft.trim() || chat.isPending}
-          onClick={send}
-        >
-          <SendHorizontal className="size-4" />
-        </Button>
+        {guard.dialog}
       </div>
-    </div>
+    </MarkAgainScope>
   );
 }
 
@@ -757,15 +816,17 @@ function MrCreatePage() {
       </section>
 
       <section className="grid gap-2">
-        <Button
-          variant="ghost"
-          className="justify-self-start"
-          disabled={summary.isPending}
-          onClick={() => summary.mutate({ repo, branch })}
-        >
-          {summary.isPending ? <Spinner className="size-4" /> : <Sparkles className="size-4" />}
-          {tr('mrCreate.page.aiSummary')}
-        </Button>
+        <div className="flex items-center gap-1 justify-self-start">
+          <Button
+            variant="ghost"
+            disabled={summary.isPending}
+            onClick={() => summary.mutate({ repo, branch })}
+          >
+            {summary.isPending ? <Spinner className="size-4" /> : <Sparkles className="size-4" />}
+            {tr('mrCreate.page.aiSummary')}
+          </Button>
+          <AiInfo feature={['mr-summary', 'mr-chat']} />
+        </div>
         {summary.error && (
           <p className="text-xs text-destructive">{describeError(summary.error)}</p>
         )}
@@ -843,7 +904,9 @@ function MrCreatePage() {
         onChoose={(mode) => submit(mode)}
         onClose={() => setConflict(null)}
       />
-      {create.data && <Created r={create.data} cardId={p.card?.id ?? null} />}
+      {create.data && (
+        <Created r={create.data} cardId={p.card?.id ?? null} at={create.submittedAt} />
+      )}
       {create.data && <NextBranches repo={repo} after={branch} />}
     </div>
   );

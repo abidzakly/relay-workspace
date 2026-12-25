@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import type { VersionRef } from '@relay/shared';
-import { Spinner } from '@/components/loading';
+import { LoadingBlock, SkeletonCode } from '@/components/loading';
 import { describeError } from '@/lib/api';
 import { useVersionCompare } from '@/lib/mrApi';
 import { DiffSlice } from './DiffSlice';
@@ -23,9 +23,11 @@ export function VersionCompare({
   const q = useVersionCompare(repo, iid, at, path);
   if (q.isPending)
     return (
-      <p className="flex items-center gap-2 text-xs text-muted-foreground">
-        <Spinner className="size-3.5" /> {t('mrDetail.lineChange.loading')}
-      </p>
+      <LoadingBlock
+        label={t('mrDetail.lineChange.loading')}
+        skeleton={<SkeletonCode count={6} />}
+        className="[&_p]:text-xs"
+      />
     );
   if (q.error)
     return (

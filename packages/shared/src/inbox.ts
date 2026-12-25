@@ -124,7 +124,14 @@ export const MrInboxSchema = z.object({
   /** Sorted by `action.rank`, then oldest-waiting first. */
   items: z.array(InboxMrSchema),
   /** Filter options (all repos / all configured reviewers), independent of the current filter. */
-  repos: z.array(z.object({ id: RepoIdSchema, name: z.string() })),
+  repos: z.array(
+    z.object({
+      id: RepoIdSchema,
+      name: z.string(),
+      /** Open (and locked) MRs of the repo in the cache, any author: what Merge order reads. */
+      openCount: z.number().int().nonnegative(),
+    }),
+  ),
   reviewers: z.array(z.string()),
   /** Number of MRs that are on your plate (`action.yours`) within the returned items. */
   yoursCount: z.number().int().nonnegative(),

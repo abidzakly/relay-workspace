@@ -1,7 +1,7 @@
 import { MrSessionLink } from '@/components/mr/MrSessionLink';
 import { RunBranchButton } from '@/components/runBranch/RunBranchButton';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { ExternalLink, ScanSearch, Wand2, X } from 'lucide-react';
+import { ExternalLink, FilePen, ScanSearch, Wand2, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
@@ -17,15 +17,21 @@ import { ActivityFeed, type FeedFilter } from '@/components/mr/history/ActivityF
 import { CommitsPanel } from '@/components/mr/history/CommitsPanel';
 import { Segmented } from '@/components/mr/history/Segmented';
 import { UnresolvedNav } from '@/components/mr/history/UnresolvedNav';
-import { Spinner } from '@/components/loading';
+import { LoadBar, LoadingBlock, SkeletonRows } from '@/components/loading';
 import { describeError } from '@/lib/api';
 import { useMrDetail, useMrHistory } from '@/lib/mrApi';
 import { MrReviseDialog } from '@/components/mr/MrReviseDialog';
+import { MrProposeDialog } from '@/components/mr/MrProposeDialog';
+import { FixThreadsDialog } from '@/components/mr/FixThreadsDialog';
 import { NewComment, type ThreadContext } from '@/components/mr/Thread';
 import { reviewLink } from '@/lib/reviewApi';
 import { safeHref } from '@/lib/utils';
 import { SPRING } from '@/lib/motion/presets';
 import { useReducedMotion, useWide } from '@/workspace/useMedia';
+import { ViewerSourceContext } from '@/review/viewer/source';
+import { DetailSkeleton } from '@/mrDetail/DetailSkeleton';
+import { useInboxPeek } from '@/mrDetail/peek';
+import type { ViewerSource } from '@/review/viewer/store';
 
 type Tab = 'overview' | 'commits' | 'changes' | 'activity' | 'checks';
 
@@ -76,6 +82,7 @@ function Body({
     };
   }, [repo, iid, mr.author, d.refs, d.people, d.discussions.threads]);
   const history = useMrHistory(repo, iid);
+  const viewerSource = useMemo<ViewerSource>(() => ({ kind: 'mr', repo, iid }), [repo, iid]);
   const [commit, setCommit] = useState<string | null>(null);
   const openCommit = useCallback(
     (sha: string) => {
@@ -85,7 +92,22 @@ function Body({
     [setTab],
   );
   const activity = d.activity ?? [];
-  const unresolved = d.discussions.threads.filter((x) => x.resolvable && !x.resolved).length;
+  const openThreads = useMemo(
+    () => d.discussions.threads.filter((x) => x.resolvable && !x.resolved),
+    [d.discussions.threads],
+  );
+  const unresolved = openThreads.length;
+  const [fixing, setFixing] = useState(false);
+  /** The threads "Fix all N threads now" picked; null = every open thread. */
+  const [fixPicked, setFixPicked] = useState<readonly string[] | null>(null);
+  const fixAll = useCallback(() => {
+    setFixPicked(null);
+    setFixing(true);
+  }, []);
+  const fixThese = useCallback((ids: readonly string[]) => {
+    setFixPicked(ids);
+    setFixing(true);
+  }, []);
   const goToThread = useCallback(() => {
     setTab('overview');
     requestAnimationFrame(() =>
@@ -99,7 +121,7 @@ function Body({
   }, [tab, scroller]);
 
   return (
-    <>
+    <ViewerSourceContext.Provider value={viewerSource}>
       <div ref={scroller} className="min-w-0 flex-1 overflow-y-auto overscroll-contain">
         <div className="grid min-w-0 gap-4 p-4 sm:p-6">
           {d.liveErrors.length > 0 && (
@@ -123,6 +145,8 @@ function Body({
                 history={history.data}
                 onOpenCommit={openCommit}
                 onAllActivity={() => setTab('activity')}
+                onFixAll={fixAll}
+                onFixThese={fixThese}
               />
             </Panel>
           )}
@@ -130,9 +154,7 @@ function Body({
           {tab === 'commits' && (
             <Panel id="commits">
               {history.isPending && (
-                <p className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <Spinner className="size-4" /> {t('mrDetail.commits.loading')}
-                </p>
+                <LoadingBlock label={t('mrDetail.commits.loading')} skeleton={<SkeletonRows />} />
               )}
               {history.error && (
                 <p className="text-sm text-muted-foreground">
@@ -189,7 +211,7 @@ function Body({
 
           {tab === 'checks' && (
             <Panel id="checks">
-              <MrChecks d={d} unresolved={unresolved} onGoToThread={goToThread} />
+              <MrChecks d={d} unresolved={unresolved} onGoToThread={goToThread} onFixAll={fixAll} />
             </Panel>
           )}
         </div>
@@ -197,9 +219,19 @@ function Body({
 
       {/* The merge decision stays in view beside whatever tab is open (desktop). */}
       <aside className="hidden w-80 shrink-0 overflow-y-auto overscroll-contain border-l border-hairline bg-muted/25 p-5 lg:block">
-        <MrChecks d={d} unresolved={unresolved} onGoToThread={goToThread} />
+        <MrChecks d={d} unresolved={unresolved} onGoToThread={goToThread} onFixAll={fixAll} />
       </aside>
-    </>
+      <FixThreadsDialog
+        repo={repo}
+        iid={iid}
+        branch={mr.sourceBranch}
+        threads={openThreads}
+        people={ctx.people}
+        preselected={fixPicked}
+        open={fixing}
+        onClose={() => setFixing(false)}
+      />
+    </ViewerSourceContext.Provider>
   );
 }
 
@@ -214,6 +246,7 @@ export function MrDetail() {
   const valid = Number.isInteger(n) && n > 0 ? n : 0;
   const q = useMrDetail(repo, valid);
   const history = useMrHistory(repo, valid);
+  const peek = useInboxPeek(repo, valid);
   // Closing first slides the drawer out, then leaves the route: unmounting the route at once would cut the exit.
   const [open, setOpen] = useState(true);
   const reduced = useReducedMotion();
@@ -223,6 +256,9 @@ export function MrDetail() {
   // Only a draft MR takes more agent work: a ready one is with its reviewers.
   const canRevise = q.data?.mr.state === 'opened' && q.data.mr.draft;
   const [revising, setRevising] = useState(false);
+  // Any open MR: an agent commits a change on its branch (Code Review's Propose changes); the user pushes.
+  const canPropose = q.data?.mr.state === 'opened';
+  const [proposing, setProposing] = useState(false);
   const [rawTab, setTab] = useState<Tab>('overview');
   // Checks live in the side rail on desktop: their tab exists only below `lg`.
   const tab: Tab = wide && rawTab === 'checks' ? 'overview' : rawTab;
@@ -281,6 +317,11 @@ export function MrDetail() {
               asChild
               aria-describedby={undefined}
               data-reward-through
+              // Esc in a box with an open suggestion list (`!`, `@`) closes the list, not the drawer: Radix hears the
+              // key first, before the box can stop it.
+              onEscapeKeyDown={(e) => {
+                if (document.querySelector('[data-floating-menu]')) e.preventDefault();
+              }}
               // A reward's Continue button is outside this drawer, but pressing it must not close the drawer.
               onInteractOutside={(e) => {
                 const target = e.detail.originalEvent.target;
@@ -297,12 +338,13 @@ export function MrDetail() {
                 transition={reduced ? { duration: 0.15 } : SPRING.settle}
               >
                 {/* Who and what, the one status that matters, then the tabs. It never scrolls away. */}
-                <header className="grid min-w-0 shrink-0 gap-2 border-b border-hairline px-4 pt-3 sm:px-6">
-                  <div className="flex min-w-0 items-start gap-1">
+                <header className="relative grid min-w-0 shrink-0 gap-2 border-b border-hairline px-4 pt-3 sm:px-6">
+                  <LoadBar loading={q.isPending} />
+                  <div className="ld-rise flex min-w-0 items-start gap-1">
                     <div className="grid min-w-0 flex-1 gap-1 pt-1">
                       <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
                         <span className="truncate">
-                          {d?.mr.repoName ?? repo} · !{iid}
+                          {d?.mr.repoName ?? peek?.repoName ?? repo} · !{iid}
                         </span>
                         {d && (
                           <span className="hidden min-w-0 truncate sm:inline">
@@ -325,9 +367,9 @@ export function MrDetail() {
                       </span>
                       <DialogPrimitive.Title
                         className="line-clamp-2 text-base leading-snug font-semibold [overflow-wrap:anywhere] sm:text-lg"
-                        title={d?.mr.title}
+                        title={d?.mr.title ?? peek?.title}
                       >
-                        {d?.mr.title ?? `${repo} !${iid}`}
+                        {d?.mr.title ?? peek?.title ?? `${repo} !${iid}`}
                       </DialogPrimitive.Title>
                     </div>
                     {canRevise && (
@@ -340,6 +382,18 @@ export function MrDetail() {
                       >
                         <Wand2 className="size-4" aria-hidden />
                         <span className="hidden sm:inline">{t('mrDetail.header.makeChanges')}</span>
+                      </button>
+                    )}
+                    {canPropose && (
+                      <button
+                        type="button"
+                        onClick={() => setProposing(true)}
+                        aria-label={t('mrDetail.header.proposeAria')}
+                        title={t('mrDetail.header.proposeTitle')}
+                        className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg border border-hairline px-3 text-sm font-medium transition-[background-color,transform] duration-150 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none active:scale-[0.97]"
+                      >
+                        <FilePen className="size-4" aria-hidden />
+                        <span className="hidden sm:inline">{t('mrDetail.header.propose')}</span>
                       </button>
                     )}
                     <MrSessionLink repo={repo} iid={n} />
@@ -373,7 +427,10 @@ export function MrDetail() {
                     </DialogPrimitive.Close>
                   </div>
                   {d && (
-                    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                    <div
+                      className="ld-rise flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground"
+                      style={{ animationDelay: '40ms' }}
+                    >
                       <ActionBadge action={d.mr.action} />
                       {d.mr.timing.openFor && (
                         <span>
@@ -390,17 +447,19 @@ export function MrDetail() {
                       )}
                     </div>
                   )}
-                  <MrTabs
-                    tabs={tabs}
-                    active={tab}
-                    onSelect={setTab}
-                    label={t('mrDetail.tabs.label')}
-                    trailing={
-                      d && (
-                        <UnresolvedNav threads={d.discussions.threads} onReveal={revealThreads} />
-                      )
-                    }
-                  />
+                  <div className="ld-rise" style={{ animationDelay: '80ms' }}>
+                    <MrTabs
+                      tabs={tabs}
+                      active={tab}
+                      onSelect={setTab}
+                      label={t('mrDetail.tabs.label')}
+                      trailing={
+                        d && (
+                          <UnresolvedNav threads={d.discussions.threads} onReveal={revealThreads} />
+                        )
+                      }
+                    />
+                  </div>
                 </header>
                 {canRevise && d && (
                   <MrReviseDialog
@@ -412,12 +471,19 @@ export function MrDetail() {
                   />
                 )}
 
-                <div className="flex min-h-0 min-w-0 flex-1">
-                  {q.isPending && (
-                    <p className="flex items-center gap-2 p-6 text-sm text-muted-foreground">
-                      <Spinner className="size-4" /> {t('mrDetail.loading')}
-                    </p>
-                  )}
+                {canPropose && (
+                  <MrProposeDialog
+                    repo={repo}
+                    iid={n}
+                    open={proposing}
+                    onClose={() => setProposing(false)}
+                    onShowChanges={() => setTab('changes')}
+                  />
+                )}
+
+                {/* The skeleton gives way to the MR with a short cross-fade, not a hard cut. */}
+                <div key={d ? 'mr' : 'wait'} className="ld-fade flex min-h-0 min-w-0 flex-1">
+                  {q.isPending && <DetailSkeleton />}
                   {q.error && (
                     <div className="p-6">
                       <Alert variant="destructive">

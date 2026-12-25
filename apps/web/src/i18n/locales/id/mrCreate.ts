@@ -159,4 +159,21 @@ export const mrCreate: Messages<typeof en> = {
       'Buat MR dengan commit apa adanya; tidak ada yang ditulis ulang. Pilih ini kalau branch memang butuh commit-commit itu.',
     cancel: 'Batal',
   },
+  revise: {
+    titlePropose: 'Usulkan perubahan',
+    titleMore: 'Buat perubahan lagi',
+    description:
+      'Sesi agen baru di <0>{{branch}}</0>. Agen membuat rencana dulu, lalu menambah commit. Agen tidak push: review dan tes dulu, lalu push sendiri.',
+    noWorkspace:
+      'Belum ada workspace Cockpit untuk repositori ini. Tambahkan di Pengaturan → Workspaces.',
+    agent: 'Agen',
+    model: 'Model',
+    modelTitle:
+      'Merencanakan dengan model ini, lalu beralih ke {{exec}} ({{effort}}) saat Anda menyetujui rencana',
+    placeholderBranch: 'Apa yang diubah di branch ini: perbaikan, tambahan, apa yang dibiarkan…',
+    placeholderMr: 'Apa yang diubah di MR ini: perbaikan, tambahan, apa yang dibiarkan…',
+    readError: 'Tidak bisa membaca file: {{error}}',
+    cancel: 'Batal',
+    start: 'Mulai',
+  },
 };

@@ -1,4 +1,6 @@
 import { Sparkles } from 'lucide-react';
+import { AiInfo } from '@/components/AiInfo';
+import { SurfaceAgentSwitch } from '@/components/agent/SurfaceAgentSwitch';
 import { useState } from 'react';
 import { GeneratedBy } from '@/components/GeneratedBy';
 import { Button } from '@/components/ui/button';
@@ -46,9 +48,12 @@ export function CardBack({
   return (
     <div className="grid gap-3 rounded-surface border border-primary/30 bg-primary/5 p-3">
       {!explain.data && !explain.isPending && (
-        <Button onClick={() => ask()} disabled={!aiReady} className="justify-self-start">
-          <Sparkles className="size-4" /> Explain
-        </Button>
+        <div className="flex items-center gap-1 justify-self-start">
+          <Button onClick={() => ask()} disabled={!aiReady}>
+            <Sparkles className="size-4" /> Explain
+          </Button>
+          <AiInfo feature="explain-hunk" />
+        </div>
       )}
       {!aiReady && (
         <p className="text-xs text-muted-foreground">
@@ -90,6 +95,7 @@ export function CardBack({
             className="min-h-16"
           />
           <MicButton onText={(t) => setQuestion((prev) => (prev ? `${prev} ${t}` : t))} />
+          <SurfaceAgentSwitch surface="deck" className="justify-self-start" />
           <Button size="sm" disabled={!question.trim()} onClick={() => ask(question.trim())}>
             Send question
           </Button>

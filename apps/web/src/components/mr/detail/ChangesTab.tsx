@@ -2,7 +2,7 @@ import { ScanSearch } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Spinner } from '@/components/loading';
+import { LoadingBlock, SkeletonFiles } from '@/components/loading';
 import { DiffSlice } from '@/components/mr/history/DiffSlice';
 import { describeError } from '@/lib/api';
 import { reviewLink, useMrReview } from '@/lib/reviewApi';
@@ -33,9 +33,7 @@ export function ChangesTab({ repo, iid }: { repo: string; iid: number }) {
         </Link>
       </div>
       {q.isPending && (
-        <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Spinner className="size-4" /> {t('mrDetail.changes.loading')}
-        </p>
+        <LoadingBlock label={t('mrDetail.changes.loading')} skeleton={<SkeletonFiles />} />
       )}
       {q.error && (
         <Alert variant="destructive">

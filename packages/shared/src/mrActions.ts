@@ -73,29 +73,36 @@ export const MrNoteChangeResultSchema = z.object({
 });
 export type MrNoteChangeResult = z.infer<typeof MrNoteChangeResultSchema>;
 
-/** Images a comment may carry. SVG is left out on purpose: it can hold script. */
+/** Images a comment shows inline. SVG is left out on purpose: it can hold script (it still uploads, as a file). */
 export const UPLOAD_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] as const;
 export const UPLOAD_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+/** Any file a comment may carry (as in GitLab: Markdown, PDF, logs, archives, …); images included. */
+export const UPLOAD_FILE_MAX_BYTES = 10 * 1024 * 1024;
+/** A declared MIME type (`text/markdown`); a file without one is sent as `application/octet-stream`. */
+export const UPLOAD_MIME_RE = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,63}$/i;
 /** A GitLab upload secret (32 hex) and a plain file name: both end up in URL paths. */
 export const UPLOAD_SECRET_RE = /^[0-9a-f]{32}$/;
 export const UPLOAD_FILENAME_RE = /^[\w.() -]{1,120}$/;
 
-/** `POST /api/mrs/:repo/:iid/upload`: an image for a comment, base64 (the API takes JSON only). */
+/**
+ * `POST /api/mrs/:repo/:iid/upload`: a file for a comment, base64 (the API takes JSON only). Any type; one declared
+ * as an inline image (`UPLOAD_IMAGE_TYPES`) must really be one.
+ */
 export const MrUploadRequestSchema = z.object({
   filename: z.string().regex(UPLOAD_FILENAME_RE, 'invalid file name'),
-  type: z.enum(UPLOAD_IMAGE_TYPES),
-  /** base64 of at most `UPLOAD_IMAGE_MAX_BYTES`. */
+  type: z.string().regex(UPLOAD_MIME_RE, 'invalid file type'),
+  /** base64 of at most `UPLOAD_FILE_MAX_BYTES`. */
   data: z
     .string()
-    .max(Math.ceil(UPLOAD_IMAGE_MAX_BYTES / 3) * 4, 'image is larger than 5 MB')
-    .regex(/^[A-Za-z0-9+/]+={0,2}$/, 'invalid image data'),
+    .max(Math.ceil(UPLOAD_FILE_MAX_BYTES / 3) * 4, 'file is larger than 10 MB')
+    .regex(/^[A-Za-z0-9+/]+={0,2}$/, 'invalid file data'),
 });
 export type MrUploadRequest = z.infer<typeof MrUploadRequestSchema>;
 
 export const MrUploadResultSchema = z.object({
   dryRun: z.boolean(),
   auditId: z.number().int().positive(),
-  /** GitLab's markdown for the file (`![name](/uploads/<secret>/<name>)`); null in dry-run. */
+  /** GitLab's markdown for the file (`![name](/uploads/<secret>/<name>)`, `[name](…)` for a non-image); null in dry-run. */
   markdown: z.string().nullable(),
 });
 export type MrUploadResult = z.infer<typeof MrUploadResultSchema>;

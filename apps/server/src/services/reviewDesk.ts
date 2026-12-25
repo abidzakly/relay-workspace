@@ -537,6 +537,7 @@ export class ReviewDeskService {
         tag: `review-${i.key}`,
         repoId: null,
         subject: null,
+        say: { name: i.title.slice(0, 200), ...(by ? { who: by } : {}) },
       };
       this.d.notifier?.notifyCockpit(candidate);
     }

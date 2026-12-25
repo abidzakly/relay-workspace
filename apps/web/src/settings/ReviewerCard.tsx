@@ -18,6 +18,7 @@ import {
 import { useSaveGlobal } from '@/lib/settingsApi';
 import { ErrorAlert, SectionCard } from './SectionCard';
 import { ExtLink, Ui } from './SetupGuide';
+import { toastCopied } from '@/components/toast';
 
 function CopyValue({ label, value }: { label: string; value: string }) {
   const [copied, setCopied] = useState(false);
@@ -37,6 +38,7 @@ function CopyValue({ label, value }: { label: string; value: string }) {
           onClick={() =>
             void navigator.clipboard?.writeText(value).then(() => {
               setCopied(true);
+              toastCopied();
               setTimeout(() => setCopied(false), 1500);
             })
           }

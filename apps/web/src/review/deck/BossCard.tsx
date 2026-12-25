@@ -1,4 +1,6 @@
 import { Check, Circle, Crown, X } from 'lucide-react';
+import { AiInfo } from '@/components/AiInfo';
+import { SurfaceAgentSwitch } from '@/components/agent/SurfaceAgentSwitch';
 import { motion } from 'motion/react';
 import { useState } from 'react';
 import type { DeckGradeResult, QuizCard } from '@relay/shared';
@@ -66,6 +68,7 @@ function TeachBack({
           />
           <div className="flex flex-wrap gap-2">
             <MicButton onText={(t) => setAnswer((prev) => (prev ? `${prev} ${t}` : t))} />
+            <SurfaceAgentSwitch surface="deck" />
             <Button
               disabled={!answer.trim() || grade.isPending || !aiReady}
               onClick={() => grade.mutate({ cardId, answer: answer.trim() })}
@@ -73,6 +76,7 @@ function TeachBack({
               {grade.isPending && <Spinner className="size-4" />}
               Grade my answer
             </Button>
+            <AiInfo feature="grade-teachback" className="self-center" />
             <Button variant="ghost" onClick={() => onDone(null)}>
               Skip
             </Button>

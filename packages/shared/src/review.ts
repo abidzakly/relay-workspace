@@ -117,6 +117,63 @@ export type MrApproveResult = z.infer<typeof MrApproveResultSchema>;
  * the MR target / compare base. `parent` = the stack parent found (null: not stacked, or the lookup failed), so the
  * toggle only shows when there is something to switch to.
  */
+/** `GET /api/review/:repo/mr/:iid/file`: one file's whole text on both sides of the MR diff. */
+export const MrFileQuerySchema = z.object({
+  path: z.string().min(1),
+  /** The path before a rename (old side). */
+  oldPath: z.string().min(1).optional(),
+});
+export type MrFileQuery = z.infer<typeof MrFileQuerySchema>;
+
+export const MrFileTextsSchema = z.object({
+  path: z.string(),
+  /** null = the file is not on that side (added / deleted), or `tooLarge`. */
+  oldText: z.string().nullable(),
+  newText: z.string().nullable(),
+  /** A side is over `DIFF_TEXT_MAX`: the texts are left out. */
+  tooLarge: z.boolean(),
+});
+export type MrFileTexts = z.infer<typeof MrFileTextsSchema>;
+
+/** `GET /api/review/:repo/compare/file`: the same, between two refs (a branch compare in the code viewer). */
+export const CompareFileQuerySchema = MrFileQuerySchema.extend({
+  from: z.string().min(1),
+  to: z.string().min(1),
+});
+export type CompareFileQuery = z.infer<typeof CompareFileQuerySchema>;
+
+/**
+ * `GET /api/review/:repo/mr/:iid/resolve` (and `compare/resolve` with `from`/`to`): where a clicked class or import
+ * in the code viewer is defined, at the head side. `symbol` = an identifier; `import` = an import string.
+ */
+export const ResolveSymbolQuerySchema = z
+  .object({
+    file: z.string().min(1),
+    symbol: z
+      .string()
+      .regex(/^[A-Za-z_$][\w$]*$/)
+      .max(200)
+      .optional(),
+    import: z.string().min(1).max(500).optional(),
+  })
+  .refine((q) => Boolean(q.symbol) !== Boolean(q.import), 'Give either symbol or import');
+export type ResolveSymbolQuery = z.infer<typeof ResolveSymbolQuerySchema>;
+
+export const CompareResolveQuerySchema = z.object({
+  from: z.string().min(1),
+  to: z.string().min(1),
+});
+
+export const SymbolCandidateSchema = z.object({
+  path: z.string(),
+  /** 1-based line of the declaration in that file, when found. */
+  line: z.number().int().positive().nullable(),
+});
+export type SymbolCandidate = z.infer<typeof SymbolCandidateSchema>;
+
+export const ResolveSymbolResultSchema = z.object({ candidates: z.array(SymbolCandidateSchema) });
+export type ResolveSymbolResult = z.infer<typeof ResolveSymbolResultSchema>;
+
 export const ReviewScopeModeSchema = z.enum(['own', 'full']);
 export type ReviewScopeMode = z.infer<typeof ReviewScopeModeSchema>;
 

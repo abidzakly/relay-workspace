@@ -6,6 +6,7 @@ import {
   type ReviewExplainResult,
   type ReviewProposeRequest,
   type ReviewProposeResult,
+  type SessionMrLink,
 } from '@relay/shared';
 import type { Logger } from '../../util/logger';
 import type { AiService } from '../ai/aiService';
@@ -17,6 +18,7 @@ import {
   type DeckDiffReader,
 } from '../deck/reviewDeck';
 import { renderChatHistory } from '../mrCreate';
+import { withFiles, type ChatFileStore } from '../chatFiles';
 
 /**
  * Code Review assist (the classic review, not the deck): "Explain" is a chat about why a file changed, "Propose
@@ -31,6 +33,8 @@ export interface ReviewAssistDeps {
   commitsOf?: (source: ReviewAssistSource) => Promise<string[]>;
   sendToAgent?: AgentSender;
   prepareAgentBranch?: AgentBranchPreparer;
+  /** Files sent with Explain questions. */
+  chatFiles?: ChatFileStore;
   now?: () => number;
 }
 
@@ -83,6 +87,12 @@ const fileText = (f: DiffFile) => {
   return f.diff || '(no content changes)';
 };
 
+/**
+ * Appended to every prompt Propose changes sends (not left to the AI, and not shown in the editable prompt): the agent
+ * stops at a commit, as after a thread fix, so the user reviews and pushes from Relay.
+ */
+export const PROPOSE_COMMIT_RULE = `When the change is done, commit it on this branch (clear messages, one topic per commit) and stop there. Do not push, and do not open or update a merge request: I review the commits and push from Relay. End your answer with the commits you made (short sha and message).`;
+
 const titleOf = (d: DeckDiff) => [d.title, d.subtitle].filter(Boolean).join('\n') || '(tidak ada)';
 
 export class ReviewAssistService {
@@ -132,18 +142,37 @@ export class ReviewAssistService {
     const mentioned = mentionedFiles(d.files, f.path, req.mentions, req.question).map(
       (m) => `### ${m.path}\n${clip(fileText(m), MAX_MENTION_CHARS)}`,
     );
-    const { output, generatedBy } = await this.d.ai.run('explain-change-chat', {
-      file: f.oldPath && f.oldPath !== f.path ? `${f.oldPath} → ${f.path}` : f.path,
-      question: req.question?.trim() || '(tidak ada)',
-      history: renderChatHistory(req.history),
-      title: titleOf(d),
-      commits,
-      others: clip(others.join('\n'), 4_000) || '(tidak ada)',
-      mentioned: mentioned.length
-        ? clip(mentioned.join('\n\n'), MAX_MENTIONS_CHARS)
-        : '(tidak ada)',
-      diff: clip(fileText(f), MAX_FILE_CHARS),
-    });
+    const chatFiles = req.question
+      ? [
+          ...req.history.flatMap((m) => (m.role === 'user' ? (m.files ?? []) : [])),
+          ...(req.files ?? []),
+        ]
+      : [];
+    const attached =
+      chatFiles.length && this.d.chatFiles
+        ? await this.d.chatFiles.aiInput(chatFiles, { skipImages: req.skipImages })
+        : { images: [], text: '' };
+    const { output, generatedBy } = await this.d.ai.run(
+      'explain-change-chat',
+      {
+        file: f.oldPath && f.oldPath !== f.path ? `${f.oldPath} → ${f.path}` : f.path,
+        question: req.question?.trim()
+          ? withFiles(req.question.trim(), attached.text)
+          : '(tidak ada)',
+        history: renderChatHistory(req.history),
+        title: titleOf(d),
+        commits,
+        others: clip(others.join('\n'), 4_000) || '(tidak ada)',
+        mentioned: mentioned.length
+          ? clip(mentioned.join('\n\n'), MAX_MENTIONS_CHARS)
+          : '(tidak ada)',
+        diff: clip(fileText(f), MAX_FILE_CHARS),
+      },
+      {
+        ...(attached.images.length ? { images: attached.images } : {}),
+        ...(req.agent ? { agent: { kind: req.agent } } : {}),
+      },
+    );
     return { ...output, generatedBy };
   }
 
@@ -210,7 +239,20 @@ export class ReviewAssistService {
         generatedBy,
       };
     }
-    const { sessionId } = await this.d.sendToAgent(ws, prompt);
+    const src = req.source;
+    let mr: SessionMrLink | undefined;
+    if (src.kind === 'mr') {
+      // The title only when the diff was read lately: sending an edited prompt costs no GitLab call.
+      const hit = this.diffs.get(deckSourceKey(src));
+      const title = hit ? (await hit.diff.catch(() => null))?.title : undefined;
+      mr = { repoId: src.repoId, iid: src.iid, ...(title ? { title: title.slice(0, 300) } : {}) };
+    }
+    const { sessionId } = await this.d.sendToAgent(
+      ws,
+      `${prompt}\n\n${PROPOSE_COMMIT_RULE}`,
+      req.attachments,
+      { ...(mr ? { mr } : {}), ...(req.newSession ? { newSession: true } : {}) },
+    );
     return { prompt, sent: true, sessionId, workspaceId: ws, reason: null, generatedBy };
   }
 }

@@ -8,6 +8,11 @@ import { RepoIdSchema } from './common';
  * Rule: MR (or pushed branch) A is an ancestor of B  <=>  A's head SHA is one of B's commits (`main...B`).
  * The DIRECT parent is the ancestor whose head appears first in B's commit list (GitLab lists newest first).
  * Merge order is strictly one at a time, parent first; the bottom of a stack (position 1) is the only mergeable one.
+ *
+ * A parent that got new pushes after the child was built on it (a review fix) no longer has its CURRENT head in the
+ * child. It is still the parent when one of its PAST heads (GitLab diff versions) is in the child's commits: a
+ * "moved" parent. The direction is decisive, since only the parent's old head is in the child, never the reverse.
+ * A moved parent blocks the child like any open parent, until the child is restacked onto the new head.
  */
 
 export interface StackInputNode {
@@ -18,6 +23,8 @@ export interface StackInputNode {
   headSha: string | null;
   /** Commits of `target...branch`, newest first; null = unknown (commit list not read). */
   commits: readonly string[] | null;
+  /** Earlier heads of this MR (one per push), any order; null/absent = unknown (only the current head counts). */
+  pastHeads?: readonly string[] | null;
 }
 
 export interface StackPlacement {
@@ -28,21 +35,51 @@ export interface StackPlacement {
   position: number;
   /** Key of the root of this node's stack (= own key for a root). */
   rootKey: string;
+  /** The parent got new pushes after this node was built on it: restack needed. */
+  parentMoved: boolean;
+  /** The parent's head this node was built on (its old head when `parentMoved`, else its current head). */
+  parentBaseSha: string | null;
 }
 
 const lowerSha = (s: string | null | undefined): string | null => (s ? s.toLowerCase() : null);
 
-/** All open ancestors of `self` among `candidates` (heads found in self's commits). Pure. */
-export function ancestorsOf<T extends { headSha: string | null; key: string }>(
+export type AncestorMatch = 'exact' | 'moved';
+
+/**
+ * How `candidate` is an ancestor of a node with `commits`: `exact` = its current head is in them, `moved` = only one
+ * of its past heads is. Returns the matched sha (the head the node was built on), or null when not an ancestor.
+ */
+function matchAncestor(
+  commits: readonly string[],
+  own: string | null,
+  c: { headSha: string | null; pastHeads?: readonly string[] | null },
+): { kind: AncestorMatch; sha: string } | null {
+  const h = lowerSha(c.headSha);
+  if (!h || h === own) return null;
+  if (commits.includes(h)) return { kind: 'exact', sha: h };
+  // Newest commit first: the nearest past head is the one the node was built on.
+  const past = new Set((c.pastHeads ?? []).map((p) => p.toLowerCase()).filter((p) => p !== own));
+  if (past.size === 0) return null;
+  const sha = commits.find((x) => past.has(x));
+  return sha ? { kind: 'moved', sha } : null;
+}
+
+/** All open ancestors of `self` among `candidates` (current head, or a past head, found in self's commits). Pure. */
+export function ancestorsOf<
+  T extends { headSha: string | null; key: string; pastHeads?: readonly string[] | null },
+>(
   self: { key: string; headSha: string | null; commits: readonly string[] },
   candidates: readonly T[],
-): T[] {
+): (T & { match: AncestorMatch; baseSha: string })[] {
   const commits = self.commits.map((c) => c.toLowerCase());
   const own = lowerSha(self.headSha);
-  return candidates.filter((c) => {
-    const h = lowerSha(c.headSha);
-    return c.key !== self.key && !!h && h !== own && commits.includes(h);
-  });
+  const out: (T & { match: AncestorMatch; baseSha: string })[] = [];
+  for (const c of candidates) {
+    if (c.key === self.key) continue;
+    const m = matchAncestor(commits, own, c);
+    if (m) out.push({ ...c, match: m.kind, baseSha: m.sha });
+  }
+  return out;
 }
 
 /**
@@ -53,6 +90,7 @@ export function ancestorsOf<T extends { headSha: string | null; key: string }>(
 export function buildStackForest(nodes: readonly StackInputNode[]): StackPlacement[] {
   const byKey = new Map(nodes.map((n) => [n.key, n] as const));
   const parent = new Map<string, string | null>();
+  const link = new Map<string, { moved: boolean; baseSha: string }>();
   for (const n of nodes) {
     if (!n.commits) {
       parent.set(n.key, null);
@@ -63,10 +101,13 @@ export function buildStackForest(nodes: readonly StackInputNode[]): StackPlaceme
       parent.set(n.key, null);
       continue;
     }
-    const idx = (a: StackInputNode) =>
-      n.commits!.findIndex((c) => c.toLowerCase() === lowerSha(a.headSha));
+    // Nearest = the matched sha appears first (newest) in the node's commits.
+    const idx = (a: { baseSha: string }) =>
+      n.commits!.findIndex((c) => c.toLowerCase() === a.baseSha);
     anc.sort((a, b) => idx(a) - idx(b) || a.key.localeCompare(b.key));
-    parent.set(n.key, anc[0]!.key);
+    const p = anc[0]!;
+    parent.set(n.key, p.key);
+    link.set(n.key, { moved: p.match === 'moved', baseSha: p.baseSha });
   }
   const out: StackPlacement[] = [];
   for (const n of nodes) {
@@ -80,7 +121,15 @@ export function buildStackForest(nodes: readonly StackInputNode[]): StackPlaceme
       rootKey = p;
       p = parent.get(p) ?? null;
     }
-    out.push({ key: n.key, parentKey: parent.get(n.key) ?? null, position, rootKey });
+    const l = link.get(n.key);
+    out.push({
+      key: n.key,
+      parentKey: parent.get(n.key) ?? null,
+      position,
+      rootKey,
+      parentMoved: l?.moved ?? false,
+      parentBaseSha: l?.baseSha ?? null,
+    });
   }
   return out;
 }
@@ -102,6 +151,29 @@ export const MrStackRefSchema = z.object({
   blocked: z.boolean(),
   /** null = commit list not known yet (treated as blocked by the merge gate). */
   commitCount: z.number().int().nonnegative().nullable(),
+  /** The parent got new pushes after this MR was built on it: restack needed before it can merge. */
+  parentMoved: z.boolean().optional(),
+  /** The moved parent was merged: restack onto the target branch (`parentIid` is that merged MR). */
+  parentMerged: z.boolean().optional(),
+  /** Restack state of this MR as a child (`null` = nothing pending). */
+  restack: z
+    .object({
+      state: z.enum(['pending', 'running', 'conflict', 'failed']),
+      message: z.string().nullable(),
+      conflicts: z.array(z.string()),
+      /** On a conflict: the commit of this MR that did not apply. */
+      commit: z.object({ sha: z.string(), subject: z.string() }).nullable().optional(),
+      /** The rebase was clean, but `dart analyze` found errors the restack introduced. */
+      analysis: z
+        .object({ errors: z.array(z.string()) })
+        .nullable()
+        .optional(),
+      /** Waits for another MR's conflict (an MR below it in the stack). */
+      blockedBy: z.number().int().positive().nullable().optional(),
+      at: z.number().int().nonnegative(),
+    })
+    .nullable()
+    .optional(),
 });
 export type MrStackRef = z.infer<typeof MrStackRefSchema>;
 
@@ -111,6 +183,7 @@ export const MrStackNodeSchema = z.object({
   branch: z.string(),
   parentKey: z.string().nullable(),
   position: z.number().int().positive(),
+  parentMoved: z.boolean().optional(),
 });
 export const MrStackSchema = z.object({
   repoId: RepoIdSchema,
@@ -146,6 +219,7 @@ export function stacksOf(
         branch: byKey.get(p.key)?.branch ?? p.key,
         parentKey: p.parentKey,
         position: p.position,
+        parentMoved: p.parentMoved,
       })),
     });
   }

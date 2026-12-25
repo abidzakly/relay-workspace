@@ -36,6 +36,8 @@ import {
 import { parseDiff, type Hunk } from './parseDiff';
 import { NewComment, ThreadCard } from './Threads';
 import './review.css';
+import { ViewerSourceContext } from './viewer/source';
+import type { ViewerSource } from './viewer/store';
 
 /**
  * The shared review surface (MR sessions and branch compares): sticky toolbar, file rail, and the file cards.
@@ -389,12 +391,20 @@ export interface ReviewWorkspaceProps {
   assistSource?: ReviewAssistSource | null;
   /** The branch "Explain branch" summarises (Create MR's summary); null hides it. */
   assistBranch?: AssistBranch | null;
+  /** Where the code viewer reads whole files from (each file header's "Full file"); absent hides it. */
+  viewerSource?: ViewerSource | null;
 }
 
 export function ReviewWorkspace(props: ReviewWorkspaceProps) {
   // One order everywhere: the rail's tree, the cards, and j/k.
   const files = useMemo(() => sortForTree(props.files), [props.files]);
   const p = { ...props, files };
+  // Callers pass a fresh object each render: key it by value so the file headers do not re-render for nothing.
+  const viewerKey = props.viewerSource ? JSON.stringify(props.viewerSource) : '';
+  const viewerSource = useMemo(
+    () => (viewerKey ? (JSON.parse(viewerKey) as ViewerSource) : null),
+    [viewerKey],
+  );
   const [params, setParams] = useSearchParams();
   const narrow = useNarrow();
   const runTransition = useTransitionRunner();
@@ -738,277 +748,281 @@ export function ReviewWorkspace(props: ReviewWorkspaceProps) {
   );
 
   return (
-    <div
-      ref={rootRef}
-      className="rv-root mx-auto flex w-full max-w-[1800px] min-w-0 flex-col gap-4"
-    >
-      <header ref={toolbarRef} className="rv-toolbar">
-        <div className="flex min-w-0 items-center gap-2">
-          {p.back}
-          <div className="min-w-0 flex-1">{p.title}</div>
-          <div className="flex shrink-0 items-center gap-1.5">
-            <button
-              type="button"
-              className="rv-icon-btn lg:hidden"
-              onClick={() => setRailOpen(true)}
-              aria-label="Changed files"
-              title="Changed files"
-            >
-              <FolderTree className="size-4" aria-hidden />
-            </button>
-            {!narrow && (
-              <Segmented
-                label="Diff layout"
-                value={mode}
-                onChange={setMode}
-                options={[
-                  {
-                    value: 'inline',
-                    label: 'Inline',
-                    icon: <Rows3 className="size-4" aria-hidden />,
-                  },
-                  {
-                    value: 'split',
-                    label: 'Split',
-                    icon: <Columns2 className="size-4" aria-hidden />,
-                  },
-                ]}
-              />
-            )}
-            <button
-              type="button"
-              className={cn('rv-icon-btn', wrap && 'rv-icon-btn-on')}
-              aria-pressed={wrap}
-              onClick={() => setWrap(!wrap)}
-              title="Wrap long lines"
-              aria-label="Wrap long lines"
-            >
-              <WrapText className="size-4" aria-hidden />
-            </button>
-            {assist && p.assistBranch && (
+    <ViewerSourceContext.Provider value={viewerSource}>
+      <div
+        ref={rootRef}
+        className="rv-root mx-auto flex w-full max-w-[1800px] min-w-0 flex-col gap-4"
+      >
+        <header ref={toolbarRef} className="rv-toolbar">
+          <div className="flex min-w-0 items-center gap-2">
+            {p.back}
+            <div className="min-w-0 flex-1">{p.title}</div>
+            <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
-                className="rv-icon-btn"
-                disabled={!assist.ready}
-                onClick={() => setAssistTarget({ kind: 'explain-branch' })}
-                title={assist.ready ? 'Explain the whole branch' : 'AI is not available'}
-                aria-label="Explain the whole branch"
+                className="rv-icon-btn lg:hidden"
+                onClick={() => setRailOpen(true)}
+                aria-label="Changed files"
+                title="Changed files"
               >
-                <Sparkles className="size-4" aria-hidden />
+                <FolderTree className="size-4" aria-hidden />
               </button>
-            )}
-            {assist && (
+              {!narrow && (
+                <Segmented
+                  label="Diff layout"
+                  value={mode}
+                  onChange={setMode}
+                  options={[
+                    {
+                      value: 'inline',
+                      label: 'Inline',
+                      icon: <Rows3 className="size-4" aria-hidden />,
+                    },
+                    {
+                      value: 'split',
+                      label: 'Split',
+                      icon: <Columns2 className="size-4" aria-hidden />,
+                    },
+                  ]}
+                />
+              )}
               <button
                 type="button"
-                className="rv-icon-btn"
-                disabled={!assist.ready}
-                onClick={() => setAssistTarget({ kind: 'propose', files: [] })}
-                title={assist.ready ? 'Propose changes to the whole branch' : 'AI is not available'}
-                aria-label="Propose changes to the whole branch"
+                className={cn('rv-icon-btn', wrap && 'rv-icon-btn-on')}
+                aria-pressed={wrap}
+                onClick={() => setWrap(!wrap)}
+                title="Wrap long lines"
+                aria-label="Wrap long lines"
               >
-                <Wand2 className="size-4" aria-hidden />
+                <WrapText className="size-4" aria-hidden />
               </button>
-            )}
-            {p.actions}
+              {assist && p.assistBranch && (
+                <button
+                  type="button"
+                  className="rv-icon-btn"
+                  disabled={!assist.ready}
+                  onClick={() => setAssistTarget({ kind: 'explain-branch' })}
+                  title={assist.ready ? 'Explain the whole branch' : 'AI is not available'}
+                  aria-label="Explain the whole branch"
+                >
+                  <Sparkles className="size-4" aria-hidden />
+                </button>
+              )}
+              {assist && (
+                <button
+                  type="button"
+                  className="rv-icon-btn"
+                  disabled={!assist.ready}
+                  onClick={() => setAssistTarget({ kind: 'propose', files: [] })}
+                  title={
+                    assist.ready ? 'Propose changes to the whole branch' : 'AI is not available'
+                  }
+                  aria-label="Propose changes to the whole branch"
+                >
+                  <Wand2 className="size-4" aria-hidden />
+                </button>
+              )}
+              {p.actions}
+            </div>
           </div>
-        </div>
-        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-          <span className="tabular-nums">
-            {p.files.length}
-            {p.truncated ? '+' : ''} file{p.files.length === 1 ? '' : 's'}
-          </span>
-          <span className="flex items-center gap-1.5 font-mono tabular-nums">
-            <span className="text-success">+{totals.add.toLocaleString()}</span>
-            <span className="text-destructive">−{totals.del.toLocaleString()}</span>
-            <ChangeBar add={totals.add} del={totals.del} />
-          </span>
-          {p.files.length > 0 && (
-            <span
-              className="flex items-center gap-2"
-              aria-label={`${viewedCount} of ${p.files.length} files viewed`}
-            >
-              <span className="rv-progress" aria-hidden>
-                <span style={{ transform: `scaleX(${progress})` }} />
-              </span>
-              <span className="tabular-nums">
-                {viewedCount}/{p.files.length} viewed
-              </span>
+          <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            <span className="tabular-nums">
+              {p.files.length}
+              {p.truncated ? '+' : ''} file{p.files.length === 1 ? '' : 's'}
             </span>
-          )}
-          <span className="ml-auto hidden xl:inline">
-            <kbd className="rv-kbd">j</kbd>/<kbd className="rv-kbd">k</kbd> files ·{' '}
-            <kbd className="rv-kbd">n</kbd>/<kbd className="rv-kbd">p</kbd> changes ·{' '}
-            <kbd className="rv-kbd">[</kbd>/<kbd className="rv-kbd">]</kbd> comments ·{' '}
-            <kbd className="rv-kbd">e</kbd> fold · <kbd className="rv-kbd">v</kbd> viewed
-            {!narrow && (
-              <>
-                {' '}
-                · <kbd className="rv-kbd">s</kbd> layout
-              </>
-            )}
-          </span>
-        </div>
-      </header>
-
-      <div className="grid min-w-0 gap-5 lg:grid-cols-[17rem_minmax(0,1fr)]">
-        <aside className="rv-rail hidden lg:grid">{rail}</aside>
-        <div className="grid min-w-0 content-start gap-4">
-          {p.intro}
-          {grouped.general.length > 0 && mr && (
-            <details className="rv-card group">
-              <summary className="cursor-pointer list-none text-sm font-medium">
-                <MessageSquare aria-hidden className="mr-1 inline size-4" />
-                {grouped.general.length} general comment{grouped.general.length === 1 ? '' : 's'}
-                <span className="ml-2 text-xs font-normal text-muted-foreground">
-                  not on a line of this diff
+            <span className="flex items-center gap-1.5 font-mono tabular-nums">
+              <span className="text-success">+{totals.add.toLocaleString()}</span>
+              <span className="text-destructive">−{totals.del.toLocaleString()}</span>
+              <ChangeBar add={totals.add} del={totals.del} />
+            </span>
+            {p.files.length > 0 && (
+              <span
+                className="flex items-center gap-2"
+                aria-label={`${viewedCount} of ${p.files.length} files viewed`}
+              >
+                <span className="rv-progress" aria-hidden>
+                  <span style={{ transform: `scaleX(${progress})` }} />
                 </span>
-              </summary>
-              <div className="mt-3 grid gap-2">
-                {grouped.general.map((d) => (
-                  <ThreadCard key={d.id} repo={mr.repo} iid={mr.iid} d={d} interactive />
-                ))}
-              </div>
-            </details>
-          )}
-          {parsed.map(({ file, hunks }) => (
-            <DiffFileView
-              key={file.path}
-              anchorId={fileAnchor(file.path)}
-              file={file}
-              hunks={hunks}
-              mode={mode}
-              wrap={wrap}
-              collapsed={collapsed.has(file.path)}
-              viewed={viewed.has(file.path)}
-              onToggle={toggleCollapsed}
-              onViewed={markViewed}
-              threads={grouped.byFile.get(file.path)}
-              slots={slots}
-              reveal={revealed.has(file.path)}
-              assist={assist}
-            />
-          ))}
-          {p.truncated && (
-            <p className="rv-card text-sm text-muted-foreground">
-              More files changed than can be shown here. Open the rest in GitLab.
-            </p>
-          )}
-          {p.files.length > 0 && viewedCount === p.files.length && (
-            <div className="rv-done" role="status">
-              <CircleCheck className="size-5" aria-hidden />
-              Every file viewed. Nice review.
-            </div>
-          )}
-        </div>
-      </div>
-
-      {p.files.length > 0 && (
-        <nav aria-label="Review navigation" className="rv-navbar" {...BOTTOM_BAR}>
-          <div className="rv-navbar-group" role="group" aria-label="Files">
-            <button
-              type="button"
-              className="rv-icon-btn"
-              onClick={() => stepFile(-1)}
-              aria-label="Previous file (k)"
-              title="Previous file (k)"
-            >
-              <ChevronLeft className="size-4" aria-hidden />
-            </button>
-            <span className="min-w-0 truncate font-mono text-xs tabular-nums" aria-live="polite">
-              {activeIndex >= 0 ? activeIndex + 1 : 1}/{p.files.length}
+                <span className="tabular-nums">
+                  {viewedCount}/{p.files.length} viewed
+                </span>
+              </span>
+            )}
+            <span className="ml-auto hidden xl:inline">
+              <kbd className="rv-kbd">j</kbd>/<kbd className="rv-kbd">k</kbd> files ·{' '}
+              <kbd className="rv-kbd">n</kbd>/<kbd className="rv-kbd">p</kbd> changes ·{' '}
+              <kbd className="rv-kbd">[</kbd>/<kbd className="rv-kbd">]</kbd> comments ·{' '}
+              <kbd className="rv-kbd">e</kbd> fold · <kbd className="rv-kbd">v</kbd> viewed
+              {!narrow && (
+                <>
+                  {' '}
+                  · <kbd className="rv-kbd">s</kbd> layout
+                </>
+              )}
             </span>
-            <button
-              type="button"
-              className="rv-icon-btn"
-              onClick={() => stepFile(1)}
-              aria-label="Next file (j)"
-              title="Next file (j)"
-            >
-              <ChevronRight className="size-4" aria-hidden />
-            </button>
           </div>
-          <div className="rv-navbar-group" role="group" aria-label="Changes">
-            <button
-              type="button"
-              className="rv-icon-btn"
-              onClick={() => nextHunk(-1)}
-              aria-label="Previous change (p)"
-              title="Previous change (p)"
-            >
-              <ChevronUp className="size-4" aria-hidden />
-            </button>
-            <button
-              type="button"
-              className="rv-icon-btn"
-              onClick={() => nextHunk(1)}
-              aria-label="Next change (n)"
-              title="Next change (n)"
-            >
-              <ChevronDown className="size-4" aria-hidden />
-            </button>
-          </div>
-          {openThreads > 0 && (
-            <button
-              type="button"
-              className="rv-navbar-chip"
-              onClick={() => nextThread(1)}
-              aria-label={`Next open comment (]). ${openThreads} open`}
-              title="Next open comment (])"
-            >
-              <MessageSquare className="size-3.5" aria-hidden />
-              <span className="tabular-nums">{openThreads}</span>
-            </button>
-          )}
-          {active && (
-            <button
-              type="button"
-              className={cn('rv-navbar-chip', viewed.has(active) && 'text-success')}
-              onClick={() => markViewed(active)}
-              aria-pressed={viewed.has(active)}
-              title="Mark the current file viewed (v)"
-            >
-              <CircleCheck className="size-3.5" aria-hidden />
-              <span className="hidden sm:inline">
-                {viewed.has(active) ? 'Viewed' : 'Mark viewed'}
-              </span>
-              <span className="tabular-nums sm:hidden">
-                {viewedCount}/{p.files.length}
-              </span>
-            </button>
-          )}
-        </nav>
-      )}
+        </header>
 
-      <DialogPrimitive.Root open={railOpen} onOpenChange={setRailOpen}>
-        <DialogPrimitive.Portal>
-          <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-scrim/40 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
-          <DialogPrimitive.Content
-            aria-describedby={undefined}
-            className="fixed inset-x-0 bottom-0 z-50 grid max-h-[80dvh] grid-rows-[auto_minmax(0,1fr)] gap-3 rounded-t-2xl border-t bg-background p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-float outline-none data-[state=open]:animate-in data-[state=open]:slide-in-from-bottom"
-          >
-            <div className="flex items-center justify-between">
-              <DialogPrimitive.Title className="text-sm font-semibold">
-                Changed files
-              </DialogPrimitive.Title>
-              <DialogPrimitive.Close className="rv-icon-btn" aria-label="Close">
-                <X className="size-4" />
-              </DialogPrimitive.Close>
+        <div className="grid min-w-0 gap-5 lg:grid-cols-[17rem_minmax(0,1fr)]">
+          <aside className="rv-rail hidden lg:grid">{rail}</aside>
+          <div className="grid min-w-0 content-start gap-4">
+            {p.intro}
+            {grouped.general.length > 0 && mr && (
+              <details className="rv-card group">
+                <summary className="cursor-pointer list-none text-sm font-medium">
+                  <MessageSquare aria-hidden className="mr-1 inline size-4" />
+                  {grouped.general.length} general comment{grouped.general.length === 1 ? '' : 's'}
+                  <span className="ml-2 text-xs font-normal text-muted-foreground">
+                    not on a line of this diff
+                  </span>
+                </summary>
+                <div className="mt-3 grid gap-2">
+                  {grouped.general.map((d) => (
+                    <ThreadCard key={d.id} repo={mr.repo} iid={mr.iid} d={d} interactive />
+                  ))}
+                </div>
+              </details>
+            )}
+            {parsed.map(({ file, hunks }) => (
+              <DiffFileView
+                key={file.path}
+                anchorId={fileAnchor(file.path)}
+                file={file}
+                hunks={hunks}
+                mode={mode}
+                wrap={wrap}
+                collapsed={collapsed.has(file.path)}
+                viewed={viewed.has(file.path)}
+                onToggle={toggleCollapsed}
+                onViewed={markViewed}
+                threads={grouped.byFile.get(file.path)}
+                slots={slots}
+                reveal={revealed.has(file.path)}
+                assist={assist}
+              />
+            ))}
+            {p.truncated && (
+              <p className="rv-card text-sm text-muted-foreground">
+                More files changed than can be shown here. Open the rest in GitLab.
+              </p>
+            )}
+            {p.files.length > 0 && viewedCount === p.files.length && (
+              <div className="rv-done" role="status">
+                <CircleCheck className="size-5" aria-hidden />
+                Every file viewed. Nice review.
+              </div>
+            )}
+          </div>
+        </div>
+
+        {p.files.length > 0 && (
+          <nav aria-label="Review navigation" className="rv-navbar" {...BOTTOM_BAR}>
+            <div className="rv-navbar-group" role="group" aria-label="Files">
+              <button
+                type="button"
+                className="rv-icon-btn"
+                onClick={() => stepFile(-1)}
+                aria-label="Previous file (k)"
+                title="Previous file (k)"
+              >
+                <ChevronLeft className="size-4" aria-hidden />
+              </button>
+              <span className="min-w-0 truncate font-mono text-xs tabular-nums" aria-live="polite">
+                {activeIndex >= 0 ? activeIndex + 1 : 1}/{p.files.length}
+              </span>
+              <button
+                type="button"
+                className="rv-icon-btn"
+                onClick={() => stepFile(1)}
+                aria-label="Next file (j)"
+                title="Next file (j)"
+              >
+                <ChevronRight className="size-4" aria-hidden />
+              </button>
             </div>
-            {rail}
-          </DialogPrimitive.Content>
-        </DialogPrimitive.Portal>
-      </DialogPrimitive.Root>
-      {p.assistSource && (
-        <AssistDrawer
-          source={p.assistSource}
-          branch={p.assistBranch ?? null}
-          target={assistTarget}
-          files={filePaths}
-          onJumpToFile={scrollToFile}
-          onTarget={setAssistTarget}
-          onClose={closeAssist}
-        />
-      )}
-    </div>
+            <div className="rv-navbar-group" role="group" aria-label="Changes">
+              <button
+                type="button"
+                className="rv-icon-btn"
+                onClick={() => nextHunk(-1)}
+                aria-label="Previous change (p)"
+                title="Previous change (p)"
+              >
+                <ChevronUp className="size-4" aria-hidden />
+              </button>
+              <button
+                type="button"
+                className="rv-icon-btn"
+                onClick={() => nextHunk(1)}
+                aria-label="Next change (n)"
+                title="Next change (n)"
+              >
+                <ChevronDown className="size-4" aria-hidden />
+              </button>
+            </div>
+            {openThreads > 0 && (
+              <button
+                type="button"
+                className="rv-navbar-chip"
+                onClick={() => nextThread(1)}
+                aria-label={`Next open comment (]). ${openThreads} open`}
+                title="Next open comment (])"
+              >
+                <MessageSquare className="size-3.5" aria-hidden />
+                <span className="tabular-nums">{openThreads}</span>
+              </button>
+            )}
+            {active && (
+              <button
+                type="button"
+                className={cn('rv-navbar-chip', viewed.has(active) && 'text-success')}
+                onClick={() => markViewed(active)}
+                aria-pressed={viewed.has(active)}
+                title="Mark the current file viewed (v)"
+              >
+                <CircleCheck className="size-3.5" aria-hidden />
+                <span className="hidden sm:inline">
+                  {viewed.has(active) ? 'Viewed' : 'Mark viewed'}
+                </span>
+                <span className="tabular-nums sm:hidden">
+                  {viewedCount}/{p.files.length}
+                </span>
+              </button>
+            )}
+          </nav>
+        )}
+
+        <DialogPrimitive.Root open={railOpen} onOpenChange={setRailOpen}>
+          <DialogPrimitive.Portal>
+            <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-scrim/40 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
+            <DialogPrimitive.Content
+              aria-describedby={undefined}
+              className="fixed inset-x-0 bottom-0 z-50 grid max-h-[80dvh] grid-rows-[auto_minmax(0,1fr)] gap-3 rounded-t-2xl border-t bg-background p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-float outline-none data-[state=open]:animate-in data-[state=open]:slide-in-from-bottom"
+            >
+              <div className="flex items-center justify-between">
+                <DialogPrimitive.Title className="text-sm font-semibold">
+                  Changed files
+                </DialogPrimitive.Title>
+                <DialogPrimitive.Close className="rv-icon-btn" aria-label="Close">
+                  <X className="size-4" />
+                </DialogPrimitive.Close>
+              </div>
+              {rail}
+            </DialogPrimitive.Content>
+          </DialogPrimitive.Portal>
+        </DialogPrimitive.Root>
+        {p.assistSource && (
+          <AssistDrawer
+            source={p.assistSource}
+            branch={p.assistBranch ?? null}
+            target={assistTarget}
+            files={filePaths}
+            onJumpToFile={scrollToFile}
+            onTarget={setAssistTarget}
+            onClose={closeAssist}
+          />
+        )}
+      </div>
+    </ViewerSourceContext.Provider>
   );
 }

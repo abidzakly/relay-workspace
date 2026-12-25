@@ -74,7 +74,8 @@ export async function ensureLang(h: HighlighterCore, lang: Lang): Promise<void> 
   return p;
 }
 
-async function tokenize(text: string, lang: Lang): Promise<Token[][]> {
+/** Shiki tokens of `text`, a line per row (light colour in `color`, dark in `--shiki-dark`). */
+export async function tokenize(text: string, lang: Lang): Promise<Token[][]> {
   const h = await highlighter();
   await ensureLang(h, lang);
   const r = h.codeToTokens(text, { lang, themes: THEMES });

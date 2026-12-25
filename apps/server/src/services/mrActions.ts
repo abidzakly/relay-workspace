@@ -1,3 +1,4 @@
+import { reconcileStaleMarkers } from './mrStack';
 import {
   type MrApproveRequest,
   type MrApproveResult,
@@ -13,7 +14,8 @@ import {
   type MrNoteResult,
   type MrUploadRequest,
   type MrUploadResult,
-  UPLOAD_IMAGE_MAX_BYTES,
+  UPLOAD_FILE_MAX_BYTES,
+  UPLOAD_IMAGE_TYPES,
   type MrReplyRequest,
   type MrReplyResult,
   type MrResolveRequest,
@@ -566,20 +568,22 @@ export class MrActions {
   }
 
   /**
-   * An image for a comment, uploaded to the MR's project. Audited (name, type and size only), NOT undoable. The
-   * bytes must really be the declared image type: a renamed file is refused before anything is sent.
+   * A file for a comment (any type, as in GitLab), uploaded to the MR's project. Audited (name, type and size only),
+   * NOT undoable. A file declared as an inline image must really be that image: a renamed file is refused before
+   * anything is sent.
    */
   async upload(repoId: string, iid: number, req: MrUploadRequest): Promise<MrUploadResult> {
     this.context(repoId, iid);
     const bytes = Buffer.from(req.data, 'base64');
-    if (bytes.length === 0 || bytes.length > UPLOAD_IMAGE_MAX_BYTES) {
-      throw new MrActionError(400, 'invalid_image', 'The image is empty or larger than 5 MB');
+    if (bytes.length === 0 || bytes.length > UPLOAD_FILE_MAX_BYTES) {
+      throw new MrActionError(400, 'invalid_file', 'The file is empty or larger than 10 MB');
     }
-    if (sniffImage(bytes) !== req.type) {
+    const asImage = (UPLOAD_IMAGE_TYPES as readonly string[]).includes(req.type);
+    if (asImage && sniffImage(bytes) !== req.type) {
       throw new MrActionError(
         400,
         'invalid_image',
-        'The file is not a PNG, JPEG, GIF or WebP image',
+        'The file is not the PNG, JPEG, GIF or WebP image it says it is',
       );
     }
     const dry = this.d.config.isDryRun();
@@ -861,6 +865,8 @@ export class MrActions {
         );
         throw mergeBlockedError(gate);
       }
+      // Children built on an old head of this MR stay "restack needed" after it merges: record them now.
+      reconcileStaleMarkers(this.d.store, repoId);
 
       // ── the write. Built lazily: in dry-run no write client is even constructed.
       const host = this.d.config.getGlobal().gitlab.host!;

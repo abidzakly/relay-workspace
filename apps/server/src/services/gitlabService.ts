@@ -450,6 +450,50 @@ export class GitlabService {
     return t;
   }
 
+  /** Every file path of the repository at `ref` (recursive tree, blobs only), for `@` mentions. */
+  async listTree(ref: string, maxPages: number): Promise<{ paths: string[]; truncated: boolean }> {
+    const { items, truncated } = await this.paginate(
+      `/projects/${this.pid}/repository/tree`,
+      { recursive: 'true', ref },
+      maxPages,
+      100,
+    );
+    const paths = items
+      .filter((i): i is { type: string; path: string } => {
+        const o = i as { type?: unknown; path?: unknown } | null;
+        return o?.type === 'blob' && typeof o.path === 'string';
+      })
+      .map((i) => i.path)
+      .sort();
+    return { paths, truncated };
+  }
+
+  /**
+   * Code search in this project at `ref` (`scope=blobs`, first page only): the code viewer's last resort to find
+   * where a class is declared. Needs search enabled on the GitLab instance; callers treat a failure as "no hits".
+   */
+  async searchBlobs(
+    search: string,
+    ref: string,
+  ): Promise<{ path: string; startline: number; data: string }[]> {
+    const qs = new URLSearchParams({ scope: 'blobs', search, ref, per_page: '20' });
+    const path = `/projects/${this.pid}/search`;
+    const res = await this.get(`${path}?${qs.toString()}`);
+    if (!Array.isArray(res.json)) throw new GitlabApiError('bad_response', res.status, path);
+    return res.json.flatMap((i) => {
+      const o = i as { path?: unknown; startline?: unknown; data?: unknown } | null;
+      return typeof o?.path === 'string'
+        ? [
+            {
+              path: o.path,
+              startline: typeof o.startline === 'number' ? o.startline : 1,
+              data: typeof o.data === 'string' ? o.data : '',
+            },
+          ]
+        : [];
+    });
+  }
+
   /** Raw text of a repository file on a ref. Throws `not_found` (GitlabApiError) when it does not exist. */
   async readRawFile(filePath: string, ref: string): Promise<string> {
     const qs = new URLSearchParams({ ref });

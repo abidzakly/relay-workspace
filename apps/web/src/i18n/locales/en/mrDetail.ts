@@ -1,5 +1,11 @@
 export const mrDetail = {
   loading: 'Loading (reads GitLab live, may take a moment)…',
+  progress: {
+    fetch: 'Fetching the MR from GitLab…',
+    threads: 'Reading the threads…',
+    pipeline: 'Checking the pipeline…',
+    slow: 'GitLab is slow today, nearly there…',
+  },
   loadError: 'Could not load this MR',
   notLive: 'Some data is not live',
   tabs: {
@@ -23,6 +29,132 @@ export const mrDetail = {
     draft: 'Still a draft',
     draftNote: 'Mark it ready below before it can merge.',
   },
+  restack: {
+    title: 'Restack needed',
+    whyMerged:
+      '{{parent}} was merged, but it got new commits after this MR was built on it. This MR still carries its old commits, so the merge stays blocked until this MR is restacked onto the target branch.',
+    conflictFiles_one: '{{count}} file conflicts',
+    conflictFiles_other: '{{count}} files conflict',
+    conflictCommit: 'Stopped at this MR’s commit',
+    analyzeErrors_one: 'dart analyze found {{count}} new error after the restack',
+    analyzeErrors_other: 'dart analyze found {{count}} new errors after the restack',
+    analyzeHint:
+      'The rebase itself was clean, but the result does not compile: often an import of a file the parent renamed or moved. Nothing was pushed.',
+    analyzeFailed:
+      'dart analyze found new errors in {{branch}} after the restack. Nothing was pushed: fix them with an AI session or by hand.',
+    resolveManually: 'Resolve manually',
+    blockedBy: 'Waits for the conflict on {{mr}} to be resolved',
+    resolve: {
+      back: 'Back to the MR',
+      eyebrow: 'Restack',
+      title: 'Resolve the restack of {{mr}}',
+      loading: 'Reading the restack…',
+      intro:
+        'Relay replays this MR’s own commits onto its parent’s new head in a separate worktree on this Mac, so your checkout is not touched. It stops at each commit that conflicts, and you resolve it here.',
+      start: 'Start the restack',
+      step: 'Commit {{n}} of {{of}}:',
+      sides:
+        '“Parent” is the new head of {{onto}} (what this MR moves onto). “This MR” is the commit being replayed. Take one side, or edit the file to keep both.',
+      takeParent: 'Take parent',
+      takeMine: 'Take this MR',
+      edit: 'Edit',
+      view: 'Compare',
+      hide: 'Hide',
+      markResolved: 'Mark resolved',
+      markResolvedHint: 'You fixed the file in your own editor (in the worktree below).',
+      editHint:
+        'The file with conflict markers. Keep what both sides need and remove every <<<<<<<, ======= and >>>>>>> line, then save.',
+      editLabel: 'Edit {{file}}',
+      save: 'Save and mark resolved',
+      parentSide: 'Parent (origin/{{onto}})',
+      mineSide: 'This MR',
+      noDiff: 'Both sides are the same.',
+      absent: '(the file does not exist on this side)',
+      empty:
+        'After resolving, this commit changes nothing (the parent already has it). Skip it to go on.',
+      skip: 'Skip this commit',
+      continue: 'Continue',
+      left_one: '{{count}} file left',
+      left_other: '{{count}} files left',
+      doneTitle: 'Every commit applied',
+      doneHint:
+        'The branch is rebuilt on origin/{{onto}} but not pushed yet. Push it to update the MR; the MRs stacked on it are restacked next.',
+      push: 'Push restack',
+      pushConfirm: 'Force-push the restacked branch?',
+      pushed: 'Pushed. The MR is restacked.',
+      abort: 'Abort restack',
+      abortConfirm: 'Abort the restack?',
+      abortHint:
+        'The worktree and everything resolved so far are dropped. The MR on GitLab is not changed.',
+      aiDrops:
+        'The restack in progress here is aborted first: the agent starts over in your workspace.',
+      pathHint:
+        'Worktree of this restack: open it in your editor to resolve there, then press Mark resolved.',
+      copyPath: 'Copy the path',
+      analyze: {
+        running: 'Checking the result with dart analyze…',
+        notRun: 'dart analyze has not checked this result (or this is not a Flutter project).',
+        ok: 'dart analyze: no new errors.',
+        dirty:
+          'The worktree has edits that are not committed. Commit them: they become one extra commit, and dart analyze runs again.',
+        fixHint:
+          'Fix them in the worktree below with your editor, then press Commit my fixes. The push stays blocked until dart analyze passes.',
+        commitFix: 'Commit my fixes and check',
+        recheck: 'Check again',
+      },
+      conflicts: {
+        eyebrow: 'Merge conflicts',
+        title: 'Resolve the conflicts of {{mr}}',
+        intro:
+          'Relay rebases this MR’s commits onto the current target branch in a separate worktree on this Mac, so your checkout is not touched. It stops at each commit that conflicts, and you resolve it here. At the end the branch is force-pushed with a lease.',
+        sides:
+          '“{{onto}}” is the current target branch. “This MR” is the commit being replayed. Take one side, or edit the file to keep both.',
+        takeTarget: 'Take {{onto}}',
+        targetSide: 'Target (origin/{{onto}})',
+        aiTitle: 'Resolve the conflicts with an AI session?',
+        aiIntro:
+          'An agent session rebases this MR onto the current target branch. It starts in plan mode, shows each conflict and how it would resolve it, and force-pushes (with a lease) only after you approve.',
+        button: 'Resolve conflicts',
+        stackedHint:
+          'Stacked MR: resolve conflicts on the bottom MR of the stack, then restack this one.',
+      },
+    },
+    why: '{{parent}} got new commits after this MR was built on it. Merging this MR now would land the parent’s old commits without them, so the merge is blocked until this MR is restacked.',
+    button: 'Restack',
+    running: 'Restacking…',
+    confirmTitle: 'Restack onto the new head of {{parent}}?',
+    aiButton: 'Resolve with an AI session',
+    aiConfirmTitle: 'Restack with an AI session?',
+    notesLabel: 'Notes for the AI (optional)',
+    notesHint:
+      'The agent reads ruleset/ruleset.md of this repository and these notes before it decides how to resolve anything. Type @ for a file (conflicting files first), and paste or drop images.',
+    notesPlaceholder:
+      'How should each conflict be resolved? (markdown, @ for a file, images welcome)',
+    aiIntro:
+      'An agent session rebases this MR’s own commits onto the parent’s new head. It starts in plan mode, shows each conflict and how it would resolve it, and force-pushes (with a lease) only after you approve.',
+    risk: {
+      rewrite:
+        'The branch is rewritten and force-pushed with a lease. Older line comments may show as outdated.',
+      approval: 'GitLab may reset this MR’s approval, depending on the project’s settings.',
+      others: 'Anyone with a local copy of the branch must pull it with rebase afterwards.',
+      ai: 'The agent may resolve a conflict wrongly. Read the diff before you approve the push.',
+    },
+    state: {
+      pending: 'A restack is queued: it starts once the parent stops getting pushes.',
+      running: 'Restacking…',
+      conflict: 'The restack stopped on a conflict, so nothing was pushed.',
+      analyze: 'The restack stopped on dart analyze errors, so nothing was pushed.',
+      failed: 'Not restacked.',
+    },
+    done_one: 'Restacked {{count}} MR.',
+    done_other: 'Restacked {{count}} MRs.',
+    dryRun: 'Dry run is on: nothing was pushed.',
+    conflict:
+      '{{branch}} conflicts with the parent’s new commits. Nothing was pushed: resolve it with an AI session or by hand.',
+    autoLabel: 'Restack automatically after a parent push',
+    autoHint:
+      'Relay force-pushes the children (with a lease) on its own, only when the parent got new commits on top, every child is your MR, and nothing conflicts.',
+  },
   overview: {
     openThreads_one: 'Open thread',
     openThreads_other: 'Open threads ({{count}})',
@@ -30,15 +162,80 @@ export const mrDetail = {
     allActivity_one: 'See all activity ({{count}})',
     allActivity_other: 'See all activity ({{count}})',
   },
+  suggest: {
+    label: 'Suggested next step',
+    fix: 'Fix this now',
+    fixHint:
+      'Points at Fix below: pick the agent and model, then Fix starts a session with this conversation.',
+    reply: 'Send suggested reply',
+    replyHint: "Puts the suggested reply in this thread's reply box. Edit it, then send it.",
+    replyResolve: 'Reply & resolve',
+    replyResolveHint:
+      'Puts the suggested reply in the reply box; the thread is resolved once you send it.',
+    ask: 'Ask the reviewer',
+    askHint: 'Puts a question for the reviewer in the reply box. Edit it, then send it.',
+    resolvesAfter: 'The thread is resolved once you send this reply.',
+    fixAll_one: 'Fix {{count}} thread now',
+    fixAll_other: 'Fix all {{count}} threads now',
+    fixAllHint: 'The threads the AI says the reviewer is right about, in one agent session.',
+    checkAll_one: 'Check {{count}} open thread with AI',
+    checkAll_other: 'Check {{count}} open threads with AI',
+    checkAllHint: 'Asks the AI about every open thread that has no verdict yet.',
+    checkAllTitle_one: 'Check {{count}} thread with AI?',
+    checkAllTitle_other: 'Check {{count}} threads with AI?',
+    checkAllBody_one:
+      'This makes {{count}} AI call. Threads that already have a verdict are skipped.',
+    checkAllBody_other:
+      'This makes {{count}} AI calls, 3 at a time. Threads that already have a verdict are skipped.',
+    checkAllConfirm_one: 'Check {{count}} thread',
+    checkAllConfirm_other: 'Check {{count}} threads',
+    checked: 'Checked {{done}} of {{total}}',
+    checkFailed_one: '{{count}} failed',
+    checkFailed_other: '{{count}} failed',
+  },
+  fixThreads: {
+    open: 'Fix all with agent',
+    openHint:
+      'One agent session summarizes these threads, asks you about the open decisions, then fixes them together.',
+    title: 'Fix review threads with an agent',
+    description:
+      'One agent session on {{branch}} summarizes the threads you pick and plans one fix. It commits on the branch, never pushes, and drafts a reply per thread. Nothing is posted to GitLab.',
+    threads: 'Threads',
+    selectAll: 'Select all',
+    selectNone: 'Select none',
+    general: 'General comment',
+    grill: 'Grill me first',
+    grillHint:
+      'Before planning, the agent asks you about the threads that need a decision, in rounds, each with a recommended answer. Off: it states its own choices instead.',
+    newSession: 'New session',
+    continues: 'Continues this MR’s agent session ({{state}}).',
+    agent: 'Agent',
+    model: 'Model',
+    noWorkspace: 'No Cockpit workspace holds this repository. Add one in Settings → Workspaces.',
+    notesLabel: 'Notes for the agent (optional)',
+    notesHint:
+      'The agent reads these before it plans; where they apply, they win over its own judgement. @ picks a file or a person; paste, drop or attach images.',
+    notesPlaceholder: 'How should the agent handle these threads? Context, decisions, screenshots…',
+    start_one: 'Fix {{count}} thread',
+    start_other: 'Fix {{count}} threads',
+  },
   changes: {
     review: 'Comment in Code Reviewer',
     loading: 'Reading the changes from GitLab…',
     error: 'Could not read the changes',
   },
+  fullFile: {
+    open: 'Full file',
+    openAria: 'Open the full file {{path}} with the changes',
+  },
   header: {
     makeChanges: 'Make more changes',
     makeChangesAria: 'Make more changes with an agent',
     makeChangesTitle: "Make more changes: a new agent session on this draft MR's branch",
+    propose: 'Propose changes',
+    proposeAria: 'Propose changes for an agent to commit on this branch',
+    proposeTitle:
+      'Propose changes: pick files or the whole branch, an agent commits them on this branch, you push',
     review: 'Review',
     reviewTitle: 'Review in Code Reviewer',
     openGitlab: 'Open in GitLab',

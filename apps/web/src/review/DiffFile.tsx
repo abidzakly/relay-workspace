@@ -15,6 +15,8 @@ import { lineKey, type FileThreads, type LineKey } from './anchor';
 import { useHighlight } from './highlight';
 import { intraline, segments, type Range, type Token } from './intraline';
 import { pairChanges, sides, splitRows, type DiffLine, type Hunk } from './parseDiff';
+import { OpenFullFile } from './viewer/OpenFullFile';
+import { linkSegments, linksOf, useSymbolLinks, type LinkedSegment } from './viewer/links';
 
 export type DiffMode = 'inline' | 'split';
 
@@ -75,14 +77,22 @@ function Code({
   ranges: readonly Range[];
   kind: DiffLine['kind'];
 }) {
-  const segs = segments(tokens ?? [{ content: text }], ranges);
+  const links = useSymbolLinks();
+  const plain = segments(tokens ?? [{ content: text }], ranges);
+  const segs: LinkedSegment[] =
+    links && kind !== 'del' ? linkSegments(plain, linksOf(text)) : plain;
   return (
     <>
       {segs.map((s, i) => (
         <span
           key={i}
           style={s.style}
-          className={cn(s.mark && (kind === 'add' ? 'rv-word-add' : 'rv-word-del'))}
+          className={cn(
+            s.mark && (kind === 'add' ? 'rv-word-add' : 'rv-word-del'),
+            (s.sym || s.imp) && 'rv-sym',
+          )}
+          data-sym={s.sym}
+          data-import={s.imp}
         >
           {s.content}
         </span>
@@ -570,6 +580,7 @@ function DiffFileImpl(p: FileProps) {
             <ChangeBar add={file.additions} del={file.deletions} />
           </span>
         </span>
+        <OpenFullFile file={file} />
         {p.assist && (
           <>
             <button
