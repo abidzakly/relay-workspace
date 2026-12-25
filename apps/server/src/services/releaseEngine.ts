@@ -19,7 +19,7 @@ import { GitExec, redactSecrets, type GitExecOptions } from './gitExec';
 import { GitlabMergeApi, readLiveMergeGate } from './gitlabMerge';
 import type { MrFields } from './gitlabMr';
 import { GitlabReleaseApi } from './gitlabRelease';
-import { GitlabApiError, GitlabService } from './gitlabService';
+import { GitlabService } from './gitlabService';
 import type { HttpClient } from './httpClient';
 import { JobStore } from './jobStore';
 import { mapGitlabError, mrTargetId } from './mrActions';
@@ -31,6 +31,7 @@ import { notePending, notionOffer } from './releasePipeline';
 import {
   assertVersionMrGate,
   assigneeOf,
+  detectVersionFile,
   hookHandlers,
   RELEASE_STEPS,
   ReleaseError,
@@ -87,6 +88,8 @@ export interface StartReleaseInput {
   version?: string | null;
   /** Default: the engine set in Settings. */
   engine?: Engine | undefined;
+  /** `direct`: commit the version on the base branch and push it, without a branch or MR. Node engine only. */
+  flow?: 'mr' | 'direct' | undefined;
 }
 
 export interface RunHandle {
@@ -165,17 +168,25 @@ export class ReleaseEngine {
       throw new ReleaseError('gitlab_not_configured', 'GitLab host is not set');
     }
     let pubspecText: string;
+    let versionFile: Awaited<ReturnType<typeof detectVersionFile>>;
     try {
-      pubspecText = await this.gitlab(repoId).readRawFile('pubspec.yaml', repo.baseBranch);
-    } catch (e) {
-      if (e instanceof GitlabApiError && e.kind === 'not_found') {
-        throw new ReleaseError('pubspec_missing', `Cannot find pubspec.yaml on ${repo.baseBranch}`);
+      const gitlab = this.gitlab(repoId);
+      versionFile = await detectVersionFile(gitlab, repo.baseBranch);
+      if (!versionFile) {
+        throw new ReleaseError(
+          'pubspec_missing',
+          `Cannot find pubspec.yaml or package.json on ${repo.baseBranch}`,
+        );
       }
+      pubspecText = await gitlab.readRawFile(versionFile, repo.baseBranch);
+    } catch (e) {
+      if (e instanceof ReleaseError) throw e;
       return mapGitlabError(e);
     }
     return previewVersion({
       mode,
       pubspecText,
+      versionFile,
       versionBranchPrefix: repo.versionBranchPrefix,
       tagFormat: repo.tagFormat,
       override: input.version ?? null,
@@ -188,6 +199,13 @@ export class ReleaseEngine {
     const engine = input.engine ?? this.d.config.getGlobal().engine;
     if (engine === 'pty') this.pty.assertStartable(repo);
     else requireCommitIdentity(repo);
+    if (input.flow === 'direct' && engine === 'pty') {
+      throw new ActionError(
+        422,
+        'direct_needs_node_engine',
+        'Committing straight on the branch needs the built-in engine, not vu',
+      );
+    }
     if (
       input.version &&
       !isValidVersionOverride(input.version) &&
@@ -216,6 +234,7 @@ export class ReleaseEngine {
       versionBranchPrefix: repo.versionBranchPrefix,
     };
     if (input.version) state.override = input.version;
+    if (input.flow === 'direct') state.flow = 'direct';
     if (engine !== 'pty') {
       Object.assign(state, this.notedPending(repo, state));
       // This click, with the form saying so, is the confirmation of the staging upload.

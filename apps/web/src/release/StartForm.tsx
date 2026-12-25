@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { JOB_MODES, type JobMode } from '@relay/shared';
 import { Field } from '@/components/Field';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -13,7 +14,8 @@ import { versionInputError } from './model';
 import { PtyNotice } from './PtyNotice';
 import { StarTrigger } from './StarTrigger';
 import { useVisual } from '@/lib/visuals';
-import { Spinner } from '@/components/loading';
+import { LoadStage, Spinner, useSlowSteps } from '@/components/loading';
+import { cn } from '@/lib/utils';
 
 const MODE_LABEL: Record<JobMode, string> = {
   staging: 'Staging (next alpha)',
@@ -42,14 +44,19 @@ export function StartForm({
   dryRun,
   strandedWarning,
   onClose,
+  baseBranch,
 }: {
   repo: string;
+  /** Where a direct version commit lands. */
+  baseBranch: string;
   dryRun: boolean;
   /** The previous release may be merged without a tag: said again here, where it can still be acted on. */
   strandedWarning: boolean;
   onClose: () => void;
 }) {
+  const { t } = useTranslation();
   const [mode, setMode] = useState<JobMode>('staging');
+  const [flow, setFlow] = useState<'mr' | 'direct'>('mr');
   const [input, setInput] = useState('');
   const version = input.trim();
   const [debounced, setDebounced] = useState(version);
@@ -67,7 +74,9 @@ export function StartForm({
   const usesPty = engines.data?.current === 'pty';
   const ptyUnavailable = usesPty && engines.data?.pty.available === false;
   const ptyBlocked = usesPty && (dryRun || ptyUnavailable);
-  const ready = inputOk && settled && preview.isSuccess && !preview.isFetching && !ptyBlocked;
+  const directBlocked = flow === 'direct' && usesPty;
+  const ready =
+    inputOk && settled && preview.isSuccess && !preview.isFetching && !ptyBlocked && !directBlocked;
   const form = useRef<HTMLFormElement>(null);
   const showVisual = useVisual('release');
 
@@ -78,7 +87,7 @@ export function StartForm({
       onSubmit={(e) => {
         e.preventDefault();
         if (!ready || start.isPending) return;
-        start.mutate({ mode, ...(version ? { version } : {}) });
+        start.mutate({ mode, flow, ...(version ? { version } : {}) });
       }}
     >
       <div className="grid gap-3 sm:grid-cols-2">
@@ -127,6 +136,42 @@ export function StartForm({
         </Field>
       </div>
 
+      <fieldset className="grid gap-2">
+        <legend className="mb-1 text-xs text-muted-foreground">{t('release.flow.label')}</legend>
+        <div role="radiogroup" className="grid gap-2 sm:grid-cols-2">
+          {(['mr', 'direct'] as const).map((f) => (
+            <button
+              key={f}
+              type="button"
+              role="radio"
+              aria-checked={flow === f}
+              onClick={() => {
+                setFlow(f);
+                start.reset();
+              }}
+              className={cn(
+                'grid gap-1 rounded-md border p-2.5 text-left transition-colors',
+                flow === f
+                  ? 'border-foreground bg-foreground text-background'
+                  : 'border-hairline hover:border-foreground',
+              )}
+            >
+              <span className="text-sm font-medium">
+                {f === 'mr'
+                  ? t('release.flow.mr')
+                  : t('release.flow.direct', { branch: baseBranch })}
+              </span>
+              <span className={cn('text-xs', flow === f ? 'opacity-80' : 'text-muted-foreground')}>
+                {f === 'mr'
+                  ? t('release.flow.mrHint', { branch: baseBranch })
+                  : t('release.flow.directHint', { branch: baseBranch })}
+              </span>
+            </button>
+          ))}
+        </div>
+        {directBlocked && <p className="text-xs text-destructive">{t('release.flow.directPty')}</p>}
+      </fieldset>
+
       <div aria-live="polite" className="min-h-10 rounded-md bg-muted/40 p-2">
         {!inputOk ? (
           <p className="text-xs text-muted-foreground">
@@ -135,9 +180,7 @@ export function StartForm({
               : 'Fix the version to see the preview.'}
           </p>
         ) : !settled || preview.isPending || preview.isFetching ? (
-          <p className="flex items-center gap-2 text-xs text-muted-foreground">
-            <Spinner className="size-3" /> Reading pubspec.yaml from GitLab…
-          </p>
+          <PreviewReading label={t('release.preview.reading')} />
         ) : preview.isError ? (
           <p role="alert" className="text-xs text-destructive">
             No preview: {describeError(preview.error)}
@@ -150,7 +193,9 @@ export function StartForm({
               ...(preview.data.overridden
                 ? ([['Computed', preview.data.proposed]] as [string, string][])
                 : []),
-              ['Branch', preview.data.branch],
+              flow === 'direct'
+                ? ([t('release.preview.commitsOn'), baseBranch] as [string, string])
+                : (['Branch', preview.data.branch] as [string, string]),
               ['Commit', preview.data.commitMessage],
               ['Tag', preview.data.tag],
             ]}
@@ -166,8 +211,11 @@ export function StartForm({
       <p className="text-xs text-muted-foreground">
         {dryRun
           ? 'Dry-run: every write is simulated.'
-          : 'This pushes a version branch and opens an MR. It stops before the merge and waits for you.'}{' '}
-        If an unfinished version MR is open, it is picked up instead and decides the version.
+          : flow === 'direct'
+            ? t('release.flow.directHint', { branch: baseBranch })
+            : 'This pushes a version branch and opens an MR. It stops before the merge and waits for you.'}{' '}
+        {flow === 'mr' &&
+          'If an unfinished version MR is open, it is picked up instead and decides the version.'}
       </p>
       {!usesPty && (
         <p className="text-xs text-muted-foreground">
@@ -251,4 +299,9 @@ export function StartForm({
       </div>
     </form>
   );
+}
+
+/** The release preview being read: a small caption that moves on if the read runs long. */
+function PreviewReading({ label }: { label: string }) {
+  return <LoadStage steps={useSlowSteps(label)} className="text-xs" />;
 }

@@ -1,5 +1,8 @@
 import { z } from 'zod';
 import { EpochMsSchema } from './common';
+import { UPLOAD_IMAGE_MAX_BYTES, UPLOAD_IMAGE_TYPES } from './mrActions';
+import { FigmaLinksSchema } from './figmaLinks';
+import { MARKS_PER_IMAGE_MAX, MarkSchema } from './imageMarks';
 
 /**
  * Test Bench: before an MR is opened, the branch is run on a real device and
@@ -73,6 +76,59 @@ export const FINDING_STATUSES = ['open', 'fixing', 'fixed', 'verified', 'wontfix
 export const FindingStatusSchema = z.enum(FINDING_STATUSES);
 export type FindingStatus = z.infer<typeof FindingStatusSchema>;
 
+/** Images a tester attaches to a finding (paste, upload or drop). Kept by Relay, cleaned up after the finding is done. */
+export const FINDING_IMAGES_MAX = 10;
+export const FindingImageSchema = z.object({
+  /** Short random id; also the file name on disk. */
+  id: z.string().regex(/^[0-9a-f]{16}$/),
+  /** The name it was attached with, for display. */
+  name: z.string().max(200),
+  mime: z.enum(UPLOAD_IMAGE_TYPES),
+  /** Marks drawn on it (`imageMarks.ts`), editable later. */
+  marks: z.array(MarkSchema).max(MARKS_PER_IMAGE_MAX).optional(),
+  /** Its pixels, as the marked copy was drawn: the legend gives each mark's area in pixels. */
+  size: z
+    .object({ width: z.number().int().positive(), height: z.number().int().positive() })
+    .optional(),
+  /** Type of the copy with the marks drawn and labelled, kept next to it (`<id>-marked.<ext>`); unset = no copy. */
+  marked: z.enum(['image/png', 'image/jpeg']).optional(),
+});
+export type FindingImage = z.infer<typeof FindingImageSchema>;
+
+const imageBase64 = z
+  .string()
+  .min(1)
+  .max(Math.ceil((UPLOAD_IMAGE_MAX_BYTES * 4) / 3) + 4);
+
+/**
+ * An image's marks as the browser drew them: the marks, the image's pixels and the marked copy (a PNG drawn in the
+ * browser, which has a canvas; the server only stores it). No marks: no copy.
+ */
+/** The browser draws the copy as PNG, or as JPEG when the PNG would be over the size limit. */
+const MarkedFields = {
+  marks: z.array(MarkSchema).max(MARKS_PER_IMAGE_MAX).optional(),
+  size: z
+    .object({
+      width: z.number().int().positive().max(20_000),
+      height: z.number().int().positive().max(20_000),
+    })
+    .optional(),
+  markedBase64: imageBase64.optional(),
+};
+
+/** One new image in an add or edit (base64, like card-start attachments: the API takes no multipart). */
+export const FindingImageUploadSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  dataBase64: imageBase64,
+  ...MarkedFields,
+});
+export type FindingImageUpload = z.infer<typeof FindingImageUploadSchema>;
+
+const imageId = z.string().regex(/^[0-9a-f]{16}$/);
+/** An attached image to keep: its id alone keeps its marks as they are; with `marks` they are replaced. */
+export const KeepImageSchema = z.union([imageId, z.object({ id: imageId, ...MarkedFields })]);
+export type KeepImage = z.infer<typeof KeepImageSchema>;
+
 export const FindingSchema = z.object({
   id: z.string(),
   cardId: z.string(),
@@ -82,32 +138,83 @@ export const FindingSchema = z.object({
   severity: FindingSeveritySchema,
   /** The AC it breaks, when there is one. */
   acKey: z.string().nullable(),
+  /** Free context about the finding, under its title. */
+  description: z.string(),
   steps: z.string(),
   expected: z.string(),
   actual: z.string(),
   screenshotPath: z.string().nullable(),
+  /** Attached images still on disk (a cleaned-up one drops out). */
+  images: z.array(FindingImageSchema),
+  /** Images were attached, but storage cleanup removed them. */
+  imagesCleaned: z.boolean(),
+  /** Figma nodes of the finding, each mentionable in its text as `@figma:<label>`. */
+  figma: FigmaLinksSchema,
   source: CheckActorSchema,
   status: FindingStatusSchema,
   runId: z.string().nullable(),
   fixCommitSha: z.string().nullable(),
+  /** Follow-up of this finding: its regression check failed and this one was logged for it. */
+  parentId: z.string().nullable(),
+  /** The Cockpit session it was logged or closed from (a proposal applied there). */
+  originSession: z.string().nullable(),
+  /** Why it was closed, when that was written (closed from a Cockpit session). */
+  closeNote: z.string(),
   createdAt: EpochMsSchema,
   updatedAt: EpochMsSchema,
 });
 export type Finding = z.infer<typeof FindingSchema>;
 
-export const FindingInputSchema = z.object({
+/** A finding's fields with no defaults: a patch changes only the fields it names. */
+const FindingFields = {
   title: z.string().trim().min(3).max(200),
-  severity: FindingSeveritySchema.default('major'),
-  acKey: z.string().max(80).nullable().default(null),
-  steps: z.string().max(4000).default(''),
-  expected: z.string().max(2000).default(''),
-  actual: z.string().max(2000).default(''),
+  severity: FindingSeveritySchema,
+  acKey: z.string().max(80).nullable(),
+  /** Free context about the finding, under its title. */
+  description: z.string().max(4000),
+  steps: z.string().max(4000),
+  expected: z.string().max(2000),
+  actual: z.string().max(2000),
+  /** New images to attach. */
+  images: z.array(FindingImageUploadSchema).max(FINDING_IMAGES_MAX),
+  /** On edit: the attached images to keep (the others are deleted), with new marks when they changed. Unset keeps them all. */
+  keepImages: z.array(KeepImageSchema).max(FINDING_IMAGES_MAX),
+  /** Figma node links, labelled. */
+  figma: FigmaLinksSchema,
+  /** The Cockpit session the change comes from (a proposal applied there). */
+  originSession: z.string().min(1).max(80),
+};
+
+export const FindingInputSchema = z.object({
+  ...FindingFields,
+  severity: FindingFields.severity.default('major'),
+  acKey: FindingFields.acKey.default(null),
+  description: FindingFields.description.default(''),
+  steps: FindingFields.steps.default(''),
+  expected: FindingFields.expected.default(''),
+  actual: FindingFields.actual.default(''),
+  images: FindingFields.images.optional(),
+  keepImages: FindingFields.keepImages.optional(),
+  figma: FindingFields.figma.optional(),
+  originSession: FindingFields.originSession.optional(),
+  /** Log it as a follow-up of a fixed finding whose regression check failed. */
+  parentId: z.string().max(80).optional(),
 });
 export type FindingInput = z.infer<typeof FindingInputSchema>;
 
-export const FindingPatchSchema = FindingInputSchema.partial().extend({
-  status: z.enum(['open', 'verified', 'wontfix']).optional(),
-});
+/**
+ * An edit: only the fields it names change. Built from the fields without their defaults: Zod 4 keeps a `.default()`
+ * through `.partial()`, so a status-only patch would otherwise reset the text, severity and AC.
+ */
+export const FindingPatchSchema = z
+  .object(FindingFields)
+  .partial()
+  .extend({
+    /** `fixed` sends a finding that has a fix commit back to the regression checks (undo a Fail, reopen a Pass). */
+    status: z.enum(['open', 'fixed', 'verified', 'wontfix']).optional(),
+    /** Why it is closed (with `status` wontfix / verified). */
+    closeNote: z.string().max(1000).optional(),
+  });
 export type FindingPatch = z.infer<typeof FindingPatchSchema>;
 
 export const RUN_MODES = ['manual', 'ai'] as const;
@@ -154,6 +261,8 @@ export const TestBenchStateSchema = z.object({
   branch: z.string(),
   /** Local HEAD of the workspace, or the pushed sha when no workspace has the branch. */
   headSha: z.string().nullable(),
+  /** Subject line of the HEAD commit; null when no workspace has the branch checked out. */
+  headSubject: z.string().nullable(),
   card: z.object({ id: z.string(), title: z.string(), url: z.string().nullable() }).nullable(),
   body: CardBodySchema.nullable(),
   /** Why the body could not be read (Notion down, not configured …). */

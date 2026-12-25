@@ -31,6 +31,7 @@ import {
 import type { RunBranchIssue, RunBranchIssueKind } from '@/lib/runBranchApi';
 import './runBranch.css';
 import { Spinner } from '@/components/loading';
+import { toastCopied } from '@/components/toast';
 
 const ICON: Record<RunBranchIssueKind, LucideIcon> = {
   network: WifiOff,
@@ -101,6 +102,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
         e.stopPropagation();
         void navigator.clipboard?.writeText(text).then(() => {
           setDone(true);
+          toastCopied();
           window.setTimeout(() => setDone(false), 1400);
         });
       }}
@@ -111,7 +113,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
       ) : (
         <Copy aria-hidden className="size-3.5" />
       )}
-      {done ? 'Copied' : 'Copy'}
+      Copy
     </button>
   );
 }

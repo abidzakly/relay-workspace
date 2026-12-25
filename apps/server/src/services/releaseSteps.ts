@@ -18,12 +18,13 @@ import { GitlabApiError, type GitlabService } from './gitlabService';
 import type { StepResult } from './jobStore';
 import { mapGitlabError, mapMergeError, mergeBlockedError, mrTargetId } from './mrActions';
 import {
-  bumpPubspecText,
+  bumpVersionText,
   previewVersion,
-  readPubspecVersion,
+  readVersionText,
   versionFromBranch,
   versionTagName,
   type ReleaseMode,
+  type ReleaseVersionFile,
 } from './versionCalc';
 
 /**
@@ -37,6 +38,32 @@ import {
  */
 
 const PUBSPEC = 'pubspec.yaml';
+const PACKAGE_JSON = 'package.json';
+/** `direct`: the version is committed on the base branch itself and pushed; no branch, MR, review or merge. */
+const MR_ONLY_STEPS: readonly JobStepName[] = [
+  'FIND_OPEN_MR',
+  'CREATE_BRANCH',
+  'CREATE_MR',
+  'AWAIT_REVIEW',
+  'MERGE',
+  'CLEANUP',
+];
+/** A web app (package.json) has no APK to build, upload or share. */
+const MOBILE_ONLY_STEPS: readonly JobStepName[] = ['BUILD', 'UPLOAD', 'SHARE'];
+
+/** The file this release bumps; set by PREFLIGHT. Jobs started before web support are pubspec ones. */
+export function versionFileOf(job: Job): ReleaseVersionFile {
+  return job.state.versionFile === PACKAGE_JSON ? PACKAGE_JSON : PUBSPEC;
+}
+
+export function isDirectFlow(job: Job): boolean {
+  return job.state.flow === 'direct';
+}
+
+/** git's refusal of a push to a protected branch, in GitLab's and git's words. */
+export function isProtectedRejection(stderr: string): boolean {
+  return /protected branch|not allowed to push|pre-receive hook declined/i.test(stderr);
+}
 const NETWORK_TIMEOUT_MS = 5 * 60 * 1000;
 /** GitLab may answer a merge before it has finished. The tag must not be placed until it has. */
 const MERGE_CONFIRM_MS = 30_000;
@@ -127,7 +154,7 @@ async function remoteSha(ctx: StepContext, branch: string): Promise<string | nul
 }
 
 async function assertOnVersionBranch(ctx: StepContext): Promise<string> {
-  const branch = versionBranch(ctx.job);
+  const branch = isDirectFlow(ctx.job) ? ctx.repo.baseBranch : versionBranch(ctx.job);
   const current = await ctx.git(['symbolic-ref', '--short', 'HEAD'], { allowFailure: true });
   if (current.exitCode !== 0 || current.stdout.trim() !== branch) {
     throw new ReleaseError('clone_state_mismatch', `The clone is not on ${branch}`);
@@ -137,23 +164,41 @@ async function assertOnVersionBranch(ctx: StepContext): Promise<string> {
 
 /** A symlink committed to the repo must not make this server read or overwrite a file outside the clone. */
 async function pubspecPath(ctx: StepContext): Promise<string> {
-  const path = join(ctx.clonePath, PUBSPEC);
+  const file = versionFileOf(ctx.job);
+  const path = join(ctx.clonePath, file);
   const stat = await lstat(path).catch(() => null);
   if (!stat?.isFile()) {
-    throw new ReleaseError('pubspec_missing', `Cannot find ${PUBSPEC} in the clone`);
+    throw new ReleaseError('pubspec_missing', `Cannot find ${file} in the clone`);
   }
   return path;
 }
 
 async function basePubspecFromGitlab(ctx: StepContext): Promise<string> {
+  const file = versionFileOf(ctx.job);
   try {
-    return await ctx.gitlab.readRawFile(PUBSPEC, ctx.repo.baseBranch);
+    return await ctx.gitlab.readRawFile(file, ctx.repo.baseBranch);
   } catch (e) {
     if (e instanceof GitlabApiError && e.kind === 'not_found') {
-      throw new ReleaseError('pubspec_missing', `Cannot find ${PUBSPEC} on the base branch`);
+      throw new ReleaseError('pubspec_missing', `Cannot find ${file} on the base branch`);
     }
     throw e;
   }
+}
+
+/** pubspec.yaml when the base branch has one, else package.json; null when it has neither. */
+export async function detectVersionFile(
+  gitlab: Pick<GitlabService, 'readRawFile'>,
+  branch: string,
+): Promise<ReleaseVersionFile | null> {
+  for (const file of [PUBSPEC, PACKAGE_JSON] as const) {
+    try {
+      await gitlab.readRawFile(file, branch);
+      return file;
+    } catch (e) {
+      if (!(e instanceof GitlabApiError && e.kind === 'not_found')) throw e;
+    }
+  }
+  return null;
 }
 
 // ───────────────────────────── MR look-ups ─────────────────────────────
@@ -211,13 +256,26 @@ const preflight: StepHandler = async (ctx): Promise<StepResult> => {
     throw new ReleaseError('base_missing', `Base branch ${repo.baseBranch} does not exist`);
   }
   ctx.log(`GitLab token works; ${repo.baseBranch} is at ${head.sha}`);
+  const versionFile = await detectVersionFile(ctx.gitlab, repo.baseBranch);
+  if (!versionFile) {
+    throw new ReleaseError(
+      'pubspec_missing',
+      `Neither ${PUBSPEC} nor ${PACKAGE_JSON} is on ${repo.baseBranch}`,
+    );
+  }
+  const skip: JobStepName[] = [];
+  if (isDirectFlow(ctx.job)) skip.push(...MR_ONLY_STEPS);
+  if (versionFile === PACKAGE_JSON) skip.push(...MOBILE_ONLY_STEPS);
+  ctx.log(
+    `Version file: ${versionFile}${isDirectFlow(ctx.job) ? `; committed straight on ${repo.baseBranch}, no MR` : ''}`,
+  );
   if (ctx.dryRun) {
     ctx.log('dry-run: the clone is neither created nor touched');
-    return { output: { dryRun: true } };
+    return { output: { dryRun: true, versionFile }, state: { versionFile }, skip };
   }
   const clone = await ctx.clones.ensureClone(repo, { signal: ctx.signal });
   ctx.log(clone.created ? 'Clone created' : 'Existing clone reused');
-  return { output: { cloneCreated: clone.created } };
+  return { output: { cloneCreated: clone.created, versionFile }, state: { versionFile }, skip };
 };
 
 const findOpenMr: StepHandler = async (ctx): Promise<StepResult> => {
@@ -291,6 +349,7 @@ const computeVersion: StepHandler = async (ctx): Promise<StepResult> => {
   const preview = previewVersion({
     mode: stateString(job, 'releaseMode') as ReleaseMode,
     pubspecText,
+    versionFile: versionFileOf(job),
     versionBranchPrefix: repo.versionBranchPrefix,
     tagFormat: repo.tagFormat,
     override: typeof override === 'string' ? override : null,
@@ -313,7 +372,12 @@ const computeVersion: StepHandler = async (ctx): Promise<StepResult> => {
   return {
     output: plan,
     state: plan,
-    job: { version: preview.newVersion, prevVersion: preview.current, branch: preview.branch },
+    job: {
+      version: preview.newVersion,
+      prevVersion: preview.current,
+      // Direct: the commit goes on the base branch itself.
+      branch: isDirectFlow(job) ? repo.baseBranch : preview.branch,
+    },
   };
 };
 
@@ -388,8 +452,8 @@ const bumpPubspec: StepHandler = async (ctx): Promise<StepResult> => {
   const next = stateString(job, 'newVersion');
   if (ctx.dryRun) {
     // Proves the replacement would work on today's file; nothing is written.
-    bumpPubspecText(await basePubspecFromGitlab(ctx), current, next);
-    ctx.log(`dry-run: would write ${next} to ${PUBSPEC}`);
+    bumpVersionText(versionFileOf(job), await basePubspecFromGitlab(ctx), current, next);
+    ctx.log(`dry-run: would write ${next} to ${versionFileOf(job)}`);
     return { output: { dryRun: true } };
   }
   await assertOnVersionBranch(ctx);
@@ -397,21 +461,22 @@ const bumpPubspec: StepHandler = async (ctx): Promise<StepResult> => {
     throw new ReleaseError('clone_state_mismatch', 'The version branch is not at the synced base');
   }
   // Restored first: an earlier run may have died mid-write. What comes out is then always the same.
-  await ctx.git(['checkout', '--', PUBSPEC]);
+  const file = versionFileOf(job);
+  await ctx.git(['checkout', '--', file]);
   const path = await pubspecPath(ctx);
   const text = await readFile(path, 'utf8');
-  if (readPubspecVersion(text) !== current) {
-    throw new ReleaseError('clone_state_mismatch', `${PUBSPEC} no longer has version ${current}`);
+  if (readVersionText(file, text) !== current) {
+    throw new ReleaseError('clone_state_mismatch', `${file} no longer has version ${current}`);
   }
-  await writeFile(path, bumpPubspecText(text, current, next));
-  const actual = readPubspecVersion(await readFile(path, 'utf8'));
+  await writeFile(path, bumpVersionText(file, text, current, next));
+  const actual = readVersionText(file, await readFile(path, 'utf8'));
   if (actual !== next) {
     throw new ReleaseError(
       'pubspec_verify_failed',
       `Version verification failed. Expected ${next}, actual ${actual ?? '(none)'}.`,
     );
   }
-  ctx.log(`${PUBSPEC} now has version ${next}`);
+  ctx.log(`${file} now has version ${next}`);
   return { output: { version: next } };
 };
 
@@ -437,15 +502,16 @@ const commit: StepHandler = async (ctx): Promise<StepResult> => {
   const identity = requireCommitIdentity(repo);
   const status = await ctx.git(['status', '--porcelain']);
   const changed = status.stdout.split('\n').filter((l) => l !== '');
-  if (changed.length !== 1 || changed[0]?.slice(3) !== PUBSPEC) {
+  const file = versionFileOf(job);
+  if (changed.length !== 1 || changed[0]?.slice(3) !== file) {
     throw new ReleaseError(
       'clone_state_mismatch',
-      `Expected only ${PUBSPEC} to have changed in the clone`,
+      `Expected only ${file} to have changed in the clone`,
     );
   }
   await ctx.git(['config', '--local', 'user.name', identity.name]);
   await ctx.git(['config', '--local', 'user.email', identity.email]);
-  await ctx.git(['add', '--', PUBSPEC]);
+  await ctx.git(['add', '--', file]);
   await ctx.git(['commit', '-m', message]);
   const sha = await rev(ctx, 'HEAD');
   if (!sha) throw new ReleaseError('commit_failed', 'The commit could not be read back');
@@ -455,6 +521,7 @@ const commit: StepHandler = async (ctx): Promise<StepResult> => {
 
 const push: StepHandler = async (ctx): Promise<StepResult> => {
   const { job, repo } = ctx;
+  if (isDirectFlow(job)) return pushDirect(ctx);
   const branch = versionBranch(job);
   const targetId = `${repo.id}:${branch}`;
   if (ctx.dryRun) {
@@ -493,6 +560,69 @@ const push: StepHandler = async (ctx): Promise<StepResult> => {
   ctx.log(`Pushed ${branch} (${sha})`);
   return { output: { sha } };
 };
+
+/**
+ * Direct: the version commit on top of the synced base, pushed to the base branch as a fast-forward. Never forced. A
+ * protected branch refuses it; the error says so, and the page offers the MR flow instead.
+ */
+async function pushDirect(ctx: StepContext): Promise<StepResult> {
+  const { job, repo } = ctx;
+  const branch = repo.baseBranch;
+  const targetId = `${repo.id}:${branch}`;
+  if (ctx.dryRun) {
+    await ctx.write({
+      action: 'release.push',
+      targetType: 'branch',
+      targetId,
+      after: { branch, direct: true },
+      run: () => Promise.resolve(),
+    });
+    ctx.log(`dry-run: would push the version commit straight to ${branch}`);
+    return { output: { dryRun: true } };
+  }
+  await assertOnVersionBranch(ctx);
+  const sha = stateString(job, 'commitSha');
+  if ((await rev(ctx, 'HEAD')) !== sha) {
+    throw new ReleaseError('clone_state_mismatch', 'HEAD is not the release commit');
+  }
+  const onOrigin = await remoteSha(ctx, branch);
+  if (onOrigin === sha) {
+    ctx.log(`Already on origin (${sha})`);
+    return { output: { sha, reused: true }, state: { releaseHead: sha } };
+  }
+  if (onOrigin !== stateString(job, 'baseHead')) {
+    throw new ReleaseError(
+      'remote_branch_diverged',
+      `${branch} moved on origin since it was synced (now ${onOrigin ?? 'gone'}). Start again to build on the new head.`,
+    );
+  }
+  await ctx.write({
+    action: 'release.push',
+    targetType: 'branch',
+    targetId,
+    before: { sha: onOrigin },
+    after: { sha, direct: true },
+    run: async () => {
+      const r = await ctx.git(['push', 'origin', `HEAD:refs/heads/${branch}`], {
+        timeoutMs: NETWORK_TIMEOUT_MS,
+        allowFailure: true,
+      });
+      if (r.exitCode === 0) return r;
+      if (isProtectedRejection(r.stderr)) {
+        throw new ReleaseError(
+          'push_rejected_protected',
+          `${branch} is protected: GitLab refused the direct push. Use the merge request flow instead.`,
+        );
+      }
+      throw new ReleaseError(
+        'push_failed',
+        `Could not push to ${branch}: ${r.stderr.trim().slice(-500)}`,
+      );
+    },
+  });
+  ctx.log(`Pushed the version commit to ${branch} (${sha})`);
+  return { output: { sha }, state: { releaseHead: sha } };
+}
 
 /** An open MR from the branch that is the one this step would create, or null. Another one stops the run. */
 async function ownOpenMr(ctx: StepContext, branch: string): Promise<MrFields | null> {
@@ -721,7 +851,10 @@ const cleanup: StepHandler = async (ctx): Promise<StepResult> => {
   if (onBase.exitCode !== 0) await deleteLocal();
 
   // The tag goes on this commit, so it has to be the release. Beyond `vu`.
-  const onBaseVersion = readPubspecVersion(await readFile(await pubspecPath(ctx), 'utf8'));
+  const onBaseVersion = readVersionText(
+    versionFileOf(job),
+    await readFile(await pubspecPath(ctx), 'utf8'),
+  );
   if (onBaseVersion !== job.version) {
     throw new ReleaseError(
       'merge_not_on_base',

@@ -1,12 +1,17 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { ConfigStore } from '../../config/store';
 import { ActionError } from '../actionError';
 import type { SquashOptions, SquashResult, WsCommit } from '../cockpit/branchOps';
-import type { WsStatusView } from '@relay/shared';
+import {
+  parseFigmaUrl,
+  renameFigmaMention,
+  type FigmaLink,
+  type WsStatusView,
+} from '@relay/shared';
 import type { CockpitHost } from '../cockpit/host';
-import { testFixPrompt } from '../cockpit/threadPrompt';
+import { testFixPrompt, type FixFinding } from '../cockpit/threadPrompt';
 import type { WorkspaceService } from '../cockpit/workspaces';
 import type { TestBenchService } from './testBench';
 
@@ -31,10 +36,16 @@ export interface TestBenchFlowDeps {
   ) => Promise<{ workspaceId: string } | null>;
   sendToAgent: (
     workspaceId: string,
-    prompt: string,
-    opts: { returnTo?: string },
+    prompt: string | ((sessionId: string) => string),
+    opts: { returnTo?: string; sessionId?: string | undefined },
   ) => Promise<{ sessionId: string }>;
+  /** Throws unless the Figma bridge is up with every file open: findings' Figma nodes are read only through it. */
+  figmaReady?: (fileKeys: readonly string[]) => Promise<void>;
+  /** Gives a session labelled Figma nodes; returns each given label mapped to the one the session uses. */
+  addFigma?: (sessionId: string, links: readonly FigmaLink[]) => Map<string, string>;
   hasOpenMr: (repoId: string, branch: string) => boolean;
+  /** Open MRs stacked on a branch (`!12 (branch)`), named in the fix prompt so the agent leaves them alone. */
+  stackedChildren?: (repoId: string, branch: string) => string[];
   /** Called after a screenshot was saved for the agent (storage cleanup bookkeeping). */
   onAttachment?: (a: { group: string; workspaceId: string; findingId: string }) => void;
 }
@@ -97,6 +108,8 @@ export class TestBenchFlow {
     repoId: string,
     branch: string,
     findingIds?: string[],
+    /** Send them to this session (the Cockpit chat they were logged from) when it runs on the branch's workspace. */
+    sessionId?: string,
   ): Promise<{ workspaceId: string; sessionId: string; findings: number; returnTo: string }> {
     const st = await this.d.bench.state(repoId, branch);
     if (!st.card) throw new ActionError(404, 'no_card', 'No Notion card has this Branch formula.');
@@ -134,25 +147,82 @@ export class TestBenchFlow {
         /* the finding text is still enough to start */
       }
     }
-    const prompt = testFixPrompt({
-      card: { title: st.card.title, url: st.card.url },
-      branch,
-      mrOpen: this.d.hasOpenMr(repoId, branch),
-      findings: pick.map((f) => ({
-        id: f.id,
-        title: f.title,
-        severity: f.severity,
-        acText: f.acKey ? (ac.get(f.acKey) ?? null) : null,
-        steps: f.steps,
-        expected: f.expected,
-        actual: f.actual,
-        screenshotPath: shots.get(f.id) ?? null,
-      })),
-    });
+    // Images the tester attached: same group as the screenshot, so storage cleanup treats them alike.
+    const images = new Map<string, string[]>();
+    const marked = new Map<string, NonNullable<FixFinding['markedImages']>[number][]>();
+    for (const f of pick) {
+      const group = createHash('sha256').update(f.id).digest('hex').slice(0, 16);
+      const copy = async (path: string): Promise<string> => {
+        const data = await readFile(path);
+        return (
+          await this.d.host.wsSaveAttachment(ref, group, basename(path), data.toString('base64'))
+        ).path;
+      };
+      for (const file of this.d.bench.findingImageFiles(f)) {
+        try {
+          const saved = await copy(file.path);
+          images.set(f.id, [...(images.get(f.id) ?? []), saved]);
+          if (!file.marked) continue;
+          // Its marked copy goes along, and the legend names both: the marks are the tester's pointers.
+          const savedMarked = await copy(file.marked.path);
+          images.set(f.id, [...(images.get(f.id) ?? []), savedMarked]);
+          marked.set(f.id, [
+            ...(marked.get(f.id) ?? []),
+            { image: saved, marked: savedMarked, marks: file.marked.marks, size: file.marked.size },
+          ]);
+        } catch {
+          /* a missing image does not stop the fix */
+        }
+      }
+      if (images.has(f.id) && !shots.has(f.id)) {
+        this.d.onAttachment?.({ group, workspaceId: ws.workspaceId, findingId: f.id });
+      }
+    }
+    // Figma is read through the bridge only: checked before a session is started or picked.
+    const figmaKeys = pick.flatMap((f) =>
+      f.figma.flatMap((l) => {
+        const p = parseFigmaUrl(l.url);
+        return p?.nodeId ? [p.fileKey] : [];
+      }),
+    );
+    if (figmaKeys.length > 0) await this.d.figmaReady?.([...new Set(figmaKeys)]);
+    const card = { title: st.card.title, url: st.card.url };
+    const prompt = (sessionId: string): string =>
+      testFixPrompt({
+        card,
+        branch,
+        mrOpen: this.d.hasOpenMr(repoId, branch),
+        stackedChildren: this.d.stackedChildren?.(repoId, branch) ?? [],
+        findings: pick.map((f) => {
+          // Each finding's labels join the session's; a label another node holds there gets a suffix.
+          const renamed = this.d.addFigma?.(sessionId, f.figma) ?? new Map<string, string>();
+          const re = (t: string): string =>
+            [...renamed].reduce((acc, [from, to]) => renameFigmaMention(acc, from, to), t);
+          return {
+            id: f.id,
+            title: re(f.title),
+            severity: f.severity,
+            acText: f.acKey ? (ac.get(f.acKey) ?? null) : null,
+            description: re(f.description),
+            steps: re(f.steps),
+            expected: re(f.expected),
+            actual: re(f.actual),
+            screenshotPath: shots.get(f.id) ?? null,
+            imagePaths: images.get(f.id) ?? [],
+            markedImages: marked.get(f.id) ?? [],
+            figmaLabels: f.figma.map((l) => renamed.get(l.label) ?? l.label),
+          };
+        }),
+      });
     const returnTo = `/test-bench/${repoId}?branch=${encodeURIComponent(branch)}`;
-    const { sessionId } = await this.d.sendToAgent(ws.workspaceId, prompt, { returnTo });
+    const sent = await this.d.sendToAgent(ws.workspaceId, prompt, { returnTo, sessionId });
     for (const f of pick) this.d.bench.setFindingStatus(f.id, 'fixing');
-    return { workspaceId: ws.workspaceId, sessionId, findings: pick.length, returnTo };
+    return {
+      workspaceId: ws.workspaceId,
+      sessionId: sent.sessionId,
+      findings: pick.length,
+      returnTo,
+    };
   }
 
   /**
@@ -176,6 +246,8 @@ export class TestBenchFlow {
     const on = await this.workspaceOn(repoId, branch);
     // No workspace has the branch: it was pushed from elsewhere, nothing to squash here.
     if (!on) return null;
+    // The squash drops the `Test-Finding` trailers: land the fixes they name first, while the commits still have them.
+    await this.d.bench.state(repoId, branch).catch(() => null);
     const r = await this.d.host.wsSquashForMr(
       this.d.workspaces.ref(on.id),
       branch,

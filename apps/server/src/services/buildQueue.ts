@@ -1,9 +1,12 @@
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
+  BUILD_FIX_LIMITS,
   BuildResultSchema,
+  type BuildAiFixed,
+  type BuildFileEdit,
   isSafeBranchName,
-  type PreviewMr,
+  type PreviewItem,
   type BuildArtifact,
   type BuildMode,
   type BuildResult,
@@ -17,6 +20,15 @@ import type { ConfigStore } from '../config/store';
 import type { EventBus } from '../sync/eventBus';
 import type { Logger } from '../util/logger';
 import { ActionError } from './actionError';
+import {
+  aiAssistOf,
+  applyEdits,
+  CONFLICT_FILE_MAX_BYTES,
+  hasConflictMarkers,
+  insideRoot,
+  type AiAssist,
+  type BuildAiFixer,
+} from './buildAiApply';
 import type { CloneManager } from './cloneManager';
 import {
   artifactFileName,
@@ -33,6 +45,8 @@ import {
 import { GitExecError, type GitExec } from './gitExec';
 import { bumpPubspecText, computeVersion, readPubspecVersion } from './versionCalc';
 import { BUILD_STEP, LOG_MAX_CHARS, type JobStore } from './jobStore';
+import type { Notifier } from './notifier';
+import { buildFinishedCandidate } from './notificationRules';
 
 /**
  * One build at a time across all repos, first in first out, with a whole-job timeout and a cancel that kills the
@@ -72,6 +86,10 @@ export interface BuildQueueDeps {
   /** Where the values of `passEnv` come from. Default `process.env`. */
   env?: NodeJS.ProcessEnv;
   now?: () => number;
+  /** "Fix with AI & retry" on a QA preview. Absent = a conflict fails the build, as before. */
+  aiFix?: BuildAiFixer;
+  /** Says when a standalone build ends (`buildFinished`); absent = no notice. */
+  notifier?: Pick<Notifier, 'notifyCockpit'>;
 }
 
 export interface EnqueueBuildInput {
@@ -88,10 +106,28 @@ export interface EnqueueBuildInput {
   /** The QA message's `{changes}`, noted before a version bump emptied the pending list. */
   qaChanges?: readonly QaChange[];
   /**
-   * QA preview: these open MRs are merged, in this order, into the synced clone, and pubspec gets the next staging version.
+   * QA preview: these open MRs and branches are merged, in this order, into the synced clone, and pubspec gets the next
+   * staging version.
    * All local: nothing is committed, pushed or tagged, and the next sync puts the clone back. Staging, standalone only.
    */
-  integration?: readonly PreviewMr[];
+  integration?: readonly PreviewItem[];
+  /**
+   * Build another branch than the repo's base (Promote: pre-prod or prod right after its MR merged). The clone is synced
+   * to `origin/<ref>`; the next ordinary build syncs it back to base. Standalone builds only.
+   */
+  ref?: string;
+  /** The commit Relay read as the ref's head when the build was asked for; noted when the branch moved on since. */
+  expectSha?: string;
+  /**
+   * QA preview only, "Fix with AI & retry": AI resolves merge conflicts and applies `edits` after the merges, all in
+   * the local clone. The job records what changed as `state.aiFixed`; the failed job it retries is `fromJobId`.
+   */
+  aiAssist?: AiAssist & { fromJobId: string };
+  /**
+   * "Approve & verify" a quick fix: these edits are applied to the synced clone before the build, locally. The job
+   * records the base commit and the patched files, so a passing build can become a branch and an MR as verified.
+   */
+  verifyPatch?: { edits: BuildFileEdit[]; fromJobId: string };
 }
 
 /** One line of the QA message: a card and its Notion link, when it has one. */
@@ -117,19 +153,26 @@ interface Run {
   markFinished: () => void;
 }
 
-function integrationOf(job: Job): PreviewMr[] {
+function integrationOf(job: Job): PreviewItem[] {
   const raw = job.state.integration;
   if (!Array.isArray(raw)) return [];
   return raw.flatMap((m) => {
     const o = m as Record<string, Json> | null;
-    return o &&
-      typeof o.iid === 'number' &&
-      typeof o.branch === 'string' &&
-      isSafeBranchName(o.branch)
-      ? [{ iid: o.iid, branch: o.branch, title: typeof o.title === 'string' ? o.title : '' }]
+    return o && typeof o.branch === 'string' && isSafeBranchName(o.branch)
+      ? [
+          {
+            iid: typeof o.iid === 'number' ? o.iid : null,
+            branch: o.branch,
+            title: typeof o.title === 'string' ? o.title : '',
+          },
+        ]
       : [];
   });
 }
+
+/** `!12 feat/x` for an MR, `feat/x` for a plain branch: how the log and the errors name a preview item. */
+export const previewItemLabel = (m: Pick<PreviewItem, 'iid' | 'branch'>): string =>
+  m.iid === null ? m.branch : `!${m.iid} ${m.branch}`;
 
 function buildModeOf(mode: JobMode, buildMode: BuildMode | undefined): BuildMode {
   if (mode !== 'custom') {
@@ -171,6 +214,23 @@ export class BuildQueue {
     const ids = this.d.jobs.failInterruptedBuilds(INTERRUPTED_MESSAGE);
     for (const id of ids) this.emitJob(id);
     return ids.length;
+  }
+
+  /**
+   * QA preview fallback when GitLab cannot list branches: the bot clone's origin branches as of its last fetch, not yet
+   * merged into `origin/<base>`, as `git branch -r --format` lines. Null: no clone yet.
+   */
+  async originBranchLines(repoId: string, baseBranch: string): Promise<string | null> {
+    if (!isSafeBranchName(baseBranch)) return null;
+    if (await hasNoClone(this.d.git.clonePath(repoId))) return null;
+    const out = await this.d.git.run(repoId, 'git', [
+      'branch',
+      '-r',
+      '--no-merged',
+      `origin/${baseBranch}`,
+      '--format=%(refname:lstrip=3)%09%(committerdate:unix)',
+    ]);
+    return out.stdout;
   }
 
   /** What a build would use now, from the clone as it is. Null flavor: ask the user. Null result: no clone yet. */
@@ -215,13 +275,52 @@ export class BuildQueue {
         input.integration.length === 0 ||
         !input.integration.every((m) => isSafeBranchName(m.branch))
       ) {
-        throw new BuildError('invalid_integration', 'The MR list cannot be used', undefined, 422);
+        throw new BuildError(
+          'invalid_integration',
+          'The list of MRs and branches cannot be used',
+          undefined,
+          422,
+        );
       }
     }
     const state: Record<string, Json> = { buildMode };
     if (input.integration) state.integration = input.integration.map((m) => ({ ...m }));
     if (requested !== null) state.requestedFlavor = requested;
+    if (input.aiAssist) {
+      if (!input.integration) {
+        throw new BuildError('invalid_build_mode', 'AI fixes are for QA previews', undefined, 422);
+      }
+      state.aiAssist = {
+        conflicts: input.aiAssist.conflicts,
+        edits: input.aiAssist.edits.map((e) => ({ ...e })),
+      };
+      state.aiRetryOf = input.aiAssist.fromJobId;
+    }
+    if (input.verifyPatch) {
+      if (input.integration || input.parentJobId || input.verifyPatch.edits.length === 0) {
+        throw new BuildError(
+          'invalid_build_mode',
+          'A fix is verified on a standalone build',
+          undefined,
+          422,
+        );
+      }
+      state.verifyPatch = input.verifyPatch.edits.map((e) => ({ ...e }));
+      state.verifyOf = input.verifyPatch.fromJobId;
+    }
     if (input.qaChanges) state.qaChanges = [...input.qaChanges];
+    if (input.ref) {
+      if (!isSafeBranchName(input.ref) || input.parentJobId || input.integration) {
+        throw new BuildError(
+          'invalid_build_ref',
+          'This branch cannot be built here',
+          undefined,
+          422,
+        );
+      }
+      state.ref = input.ref;
+      if (input.expectSha) state.expectSha = input.expectSha;
+    }
     const job = this.d.jobs.createBuild({
       repoId: input.repoId,
       mode: input.mode,
@@ -248,6 +347,7 @@ export class BuildQueue {
       this.waiting.splice(at, 1);
       this.d.jobs.cancel(jobId, 'Cancelled', null);
       this.end(run);
+      this.notifyFinished(jobId);
     } else if (!run.abort.signal.aborted) {
       this.note(run, 'Cancel requested');
       run.abort.abort();
@@ -283,6 +383,11 @@ export class BuildQueue {
     return job?.kind === 'build' ? job : null;
   }
 
+  /** Merged into the build's `state` (Analyze with AI keeps its answers there). */
+  mergeState(jobId: string, patch: Record<string, Json>): void {
+    this.d.jobs.mergeState(jobId, patch);
+  }
+
   /** Newest first. */
   list(limit: number): Job[] {
     return this.d.jobs.listBuilds(limit);
@@ -291,6 +396,11 @@ export class BuildQueue {
   /** Where artifacts are kept: `<apksDir>/<repo>/<fileName>`. */
   get apksDir(): string {
     return this.d.apksDir;
+  }
+
+  /** The repo's bot clone, as the last build left it (read-only use: Analyze with AI reads code from it). */
+  clonePath(repoId: string): string {
+    return this.d.git.clonePath(repoId);
   }
 
   /**
@@ -406,6 +516,7 @@ export class BuildQueue {
         this.end(run);
         this.current = null;
         this.emitJob(jobId);
+        this.notifyFinished(jobId);
         this.pump();
       });
   }
@@ -489,16 +600,60 @@ export class BuildQueue {
       };
     }
 
+    let baseHead: string | null = null;
     if (!dryRun && job.parentJobId === null) {
-      this.note(run, `Syncing the bot clone of ${repo.id} to ${repo.baseBranch}`);
+      const ref = typeof job.state.ref === 'string' ? job.state.ref : null;
+      this.note(run, `Syncing the bot clone of ${repo.id} to ${ref ?? repo.baseBranch}`);
       await this.d.clones.ensureClone(repo, { signal });
-      await this.d.clones.sync(repo, { signal });
+      const synced = await this.d.clones.sync(ref ? { ...repo, baseBranch: ref } : repo, {
+        signal,
+      });
+      baseHead = synced.head;
+      const expect = typeof job.state.expectSha === 'string' ? job.state.expectSha : null;
+      if (ref) {
+        this.note(
+          run,
+          expect && !synced.head.startsWith(expect) && !expect.startsWith(synced.head)
+            ? `${ref} moved on since it was read: building its newest commit ${synced.head.slice(0, 8)}`
+            : `Building ${ref} at ${synced.head.slice(0, 8)}`,
+        );
+      }
     }
     this.throwIfStopped(run);
 
     const integration = integrationOf(job);
-    if (integration.length > 0) await this.integrate(run, repo.id, clonePath, integration, dryRun);
+    if (integration.length > 0) {
+      await this.integrate(
+        run,
+        repo.id,
+        clonePath,
+        integration,
+        dryRun,
+        aiAssistOf(job.state.aiAssist),
+      );
+    }
     this.throwIfStopped(run);
+
+    const verify = aiAssistOf({ edits: job.state.verifyPatch })?.edits ?? [];
+    if (verify.length > 0) {
+      if (dryRun) {
+        this.note(
+          run,
+          `Dry run: would apply the fix to ${new Set(verify.map((e) => e.path)).size} file(s)`,
+        );
+      } else {
+        const changed = await applyEdits(clonePath, verify);
+        this.d.jobs.mergeState(run.jobId, {
+          verifyBaseSha: baseHead,
+          patchedFiles: changed.map((f) => ({
+            path: f.path,
+            content: f.after,
+            isNew: f.before === null,
+          })),
+        });
+        this.note(run, `Fix applied locally to ${changed.map((f) => f.path).join(', ')}`);
+      }
+    }
 
     const detection = decideFlavor({
       buildMode,
@@ -557,19 +712,23 @@ export class BuildQueue {
   }
 
   /**
-   * QA preview: merge each MR's branch (already fetched by the sync) with `--no-ff`, then bump pubspec's version as a
+   * QA preview: merge each item's branch (already fetched by the sync) with `--no-ff`, then bump pubspec's version as a
    * staging release would. On a conflict the merge is aborted and the build fails: a partial preview would mislead QA.
    */
   private async integrate(
     run: Run,
     repoId: string,
     clonePath: string,
-    mrs: readonly PreviewMr[],
+    mrs: readonly PreviewItem[],
     dryRun: boolean,
+    assist: AiAssist | null = null,
   ): Promise<void> {
     const { signal } = run.abort;
+    const fixed: BuildAiFixed['files'] = [];
     if (dryRun) {
-      for (const m of mrs) this.note(run, `Dry run: would merge !${m.iid} ${m.branch}`);
+      for (const m of mrs) this.note(run, `Dry run: would merge ${previewItemLabel(m)}`);
+      if (assist?.edits.length)
+        this.note(run, `Dry run: would apply ${assist.edits.length} AI edit(s)`);
       this.note(run, 'Dry run: would bump the staging version in pubspec.yaml (local only)');
       return;
     }
@@ -577,16 +736,16 @@ export class BuildQueue {
       this.d.git.run(repoId, 'git', args, { signal, allowFailure });
     await git(['config', '--local', 'user.name', 'relay']);
     await git(['config', '--local', 'user.email', 'relay@localhost']);
-    for (const m of mrs) {
+    for (const [at, m] of mrs.entries()) {
       const ref = `origin/${m.branch}`;
       const exists = await git(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], true);
       if (exists.exitCode !== 0) {
         throw new BuildError(
           'integration_branch_missing',
-          `!${m.iid} ${m.branch} is not on origin any more. Refresh the list and pick again.`,
+          `${previewItemLabel(m)} is not on origin any more. Refresh the list and pick again.`,
         );
       }
-      this.note(run, `Merging !${m.iid} ${m.branch}`);
+      this.note(run, `Merging ${previewItemLabel(m)}`);
       const merged = await git(['merge', '--no-ff', '--no-edit', ref], true);
       if (merged.exitCode !== 0) {
         const status = await git(['status', '--porcelain'], true);
@@ -594,15 +753,44 @@ export class BuildQueue {
           .split('\n')
           .filter((l) => /^(UU|AA|DD|AU|UA|DU|UD) /.test(l))
           .map((l) => l.slice(3));
+        const unresolvable = status.stdout.split('\n').some((l) => /^(DD|AU|UA|DU|UD) /.test(l));
+        if (assist?.conflicts && this.d.aiFix && files.length > 0 && !unresolvable) {
+          const why = await this.resolveWithAi(
+            run,
+            clonePath,
+            files,
+            m,
+            mrs.slice(0, at),
+            fixed,
+          ).then(
+            () => null,
+            (e: unknown) => (e as Error).message,
+          );
+          if (why === null) {
+            for (const f of files) await git(['add', '--', f]);
+            await git(['commit', '--no-edit', '--no-verify']);
+            this.note(run, `AI resolved ${previewItemLabel(m)}: ${files.join(', ')}`);
+            continue;
+          }
+          this.note(run, `AI could not resolve ${previewItemLabel(m)}: ${why}`);
+        }
         await git(['merge', '--abort'], true);
         throw new BuildError(
           'integration_conflict',
-          `!${m.iid} ${m.branch} conflicts with the base and the MRs before it` +
+          `${previewItemLabel(m)} conflicts with the base and the items before it` +
             (files.length > 0 ? `: ${files.slice(0, 10).join(', ')}` : '') +
             '. Nothing was built.',
         );
       }
     }
+    if (assist && assist.edits.length > 0) {
+      const changed = await applyEdits(clonePath, assist.edits);
+      for (const f of changed) {
+        fixed.push({ path: f.path, iid: null, note: 'AI fix for the failed build' });
+        this.note(run, `AI fix applied to ${f.path}`);
+      }
+    }
+    if (fixed.length > 0) this.d.jobs.mergeState(run.jobId, { aiFixed: { files: fixed } });
     const path = join(clonePath, 'pubspec.yaml');
     const text = await readFile(path, 'utf8').catch(() => {
       throw new BuildError('pubspec_missing', 'Cannot read pubspec.yaml in the clone');
@@ -613,7 +801,43 @@ export class BuildQueue {
     }
     const plan = computeVersion({ mode: 'staging', current });
     await writeFile(path, bumpPubspecText(text, current, plan.newVersion));
-    this.note(run, `Merged ${mrs.length} MR(s). Local version ${current} -> ${plan.newVersion}`);
+    this.note(
+      run,
+      `Merged ${mrs.length} MR(s)/branch(es). Local version ${current} -> ${plan.newVersion}`,
+    );
+  }
+
+  /** Each conflicted file through the AI, written back only when no markers are left. Throws on the first failure. */
+  private async resolveWithAi(
+    run: Run,
+    clonePath: string,
+    files: readonly string[],
+    mr: PreviewItem,
+    before: readonly PreviewItem[],
+    fixed: BuildAiFixed['files'],
+  ): Promise<void> {
+    const fixer = this.d.aiFix!;
+    if (files.length > BUILD_FIX_LIMITS.conflictFiles) {
+      throw new Error(`${files.length} files conflict, more than AI resolves at once`);
+    }
+    for (const path of files) {
+      this.throwIfStopped(run);
+      const full = insideRoot(clonePath, path);
+      if (!full) throw new Error(`cannot read ${path}`);
+      const content = await readFile(full, 'utf8');
+      if (content.length > CONFLICT_FILE_MAX_BYTES) throw new Error(`${path} is too large`);
+      if (!hasConflictMarkers(content)) throw new Error(`${path} has no conflict markers`);
+      this.note(run, `AI is resolving ${path}`);
+      const out = await fixer.resolveConflict({ path, content, mr, before });
+      if (hasConflictMarkers(out.content)) throw new Error(`${path} still has conflict markers`);
+      await writeFile(full, out.content);
+      fixed.push({
+        path,
+        iid: mr.iid,
+        note: out.note.slice(0, 300),
+        ...(out.generatedBy ? { generatedBy: out.generatedBy } : {}),
+      });
+    }
   }
 
   /** Checked again at its turn: creation refused other releases, but the parent may have ended while this waited. */
@@ -710,6 +934,27 @@ export class BuildQueue {
     for (const listener of [...run.listeners]) listener({ kind: 'end' });
     run.listeners.clear();
     run.markFinished();
+  }
+
+  /** A standalone build that ended: one notice (a release's own builds are reported by the release). */
+  private notifyFinished(jobId: string): void {
+    const job = this.d.jobs.get(jobId);
+    if (!this.d.notifier || !job || job.parentJobId) return;
+    if (job.status !== 'succeeded' && job.status !== 'failed' && job.status !== 'cancelled') return;
+    try {
+      this.d.notifier.notifyCockpit(
+        buildFinishedCandidate({
+          jobId,
+          repoId: job.repoId,
+          repoName: this.d.config.getRepoPublic(job.repoId)?.name ?? job.repoId,
+          what: job.flavor ?? job.mode,
+          status: job.status,
+          error: job.error,
+        }),
+      );
+    } catch (e) {
+      this.d.log.warn({ jobId, err: (e as Error).name }, 'build notice failed');
+    }
   }
 
   private emitJob(jobId: string): void {

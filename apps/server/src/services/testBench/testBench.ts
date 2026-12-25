@@ -8,14 +8,23 @@ import type {
   Card,
   CardBody,
   Finding,
+  FindingImage,
   FindingInput,
   FindingPatch,
   FindingStatus,
+  KeepImage,
+  Mark,
   OpenBench,
   TestBenchState,
   TestRun,
 } from '@relay/shared';
-import { TEST_FINDING_TRAILER } from '@relay/shared';
+import {
+  FINDING_IMAGES_MAX,
+  FigmaLinkSchema,
+  FindingImageSchema,
+  TEST_FINDING_TRAILER,
+  type FigmaLink,
+} from '@relay/shared';
 import type { ConfigStore } from '../../config/store';
 import type { AppDb } from '../../db';
 import {
@@ -30,6 +39,7 @@ import type { EventBus } from '../../sync/eventBus';
 import { ActionError } from '../actionError';
 import { NotionApiError, type NotionService } from '../notionService';
 import { parseBody, parseFigmaUrl, type ParsedBody } from './body';
+import type { FindingImageStore } from './findingImages';
 
 /**
  * Test Bench service. Owns the card body cache, the AC / regression ticks, the findings and
@@ -50,15 +60,16 @@ export interface TestBenchDeps {
   /** HEAD of the branch: a workspace's checkout first, else the last pushed sha. */
   headOf: (repoId: string, branch: string) => Promise<string | null>;
   /** Commits of the branch with their trailers (local ones included), or null when no workspace has it. */
-  localCommits?: (
-    repoId: string,
-    branch: string,
-  ) => Promise<{ sha: string; trailers: Record<string, string[]> }[] | null>;
+  localCommits?: (repoId: string, branch: string) => Promise<LocalCommit[] | null>;
   bus?: EventBus;
+  /** Where finding images live. Unset: images are refused. */
+  images?: FindingImageStore;
   now?: () => number;
 }
 
 const FINDING_TARGET = 'finding:';
+
+type LocalCommit = { sha: string; subject: string; trailers: Record<string, string[]> };
 const AC_TARGET = 'ac:';
 
 export class TestBenchService {
@@ -221,8 +232,12 @@ export class TestBenchService {
         if (row) body = this.toBody(row);
       }
     }
+    const commits =
+      card && this.d.localCommits
+        ? await this.d.localCommits(repoId, branch).catch(() => null)
+        : null;
     if (card) {
-      await this.landFixes(card.id, repoId, branch);
+      this.landFixes(card.id, commits);
       this.rememberOpened(repoId, branch, card);
     }
     const checks = card ? this.checksOf(card.id) : [];
@@ -240,6 +255,7 @@ export class TestBenchService {
       repoId,
       branch,
       headSha,
+      headSubject: (headSha && commits?.find((c) => c.sha === headSha)?.subject) || null,
       card: card ? { id: card.id, title: card.title, url: card.url ?? null } : null,
       body,
       bodyError: card ? bodyError : 'No Notion card has this Branch formula.',
@@ -327,24 +343,26 @@ export class TestBenchService {
 
   /**
    * A commit carrying `Test-Finding: <id>` moves that finding from open/fixing to "fixed, retest". Read from the
-   * workspace's git log, so local fixups count before they are pushed.
+   * workspace's git log, so local fixups count before they are pushed. A finding reopened by a failed retest only
+   * counts commits newer than the fix it already had, or the old fix would close it again at once.
    */
-  private async landFixes(cardId: string, repoId: string, branch: string): Promise<void> {
+  private landFixes(cardId: string, commits: LocalCommit[] | null): void {
+    if (!commits) return;
     const waiting = this.findingsOf(cardId).filter(
       (f) => f.status === 'open' || f.status === 'fixing',
     );
-    if (!waiting.length || !this.d.localCommits) return;
-    const commits = await this.d.localCommits(repoId, branch).catch(() => null);
-    if (!commits) return;
-    const fixedBy = new Map<string, string>();
-    // Oldest first, so the first commit that names a finding is recorded.
-    for (const c of [...commits].reverse()) {
-      for (const id of c.trailers[TEST_FINDING_TRAILER] ?? [])
-        if (!fixedBy.has(id)) fixedBy.set(id, c.sha);
-    }
     for (const f of waiting) {
-      const sha = fixedBy.get(f.id);
-      if (sha) this.setFindingStatus(f.id, 'fixed', sha);
+      // Newest first: the commits after the recorded fix. Recorded fix not in the log (rewritten): none count.
+      const end = f.fixCommitSha
+        ? commits.findIndex((c) => c.sha === f.fixCommitSha)
+        : commits.length;
+      if (end <= 0) continue;
+      // Oldest first, so the first commit that names the finding is recorded.
+      const fix = commits
+        .slice(0, end)
+        .reverse()
+        .find((c) => (c.trailers[TEST_FINDING_TRAILER] ?? []).includes(f.id));
+      if (fix) this.setFindingStatus(f.id, 'fixed', fix.sha);
     }
   }
 
@@ -392,7 +410,7 @@ export class TestBenchService {
       .where(eq(testFindings.cardId, cardId))
       .orderBy(testFindings.createdAt)
       .all()
-      .map(toFinding);
+      .map((r) => this.toFinding(r));
   }
 
   latestRun(repoId: string, branch: string): TestRun | null {
@@ -456,11 +474,12 @@ export class TestBenchService {
       .values(row)
       .onConflictDoUpdate({ target: [acChecks.cardId, acChecks.target], set: row })
       .run();
-    // A regression check moves its finding: pass → verified, fail → open again.
-    if (input.target.startsWith(FINDING_TARGET)) {
-      const id = input.target.slice(FINDING_TARGET.length);
-      if (input.state === 'pass') this.setFindingStatus(id, 'verified');
-      else if (input.state === 'fail') this.setFindingStatus(id, 'open');
+    // A passed regression check verifies its finding, and the findings it followed up once all their follow-ups are
+    // closed. A failed one stays under the regression checks: the tester logs a follow-up for what is still wrong.
+    if (input.target.startsWith(FINDING_TARGET) && input.state === 'pass') {
+      const f = this.finding(input.target.slice(FINDING_TARGET.length));
+      this.setFindingStatus(f.id, 'verified');
+      this.closeSolvedAncestors(f.parentId);
     }
     this.changed(repoId, branch, row.runId ?? undefined);
     return { ...row, state: row.state, by: row.by };
@@ -471,7 +490,12 @@ export class TestBenchService {
   finding(id: string): Finding {
     const r = this.d.store.db.select().from(testFindings).where(eq(testFindings.id, id)).get();
     if (!r) throw new TestBenchError(404, 'finding_not_found');
-    return toFinding(r);
+    return this.toFinding(r);
+  }
+
+  /** The row as the API shows it: only the images still on disk. */
+  private toFinding(r: typeof testFindings.$inferSelect): Finding {
+    return toFinding(r, (img) => this.d.images?.exists(r.id, img) ?? false);
   }
 
   addFinding(
@@ -481,6 +505,16 @@ export class TestBenchService {
     opts: { source?: 'human' | 'ai'; screenshotPath?: string | null } = {},
   ): Finding {
     const card = this.requireCard(branch);
+    if (input.parentId) {
+      const parent = this.finding(input.parentId);
+      if (parent.cardId !== card.id || parent.status !== 'fixed') {
+        throw new TestBenchError(
+          422,
+          'parent_not_retestable',
+          'A follow-up needs a fixed finding waiting for its regression check.',
+        );
+      }
+    }
     const now = this.now();
     const row = {
       id: randomUUID(),
@@ -490,35 +524,179 @@ export class TestBenchService {
       title: input.title,
       severity: input.severity,
       acKey: input.acKey,
+      description: input.description,
       steps: input.steps,
       expected: input.expected,
       actual: input.actual,
       screenshotPath: opts.screenshotPath ?? null,
+      images: '[]',
+      figma: JSON.stringify(input.figma ?? []),
       source: opts.source ?? 'human',
       status: 'open',
       runId: this.openRunId(repoId, branch),
       fixCommitSha: null,
+      parentId: input.parentId ?? null,
+      originSession: input.originSession ?? null,
+      closeNote: '',
       createdAt: now,
       updatedAt: now,
     };
     this.d.store.db.insert(testFindings).values(row).run();
     this.changed(repoId, branch, row.runId ?? undefined);
-    return toFinding(row);
+    return this.toFinding(row);
   }
 
   updateFinding(id: string, patch: FindingPatch): Finding {
     const f = this.finding(id);
+    const { images: _add, keepImages: _keep, status, figma, ...fields } = patch;
+    if (status === 'fixed' && !f.fixCommitSha) {
+      throw new TestBenchError(422, 'no_fix_commit', 'No commit fixed this finding yet.');
+    }
     this.d.store.db
       .update(testFindings)
-      .set({ ...patch, updatedAt: this.now() })
+      .set({
+        ...fields,
+        ...(figma ? { figma: JSON.stringify(figma) } : {}),
+        ...(status && status !== 'fixed' ? { status } : {}),
+        // Back to work: the reason it was closed no longer holds.
+        ...(status === 'open' || status === 'fixed' ? { closeNote: fields.closeNote ?? '' } : {}),
+        updatedAt: this.now(),
+      })
       .where(eq(testFindings.id, id))
       .run();
+    // Back to the regression checks: through setFindingStatus, so the old Pass/Fail tick is cleared for a fresh retest.
+    if (status === 'fixed') this.setFindingStatus(id, 'fixed');
+    else this.changed(f.repoId, f.branch);
+    if (status && isClosed(status)) this.closeSolvedAncestors(f.parentId);
+    return this.finding(id);
+  }
+
+  /**
+   * Walks up from a follow-up's parent: a parent waiting for its retest (`fixed`) whose follow-ups are all closed
+   * is verified, then the same for its own parent. Its Fail tick stays: its own retest did fail, a follow-up solved it.
+   */
+  private closeSolvedAncestors(parentId: string | null): void {
+    const seen = new Set<string>();
+    let id = parentId;
+    while (id && !seen.has(id)) {
+      seen.add(id);
+      const parent = this.d.store.db
+        .select()
+        .from(testFindings)
+        .where(eq(testFindings.id, id))
+        .get();
+      if (!parent || parent.status !== 'fixed') return;
+      const followUps = this.d.store.db
+        .select({ status: testFindings.status })
+        .from(testFindings)
+        .where(eq(testFindings.parentId, parent.id))
+        .all();
+      if (followUps.length === 0 || !followUps.every((c) => isClosed(c.status as FindingStatus))) {
+        return;
+      }
+      this.d.store.db
+        .update(testFindings)
+        .set({ status: 'verified', updatedAt: this.now() })
+        .where(eq(testFindings.id, parent.id))
+        .run();
+      this.changed(parent.repoId, parent.branch);
+      id = parent.parentId;
+    }
+  }
+
+  /** Once at start: closes the parents left at `fixed` though every follow-up of theirs was already closed. */
+  closeStuckParents(): void {
+    const parents = new Set<string>();
+    for (const r of this.d.store.db
+      .select({ parentId: testFindings.parentId, status: testFindings.status })
+      .from(testFindings)
+      .all()) {
+      if (r.parentId && isClosed(r.status as FindingStatus)) parents.add(r.parentId);
+    }
+    for (const id of parents) this.closeSolvedAncestors(id);
+  }
+
+  /**
+   * Adds images to a finding and, when `keep` is given, deletes the attached ones not in it. New files are written
+   * before the row changes, so a refused upload leaves the finding as it was.
+   */
+  async setFindingImages(
+    id: string,
+    change: { add?: FindingInput['images']; keep?: readonly KeepImage[] | undefined },
+  ): Promise<Finding> {
+    const f = this.finding(id);
+    const add = change.add ?? [];
+    if (!add.length && !change.keep) return f;
+    const store = this.d.images;
+    if (!store) throw new ActionError(501, 'images_unavailable', 'Images cannot be saved here.');
+    const row = this.d.store.db.select().from(testFindings).where(eq(testFindings.id, id)).get();
+    const current = parseImages(row?.images);
+    // A kept image given with marks gets them (and its marked copy) replaced; its id alone keeps it as it is.
+    const keep =
+      change.keep &&
+      new Map(change.keep.map((k) => (typeof k === 'string' ? [k, null] : [k.id, k])));
+    const keptOld = keep ? current.filter((i) => keep.has(i.id)) : current;
+    if (keptOld.length + add.length > FINDING_IMAGES_MAX) {
+      throw new ActionError(
+        422,
+        'too_many_images',
+        `A finding holds at most ${FINDING_IMAGES_MAX} images.`,
+      );
+    }
+    const saved = await store.save(id, add);
+    const kept: FindingImage[] = [];
+    for (const img of keptOld) {
+      const k = keep?.get(img.id);
+      kept.push(k ? await store.setMarks(id, img, k) : img);
+    }
+    this.d.store.db
+      .update(testFindings)
+      .set({ images: JSON.stringify([...kept, ...saved]), updatedAt: this.now() })
+      .where(eq(testFindings.id, id))
+      .run();
+    await store.remove(
+      id,
+      current.filter((i) => !keptOld.includes(i)),
+    );
     this.changed(f.repoId, f.branch);
     return this.finding(id);
   }
 
+  /** One attached image, looked up by id in the row (the path never comes from the request). */
+  async findingImage(
+    id: string,
+    imageId: string,
+    marked = false,
+  ): Promise<{ data: Buffer; mime: string }> {
+    const f = this.finding(id);
+    const img = f.images.find((i) => i.id === imageId);
+    if (!img || !this.d.images || (marked && !img.marked))
+      throw new TestBenchError(404, 'image_not_found');
+    return {
+      data: await this.d.images.read(id, img, marked),
+      mime: marked ? img.marked! : img.mime,
+    };
+  }
+
+  /**
+   * Files of a finding's images on this machine (Fix with AI copies them into the workspace): each image, and after a
+   * marked one its marked copy, with the image's marks for the legend.
+   */
+  findingImageFiles(f: Finding): FindingImageFile[] {
+    const store = this.d.images;
+    if (!store) return [];
+    return f.images.map((img) => ({
+      name: img.name,
+      path: store.file(f.id, img),
+      ...(img.marked && img.marks?.length && img.size
+        ? { marked: { path: store.markedFile(f.id, img), marks: img.marks, size: img.size } }
+        : {}),
+    }));
+  }
+
   deleteFinding(id: string): void {
     const f = this.finding(id);
+    void this.d.images?.removeAll(id).catch(() => undefined);
     this.d.store.db.delete(testFindings).where(eq(testFindings.id, id)).run();
     this.d.store.db
       .delete(acChecks)
@@ -671,9 +849,57 @@ function bodyErrorText(e: unknown): string {
   return 'Could not read the card body.';
 }
 
-function toFinding(r: typeof testFindings.$inferSelect): Finding {
+/** The `figma` column: a JSON list of labelled links, read defensively like `images`. */
+function parseFigma(raw: string | undefined): FigmaLink[] {
+  try {
+    const v: unknown = JSON.parse(raw ?? '[]');
+    if (!Array.isArray(v)) return [];
+    return v.flatMap((x) => {
+      const p = FigmaLinkSchema.safeParse(x);
+      return p.success ? [p.data] : [];
+    });
+  } catch {
+    return [];
+  }
+}
+
+/** The `images` column: a JSON list, read defensively (a bad entry is dropped, never fatal). */
+function parseImages(raw: string | undefined): FindingImage[] {
+  try {
+    const v: unknown = JSON.parse(raw ?? '[]');
+    if (!Array.isArray(v)) return [];
+    return v.flatMap((x) => {
+      const p = FindingImageSchema.safeParse(x);
+      return p.success ? [p.data] : [];
+    });
+  } catch {
+    return [];
+  }
+}
+
+/** A finding image on disk, for Fix with AI. */
+export interface FindingImageFile {
+  name: string;
+  path: string;
+  marked?: { path: string; marks: Mark[]; size: { width: number; height: number } };
+}
+
+/** Closed for good: verified, or won't fix. */
+function isClosed(status: FindingStatus): boolean {
+  return status === 'verified' || status === 'wontfix';
+}
+
+function toFinding(
+  r: typeof testFindings.$inferSelect,
+  onDisk: (img: FindingImage) => boolean,
+): Finding {
+  const all = parseImages(r.images);
+  const images = all.filter(onDisk);
   return {
     ...r,
+    images,
+    imagesCleaned: images.length < all.length,
+    figma: parseFigma(r.figma),
     severity: r.severity as Finding['severity'],
     source: r.source as Finding['source'],
     status: r.status as FindingStatus,

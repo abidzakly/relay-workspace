@@ -40,14 +40,14 @@ export type AreaId = (typeof AREAS)[number];
 const AREA_RULES: [AreaId, RegExp][] = [
   ['changelog', /changelog/i],
   ['cockpit', /cockpit/i],
-  ['planning', /planning|perencanaan|kpi|meeting|calendar|kalender|attendance|absensi|sprint/i],
+  ['planning', /planning|perencanaan|kpi|meeting|calendar|kalender|sprint/i],
   ['board', /board|bulk start/i],
   ['testBench', /test bench/i],
   ['review', /review|merge request|\bmr\b|branch/i],
   ['ai', /\bai\b|engine|mesin/i],
   ['release', /release|rilis|build|promote|pipeline/i],
   ['setup', /setup|connection|koneksi|\bdata\b|safe by default|aman sejak/i],
-  ['interface', /interface|tampilan|reader|\bui\b|windows|leaderboard/i],
+  ['interface', /interface|tampilan|reader|\bui\b|windows/i],
 ];
 
 export function areaOf(title: string): AreaId | null {

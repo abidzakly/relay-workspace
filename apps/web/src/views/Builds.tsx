@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router';
 import {
   FlavorDetectionSchema,
   type BuildMode,
+  type PreviewPick,
   type BuildView,
   type FlavorDetection,
 } from '@relay/shared';
@@ -27,8 +28,8 @@ import { PageLoader, Spinner } from '@/components/loading';
 interface BuildTarget {
   repo: string;
   mode: BuildMode;
-  /** Set for a QA preview: the MRs to merge, in order. */
-  mrIids?: number[];
+  /** Set for a QA preview: the MRs and branches to merge, in order. */
+  previewItems?: PreviewPick[];
 }
 
 const isActive = (view: BuildView) => view.job.status === 'queued' || view.job.status === 'running';
@@ -130,7 +131,7 @@ export function Builds() {
 
   const startBuild = (target: BuildTarget, flavor: string | null = null) => {
     setRefused(null);
-    const { mrIids, ...plain } = target;
+    const { previewItems, ...plain } = target;
     const handlers = {
       onSuccess: (view: BuildView) => setPicked(view.job.id),
       onError: (error: unknown) => {
@@ -142,8 +143,9 @@ export function Builds() {
         else setRefused({ error, repo: target.repo });
       },
     };
-    if (mrIids) startPreview.mutate({ repo: target.repo, mrIids, flavor }, handlers);
-    else start.mutate({ ...plain, flavor }, handlers);
+    if (previewItems) {
+      startPreview.mutate({ repo: target.repo, items: previewItems, flavor }, handlers);
+    } else start.mutate({ ...plain, flavor }, handlers);
   };
 
   const row = (view: BuildView) => {
@@ -169,6 +171,7 @@ export function Builds() {
             : null
         }
         newestOfRepo={items.find((item) => item.job.repoId === job.repoId)?.job.id === job.id}
+        baseBranch={repoList.find((r) => r.id === job.repoId)?.baseBranch ?? 'main'}
       />
     );
   };
@@ -323,9 +326,9 @@ export function Builds() {
           repoName={nameOf(chosenRepo)}
           dryRun={settings.data?.dryRun === true}
           onClose={() => setPreviewing(false)}
-          onBuild={(mrIids) => {
+          onBuild={(previewItems) => {
             setPreviewing(false);
-            startBuild({ repo: chosenRepo, mode: 'staging', mrIids });
+            startBuild({ repo: chosenRepo, mode: 'staging', previewItems });
           }}
         />
       )}

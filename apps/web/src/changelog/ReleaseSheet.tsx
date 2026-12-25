@@ -5,6 +5,7 @@ import { renderReaderMarkdown } from '@/lib/markdown';
 import { cn } from '@/lib/utils';
 import type { Lang } from '@/store/ui';
 import type { AreaId, Release, ReleaseItem, ReleaseSection } from './releases';
+import { toastCopied } from '@/components/toast';
 
 const DAY = 86_400_000;
 const locale = (lang: Lang) => (lang === 'id' ? 'id-ID' : 'en-GB');
@@ -64,6 +65,7 @@ export function CopyButton({
       onClick={() => {
         void navigator.clipboard?.writeText(text).then(() => {
           setCopied(true);
+          toastCopied();
           window.setTimeout(() => setCopied(false), 1600);
         });
       }}

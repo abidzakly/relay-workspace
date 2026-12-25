@@ -242,9 +242,53 @@ export function versionTagName(tagFormat: string, commitVersion: string): string
   return tag;
 }
 
+/** The files a release can carry its version in: Flutter's pubspec, or a web app's package.json. */
+export type ReleaseVersionFile = 'pubspec.yaml' | 'package.json';
+
+/** `"version": "…"` of a package.json, or null. */
+export function readPackageJsonVersion(text: string): string | null {
+  try {
+    const v = (JSON.parse(text) as { version?: unknown }).version;
+    return typeof v === 'string' && v !== '' ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Rewrites the top-level `"version"` value in place: formatting, key order and line endings stay as they are. */
+export function bumpPackageJsonText(text: string, oldVersion: string, newVersion: string): string {
+  const old = oldVersion.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&');
+  const re = new RegExp(`^(\\s*"version"\\s*:\\s*")${old}(")`, 'm');
+  if (!re.test(text)) {
+    throw new VersionCalcError(
+      'package_json_replace_failed',
+      `Could not replace version '${oldVersion}' in package.json`,
+    );
+  }
+  return text.replace(re, (_m, head: string, tail: string) => `${head}${newVersion}${tail}`);
+}
+
+export function readVersionText(file: ReleaseVersionFile, text: string): string | null {
+  return file === 'package.json' ? readPackageJsonVersion(text) : readPubspecVersion(text);
+}
+
+export function bumpVersionText(
+  file: ReleaseVersionFile,
+  text: string,
+  oldVersion: string,
+  newVersion: string,
+): string {
+  return file === 'package.json'
+    ? bumpPackageJsonText(text, oldVersion, newVersion)
+    : bumpPubspecText(text, oldVersion, newVersion);
+}
+
 export interface VersionPreviewInput {
   mode: ReleaseMode;
+  /** The version file's text (named for pubspec, the first one supported). */
   pubspecText: string;
+  /** Default pubspec.yaml. */
+  versionFile?: ReleaseVersionFile;
   versionBranchPrefix: string;
   tagFormat?: string;
   override?: string | null;
@@ -253,11 +297,14 @@ export interface VersionPreviewInput {
 
 /** The entry point for releases: everything derived from the final version, with all names validated. */
 export function previewVersion(input: VersionPreviewInput): VersionPreview {
-  const current = readPubspecVersion(input.pubspecText);
+  const file = input.versionFile ?? 'pubspec.yaml';
+  const current = readVersionText(file, input.pubspecText);
   if (!current) {
     throw new VersionCalcError(
       'pubspec_version_missing',
-      "Could not find a 'version:' entry in pubspec.yaml.",
+      file === 'package.json'
+        ? 'Could not find a "version" entry in package.json.'
+        : "Could not find a 'version:' entry in pubspec.yaml.",
     );
   }
   const plan = computeVersion({

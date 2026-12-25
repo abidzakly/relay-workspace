@@ -1,3 +1,4 @@
+import { readPackageJsonVersion } from './versionCalc';
 import { eq, like } from 'drizzle-orm';
 import { z } from 'zod';
 import {
@@ -116,14 +117,21 @@ export class PubspecTagFallback implements ReleaseFallbackSource {
       latestTag: tag.name,
       tagAt: tag.committedAt,
     };
-    let pubspec: string;
+    // A Flutter app keeps its version in pubspec.yaml, a web app in package.json.
+    let version: string | null;
     try {
-      pubspec = await this.gitlab.readRawFile(PUBSPEC_PATH, this.baseBranch);
+      version = parsePubspecVersion(await this.gitlab.readRawFile(PUBSPEC_PATH, this.baseBranch));
     } catch (e) {
-      if (e instanceof GitlabApiError && e.kind === 'not_found') return unavailable;
-      throw e;
+      if (!(e instanceof GitlabApiError && e.kind === 'not_found')) throw e;
+      try {
+        version = readPackageJsonVersion(
+          await this.gitlab.readRawFile('package.json', this.baseBranch),
+        );
+      } catch (e2) {
+        if (e2 instanceof GitlabApiError && e2.kind === 'not_found') return unavailable;
+        throw e2;
+      }
     }
-    const version = parsePubspecVersion(pubspec);
     if (!version) return unavailable;
     return {
       kind: sameVersion(this.tagFormat.replace('{commitVersion}', version), tag.name)
@@ -293,6 +301,84 @@ export function loadReleaseStates(
   );
 }
 
+/** The cached cards linked to `iids` of one repo, by title, each with its MRs newest first. */
+function cardsOfMrs(
+  repoId: string,
+  iids: ReadonlySet<number>,
+  cards: ReadonlyMap<string, ReturnType<typeof listCards>[number]>,
+  linkRows: readonly (typeof links.$inferSelect)[],
+  ready: string,
+  isComplete: (status: string | null) => boolean,
+): PendingCard[] {
+  const byCard = new Map<string, PendingCard>();
+  for (const l of linkRows) {
+    if (l.repoId !== repoId || !iids.has(l.mrIid)) continue;
+    const card = cards.get(l.cardId);
+    if (!card) continue; // archived or not cached
+    const status = card.status ? normalizeName(card.status) : null;
+    const entry = byCard.get(card.id) ?? {
+      cardId: card.id,
+      title: card.title,
+      status: card.status,
+      url: card.url,
+      complete: isComplete(card.status),
+      ready: status === ready,
+      conflict: false,
+      mrIids: [],
+    };
+    entry.conflict ||= l.conflict;
+    entry.mrIids.push(l.mrIid);
+    byCard.set(card.id, entry);
+  }
+  const out = [...byCard.values()].sort((a, b) => a.title.localeCompare(b.title));
+  for (const c of out) c.mrIids.sort((a, b) => b - a);
+  return out;
+}
+
+/**
+ * The cards of the MRs one version shipped: merged on the base branch after the boundary before it, up to it. For a
+ * build made after the bump, when the pending list is already empty: a bump made outside Relay noted no cards. The
+ * boundary is the one whose version matches `version`, else the newest. Cache only, never calls GitLab.
+ */
+export function releasedCards(
+  app: AppDb,
+  repo: DetectorRepo,
+  global: { notion: Pick<GlobalConfig['notion'], 'readyStatus' | 'statusGroups'> },
+  version: string | null,
+  now: number,
+): PendingCard[] {
+  const rows = cachedRepoMrs(app, repo.id);
+  const state = detectRelease(repo, rows, readEvidence(app, repo.id), now);
+  const bounds = [
+    ...state.versions.map((v) => ({ version: v.version, at: v.mergedAt })),
+    ...(state.head ? [state.head] : []),
+    ...(state.tag ? [state.tag] : []),
+  ].sort((a, b) => a.at - b.at);
+  const newest = boundaryOf(state);
+  const chosen =
+    (version ? bounds.filter((b) => sameVersion(b.version, version)).at(-1) : undefined) ??
+    (newest ? { version: newest.version, at: newest.at } : undefined);
+  if (!chosen) return [];
+  const before = bounds.filter((b) => b.at < chosen.at).at(-1)?.at ?? -Infinity;
+  const iids = new Set<number>();
+  for (const m of rows) {
+    if (m.state !== 'merged' || m.mergedAt === null || m.targetBranch !== repo.baseBranch) continue;
+    if (isVersionMr(m, repo.versionBranchPrefix)) continue;
+    if (m.mergedAt > before && m.mergedAt <= chosen.at) iids.add(m.iid);
+  }
+  if (iids.size === 0) return [];
+  const cards = new Map(listCards(app).map((c) => [c.id, c] as const));
+  const { isComplete } = statusGroupTest(global.notion.statusGroups);
+  return cardsOfMrs(
+    repo.id,
+    iids,
+    cards,
+    app.db.select().from(links).all(),
+    normalizeName(global.notion.readyStatus),
+    isComplete,
+  );
+}
+
 /** `{ boundary, pendingMrs, pendingCards, needsVersionBump, … }` per repo. Never calls GitLab. */
 export function buildPendingReleases(
   app: AppDb,
@@ -327,29 +413,14 @@ export function buildPendingReleases(
     }
     pendingMrs.sort((a, b) => b.mergedAt - a.mergedAt || b.iid - a.iid);
 
-    const pendingIids = new Set(pendingMrs.map((m) => m.iid));
-    const byCard = new Map<string, PendingCard>();
-    for (const l of linkRows) {
-      if (l.repoId !== repo.id || !pendingIids.has(l.mrIid)) continue;
-      const card = cards.get(l.cardId);
-      if (!card) continue; // archived or not cached
-      const status = card.status ? normalizeName(card.status) : null;
-      const entry = byCard.get(card.id) ?? {
-        cardId: card.id,
-        title: card.title,
-        status: card.status,
-        url: card.url,
-        complete: isComplete(card.status),
-        ready: status === ready,
-        conflict: false,
-        mrIids: [],
-      };
-      entry.conflict ||= l.conflict;
-      entry.mrIids.push(l.mrIid);
-      byCard.set(card.id, entry);
-    }
-    const pendingCards = [...byCard.values()].sort((a, b) => a.title.localeCompare(b.title));
-    for (const c of pendingCards) c.mrIids.sort((a, b) => b - a);
+    const pendingCards = cardsOfMrs(
+      repo.id,
+      new Set(pendingMrs.map((m) => m.iid)),
+      cards,
+      linkRows,
+      ready,
+      isComplete,
+    );
 
     const needsVersionBump = pendingMrs.length > 0;
     return {

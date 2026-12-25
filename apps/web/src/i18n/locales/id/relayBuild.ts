@@ -1,0 +1,130 @@
+import type { Messages } from '../../types';
+import type { relayBuild as en } from '../en/relayBuild';
+
+export const relayBuild: Messages<typeof en> = {
+  pill: 'Perbarui Relay',
+  pillAria: 'Ada update Relay: lihat isinya sebelum memperbarui',
+  pillBusyAria: 'Relay sedang diperbarui di latar belakang: tampilkan progres',
+  pillPulling: 'menarik update…',
+  pillSwitching: 'beralih ke build baru…',
+  pillAgentRestart: 'me-restart agent…',
+  pillDone: 'Diperbarui',
+  pillDoneAria: 'Relay sudah terbaru: muat ulang halaman untuk memakainya',
+  pillFailed: 'Update gagal',
+  pillFailedAria: 'Update Relay gagal: tampilkan log',
+  pillUpdates_one: '{{count}} update',
+  pillUpdates_other: '{{count}} update',
+  pillBlocked_one: '{{count}} update, perlu Anda',
+  pillBlocked_other: '{{count}} update, perlu Anda',
+  pillCommits_one: '{{count}} commit baru',
+  pillCommits_other: '{{count}} commit baru',
+  pillBranch: 'di {{branch}}',
+  pillLocal: 'perubahan lokal',
+  pillRelease: '{{version}} sudah rilis',
+  pillAgent: 'update agent',
+  pillRunning: 'sedang build…',
+  paletteHint:
+    'Ambil Relay terbaru dari GitHub, build ulang image dashboard, dan restart host agent',
+  title: 'Build ulang Relay',
+  intro:
+    'Checkout Anda berisi kode yang belum ada di Relay yang sedang berjalan. Build ulang menjalankan Docker build yang sama dengan pnpm stack, hanya untuk dashboard; VPN, ngrok, dan Tailscale tetap berjalan.',
+  branch: 'Checkout: {{branch}}',
+  detached: 'detached HEAD',
+  builtFrom: 'Build yang berjalan: {{commit}}',
+  commits_one: '{{count}} commit belum ada di build yang berjalan',
+  commits_other: '{{count}} commit belum ada di build yang berjalan',
+  remoteCommits_one: '{{count}} commit baru di {{upstream}}',
+  remoteCommits_other: '{{count}} commit baru di {{upstream}}',
+  pullHint:
+    'Update ini menarik {{upstream}} ke checkout Anda dulu (hanya fast-forward), lalu build ulang.',
+  pullDiverged:
+    'Checkout Anda punya commit yang tidak ada di {{upstream}}, jadi tidak bisa fast-forward. Push atau rebase dulu, lalu perbarui.',
+  pullDirty:
+    'Ada perubahan belum di-commit pada file yang diubah update ini. Commit atau stash dulu, lalu perbarui.',
+  fetchError: 'Tidak bisa mengecek update di GitHub: {{error}}',
+  moreCommits_one: '…dan {{count}} lagi',
+  moreCommits_other: '…dan {{count}} lagi',
+  dirty_one: '{{count}} file yang belum di-commit ikut di-build.',
+  dirty_other: '{{count}} file yang belum di-commit ikut di-build.',
+  release:
+    'Rilis {{version}} sudah keluar. Tidak ada perubahan lain: build ulang mengganti versi yang ditampilkan Relay menjadi {{version}}.',
+  unknownBase:
+    'Build yang berjalan berasal dari commit yang tidak ada di checkout ini, jadi tidak bisa dibandingkan: build ulang adalah pilihan yang aman.',
+  restarts: 'Yang di-restart',
+  dashboard: 'Dashboard',
+  dashboardHint_one:
+    '{{count}} file berubah. Image baru di-build sementara yang lama tetap melayani, lalu peralihan butuh beberapa detik dan halaman dimuat ulang.',
+  dashboardHint_other:
+    '{{count}} file berubah. Image baru di-build sementara yang lama tetap melayani, lalu peralihan butuh beberapa detik dan halaman dimuat ulang.',
+  dashboardUpToDate: 'Sudah terbaru.',
+  agent: 'Host agent',
+  agentHint_one: '{{count}} file berubah di kode yang dijalankan agent (server, shared).',
+  agentHint_other: '{{count}} file berubah di kode yang dijalankan agent (server, shared).',
+  agentUpToDate: 'Sudah terbaru.',
+  agentInstall: 'Dependensi berubah: pnpm install dijalankan dulu.',
+  agentNotSupervised:
+    'Agent belum bisa me-restart dirinya sendiri: hentikan pnpm agent (atau pnpm stack) lalu jalankan sekali lagi. Setelah itu, Relay yang me-restart-nya untuk Anda.',
+  running_one:
+    '{{count}} sesi agent sedang bekerja. Restart agent menjedanya; sesi dipulihkan setelahnya, tetapi giliran yang sedang berjalan berhenti.',
+  running_other:
+    '{{count}} sesi agent sedang bekerja. Restart agent menjedanya; sesi dipulihkan setelahnya, tetapi giliran yang sedang berjalan berhenti.',
+  start: 'Build ulang Relay',
+  startAgentOnly: 'Restart host agent',
+  startUpdate: 'Perbarui Relay',
+  cancel: 'Batal',
+  close: 'Tutup',
+  phase: {
+    building: 'Mem-build image baru…',
+    switching: 'Beralih ke build baru…',
+    ready: 'Relay sudah terbaru. Muat ulang halaman untuk memakai versi baru.',
+    agent: 'Me-restart host agent…',
+    done: 'Relay sudah terbaru. Memuat ulang…',
+    doneAgent: 'Host agent sudah terbaru.',
+    pulling: 'Menarik update…',
+    donePull: 'Checkout Anda sudah terbaru; tidak ada yang perlu di-restart.',
+    pullBuild: 'Menarik update dan membangun image baru…',
+  },
+  background: 'Jalankan di latar belakang',
+  backgroundHint:
+    'Anda bisa tetap bekerja: update berjalan di latar belakang dan pill di sidebar menampilkan progresnya.',
+  later: 'Nanti',
+  toastDone: 'Relay sudah terbaru',
+  toastDoneHint: 'Muat ulang halaman untuk memakai versi baru.',
+  toastFailed: 'Update Relay gagal',
+  toastOpen: 'Lihat',
+  showLog: 'Tampilkan log',
+  hideLog: 'Sembunyikan log',
+  failed: 'Build ulang gagal',
+  failedHint: 'Relay yang sedang berjalan tidak diubah. Akhir log:',
+  copyLog: 'Salin log',
+  copied: 'Tersalin',
+  fixAi: 'Perbaiki dengan AI',
+  fixAiHint:
+    'Membuka sesi agent di checkout Relay Anda dengan log ini. Agent menyusun rencana dulu, tidak commit kecuali Anda minta, dan tidak pernah push.',
+  fixAiNoWorkspace:
+    'Tambahkan checkout Relay Anda sebagai workspace Cockpit untuk memperbaikinya dengan AI.',
+  retry: 'Coba lagi',
+  timeout: 'Relay yang baru tidak merespons tepat waktu. Periksa docker compose logs app.',
+  agentTimeout:
+    'Host agent tidak kembali tepat waktu. Periksa terminal yang menjalankan pnpm agent (atau pnpm stack).',
+  rebuiltAgentTimeout:
+    'Dashboard sudah di-build ulang, tetapi host agent tidak kembali tepat waktu. Periksa terminal yang menjalankan pnpm agent (atau pnpm stack), lalu muat ulang.',
+  reload: 'Muat ulang',
+  chat: {
+    title: 'Relay tertinggal dari checkout ini',
+    behind: 'Relay yang berjalan belum memuat perubahan ini ({{detail}}).',
+    restartsDashboard: 'Build ulang dashboard; halaman dimuat ulang setelah selesai.',
+    restartsBoth:
+      'Build ulang dashboard dan restart host agent; halaman dimuat ulang setelah selesai.',
+    restartsAgent: 'Restart host agent; dashboard sudah terbaru.',
+    running: 'Relay sedang di-build ulang…',
+    rebuild: 'Build ulang Relay',
+    restartAgent: 'Restart host agent',
+    pulls: 'Menarik update ke checkout Anda.',
+    pullsAgent: 'Menarik update dan me-restart host agent.',
+    update: 'Perbarui Relay',
+    details: 'Detail',
+    progress: 'Lihat progres',
+    aria: 'Build ulang Relay dengan perubahan di checkout ini',
+  },
+};

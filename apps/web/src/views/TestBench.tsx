@@ -1,4 +1,5 @@
 import { BOTTOM_BAR } from '@/components/FloatingThemeSwitch';
+import { SurfaceAgentSwitch } from '@/components/agent/SurfaceAgentSwitch';
 import { BranchSwitcher } from '@/components/branches/BranchSwitcher';
 import { QuickRunBanner } from '@/components/branches/QuickRunBanner';
 import { branchesPath } from '@/lib/branchesApi';
@@ -26,7 +27,6 @@ import { Dropdown } from '@/components/Dropdown';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { describeError } from '@/lib/api';
-import { useWorkspaces } from '@/lib/cockpitApi';
 import { benchPath, benchSessionsFor, rememberBenchReturn } from '@/lib/benchReturn';
 import { launchEmulator, useDevices, useRunTargets, useSessions } from '@/lib/sessionApi';
 import { emit } from '@/lib/reward/engine';
@@ -49,8 +49,9 @@ import { MrSteps } from '@/testBench/MrSteps';
 import { RunStrip } from '@/testBench/RunStrip';
 import { WebPreview } from '@/testBench/WebPreview';
 import { WebRunStrip } from '@/testBench/WebRunStrip';
+import { useRunWorkspace } from '@/testBench/useRunWorkspace';
 import { PageTitle } from '@/components/PageTitle';
-import { Spinner } from '@/components/loading';
+import { LoadingBlock, SkeletonLines, Spinner } from '@/components/loading';
 
 /**
  * `/test-bench/:repo?branch=`: one page to test a branch before its MR. The card's Acceptance
@@ -80,6 +81,31 @@ const PANES: { id: Pane; icon: typeof ListChecks }[] = [
   { id: 'phone', icon: Smartphone },
   { id: 'design', icon: PenTool },
 ];
+
+/** The HEAD sha; hover shows the commit message, a press shows it inline (touch has no hover). */
+function HeadCommit({ sha, subject }: { sha: string; subject: string | null }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const short = sha.slice(0, 8);
+  const title = `${t('testBench.readiness.commit', { sha })}\n${subject ?? t('testBench.readiness.commitNoSubject')}`;
+  return (
+    <button
+      type="button"
+      title={title}
+      aria-expanded={open}
+      aria-label={t('testBench.readiness.showCommit', { sha: short })}
+      onClick={() => setOpen((o) => !o)}
+      className="flex max-w-full min-w-0 items-center gap-1.5 rounded-control px-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+    >
+      <span className="font-mono">{short}</span>
+      {open && (
+        <span className="max-w-[24rem] min-w-0 truncate">
+          {subject ?? t('testBench.readiness.commitNoSubject')}
+        </span>
+      )}
+    </button>
+  );
+}
 
 function Readiness({ st }: { st: TestBenchState }) {
   const r = st.readiness;
@@ -114,9 +140,7 @@ function Readiness({ st }: { st: TestBenchState }) {
         ) : (
           <Badge variant="outline">Not tested yet</Badge>
         )}
-        {st.headSha && (
-          <span className="font-mono text-xs text-muted-foreground">{st.headSha.slice(0, 8)}</span>
-        )}
+        {st.headSha && <HeadCommit sha={st.headSha} subject={st.headSubject} />}
       </span>
     </section>
   );
@@ -155,8 +179,8 @@ export function TestBench() {
   const qc = useQueryClient();
   const q = useTestBench(repo, branch);
   const devices = useDeviceList();
-  const workspaces = useWorkspaces();
-  const ws = (workspaces.data ?? []).find((w) => w.repoId === repo) ?? null;
+  // The workspace the run strips run in: the worktree that has the branch, else the repo workspace.
+  const { ws } = useRunWorkspace(repo, branch);
   // A web workspace (package.json, no pubspec.yaml) runs a dev server and shows its preview instead of a phone.
   const targets = useRunTargets(ws?.id ?? null);
   const web = targets.data?.kind === 'web' ? (targets.data.web ?? null) : null;
@@ -178,9 +202,12 @@ export function TestBench() {
   const [pane, setPane] = useState<Pane>('checks');
   const [mode, setMode] = useState<CompareMode>('side');
   const [opacity, setOpacity] = useState(0.5);
-  const [dialog, setDialog] = useState<{ editing: Finding | null; acKey: string | null } | null>(
-    null,
-  );
+  const [dialog, setDialog] = useState<{
+    editing: Finding | null;
+    acKey: string | null;
+    /** Logging a follow-up of this fixed finding (its regression check failed). */
+    parent?: Finding;
+  } | null>(null);
   const [logTab, setLogTab] = useState<LogTab | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
@@ -266,9 +293,9 @@ export function TestBench() {
   );
   if (q.isPending) {
     return (
-      <div className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
+      <div className="grid gap-2 p-4">
         {back}
-        <Spinner className="size-4" /> Reading the card…
+        <LoadingBlock label={t('testBench.loadingCard')} skeleton={<SkeletonLines count={4} />} />
       </div>
     );
   }
@@ -443,6 +470,7 @@ export function TestBench() {
               onSelect={(k) => setSelectedKey((cur) => (cur === k ? null : k))}
               onAddFinding={(acKey) => setDialog({ editing: null, acKey })}
               onEditFinding={(f) => setDialog({ editing: f, acKey: f.acKey })}
+              onFailRegression={(f) => setDialog({ editing: null, acKey: f.acKey, parent: f })}
             />
           </div>
         )}
@@ -623,6 +651,9 @@ export function TestBench() {
               </p>
             )}
             {openFindings > 0 && run?.status === 'done' && run.verdict === 'not_ready' && (
+              <SurfaceAgentSwitch surface="testBench" side="top" />
+            )}
+            {openFindings > 0 && run?.status === 'done' && run.verdict === 'not_ready' && (
               <Button
                 variant="secondary"
                 className="h-auto min-h-9 w-full whitespace-normal text-center sm:w-auto"
@@ -670,7 +701,10 @@ export function TestBench() {
 
       {dialog && st.body && (
         <FindingDialog
-          key={dialog.editing?.id ?? `new:${dialog.acKey ?? ''}`}
+          key={
+            dialog.editing?.id ??
+            (dialog.parent ? `follow:${dialog.parent.id}` : `new:${dialog.acKey ?? ''}`)
+          }
           repo={repo}
           branch={branch}
           ac={st.body.ac}
@@ -678,10 +712,13 @@ export function TestBench() {
           onOpenChange={(o) => !o && setDialog(null)}
           editing={dialog.editing}
           defaultAcKey={dialog.acKey}
+          parent={dialog.parent ?? null}
+          wsId={ws?.id ?? null}
         />
       )}
       <LogDrawer
         repo={repo}
+        branch={branch}
         runId={run?.mode === 'ai' ? run.id : null}
         tab={logTab}
         onTab={setLogTab}

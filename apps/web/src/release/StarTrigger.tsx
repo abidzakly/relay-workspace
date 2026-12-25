@@ -1,6 +1,7 @@
 import { AnimatePresence, animate, motion, useMotionValue } from 'motion/react';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { rnd } from '@/components/glass/parts';
+import { SPRING } from '@/lib/motion/presets';
 import { vibrate } from '@/lib/haptics';
 import { playSound } from '@/lib/sound/engine';
 import { cn } from '@/lib/utils';
@@ -343,7 +344,7 @@ export function StarTrigger({
                     scale: on ? 1.15 : first ? 0.85 : 0.6,
                     rotate: closed && !reduced ? 90 : 0,
                   }}
-                  transition={{ type: 'spring', visualDuration: 0.3, bounce: 0.5 }}
+                  transition={SPRING.wobble}
                 />
               </g>
             );
