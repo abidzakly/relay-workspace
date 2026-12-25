@@ -265,7 +265,7 @@ export function CardRiver({
                 transition={
                   reduced
                     ? { duration: 0 }
-                    : { ...SPRING.wobble, delay: Math.min(0.6, 0.004 * (i * MAX_BEADS + j)) }
+                    : { ...SPRING.settle, delay: Math.min(0.6, 0.004 * (i * MAX_BEADS + j)) }
                 }
                 className="cursor-pointer"
                 onClick={() => onPickCard(t.card.id)}

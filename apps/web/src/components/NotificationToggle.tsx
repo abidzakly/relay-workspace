@@ -24,7 +24,7 @@ export function NotificationToggle({ compact = false }: { compact?: boolean }) {
           : p.kind === 'install'
             ? t('shell.push.install')
             : t('shell.push.unavailable');
-  const title = p.error ? `${label}: ${p.error}` : p.hint;
+  const title = p.error ? `${label}: ${p.error}` : p.hint ? `${label}: ${p.hint}` : label;
 
   return (
     <div className="flex flex-col gap-1">
@@ -36,10 +36,12 @@ export function NotificationToggle({ compact = false }: { compact?: boolean }) {
         aria-label={label}
         title={title}
         onClick={p.toggle}
-        className={compact ? undefined : 'w-full justify-start'}
+        className={compact ? undefined : 'w-full min-w-0 justify-start'}
       >
         <Icon className={on ? 'text-success' : undefined} />
-        {compact ? null : <span>{p.busy ? t('shell.push.working') : label}</span>}
+        {compact ? null : (
+          <span className="min-w-0 truncate">{p.busy ? t('shell.push.working') : label}</span>
+        )}
       </Button>
       {!compact && p.error ? (
         <p role="alert" className="text-xs text-destructive">

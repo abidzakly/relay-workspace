@@ -25,6 +25,7 @@ import {
   type MrFact,
   type NotificationFacts,
   type NotificationFactsRow,
+  type SessionFact,
 } from './notificationActions';
 import { isMismatchRule, mismatchKey, MISMATCH_SEVERITIES } from './notificationRules';
 import type { ReadyForMrService } from './readyForMr';
@@ -77,7 +78,7 @@ export interface NotificationCenterDeps {
   log: Logger;
   kpi: Pick<KpiService, 'noticeFacts'>;
   ready: Pick<ReadyForMrService, 'list'>;
-  sessions: { list(): Promise<{ id: string; state: string; waiting: boolean }[]> };
+  sessions: { list(): Promise<({ id: string } & SessionFact)[]> };
   now?: () => number;
 }
 
@@ -86,7 +87,7 @@ type Row = typeof notifications.$inferSelect;
 /** What one request reads at most once, however many batches it scans. `undefined` = not needed so far. */
 interface SharedFacts {
   ready?: ReadonlySet<string> | null;
-  sessions?: ReadonlyMap<string, { state: string; waiting: boolean }> | null;
+  sessions?: ReadonlyMap<string, SessionFact> | null;
   mismatches?: ReadonlySet<string> | null;
   kpi?: KpiFact | null;
 }
@@ -483,10 +484,7 @@ export class NotificationCenter {
     );
   }
 
-  private async loadSessions(): Promise<ReadonlyMap<
-    string,
-    { state: string; waiting: boolean }
-  > | null> {
+  private async loadSessions(): Promise<ReadonlyMap<string, SessionFact> | null> {
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<null>((resolve) => {
       timer = setTimeout(() => resolve(null), SESSIONS_TIMEOUT_MS);

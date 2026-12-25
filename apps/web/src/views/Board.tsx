@@ -15,6 +15,8 @@ import { MonthFilter, NoIdentityNotice } from '@/components/MonthFilter';
 import { Button } from '@/components/ui/button';
 import { TimeAgo } from '@/components/TimeAgo';
 import { BoardFilterBar } from '@/board/BoardFilters';
+import { DraftsMenu } from '@/board/DraftsMenu';
+import { useDraftCardIds } from '@/cockpit/startDraft';
 import { BoardDnd, DragTile, DropColumn, type PendingMove } from '@/board/BoardDnd';
 import { agentStartBlock, CardTile, OrphanTile } from '@/board/CardTile';
 import {
@@ -48,6 +50,11 @@ export function Board() {
   const bulkStartMax = useBulkStartMax();
   const kpiQ = useKpiCards();
   const [filters, setFilters] = useState<BoardFilters>(NO_FILTERS);
+  const draftIds = useDraftCardIds();
+  // The last draft is gone (started or discarded): its filter would leave an empty Board.
+  useEffect(() => {
+    if (filters.drafts && draftIds.size === 0) setFilters((f) => ({ ...f, drafts: false }));
+  }, [filters.drafts, draftIds]);
   const [bulkIds, setBulkIds] = useState<string[] | null>(null);
   // Select mode: tick cards, then start each with its own agent.
   const [selecting, setSelecting] = useState(false);
@@ -163,7 +170,7 @@ export function Board() {
   const setCardMonth = useUiStore((s) => s.setCardMonth);
   useEffect(() => {
     if (!wantedCard || !model) return;
-    if (filters.repo || filters.assignee || filters.type || filters.query) {
+    if (filters.repo || filters.assignee || filters.type || filters.query || filters.drafts) {
       setFilters(NO_FILTERS);
       return;
     }
@@ -220,9 +227,9 @@ export function Board() {
     () =>
       (model?.columns ?? []).map((col) => ({
         name: col.name,
-        tiles: col.tiles.filter((t) => matchesFilters(t, filters)),
+        tiles: col.tiles.filter((t) => matchesFilters(t, filters, draftIds)),
       })),
-    [model, filters],
+    [model, filters, draftIds],
   );
   const showColumn = useCallback((name: string) => {
     document
@@ -232,8 +239,8 @@ export function Board() {
 
   // Visible cards that look done.
   const bulkCandidates = useMemo(
-    () => (model ? bulkReadyCandidates(model, filters) : []),
-    [model, filters],
+    () => (model ? bulkReadyCandidates(model, filters, draftIds) : []),
+    [model, filters, draftIds],
   );
 
   const error = stateQ.error ?? healthQ.error;
@@ -271,6 +278,16 @@ export function Board() {
             types={options.types}
             matches={riverColumns.reduce((n, c) => n + c.tiles.length, 0)}
           />
+          {onStart && (
+            <DraftsMenu
+              cards={stateQ.data?.cards ?? []}
+              draftIds={draftIds}
+              onlyDrafts={!!filters.drafts}
+              onOnlyDraftsChange={(drafts) => setFilters((f) => ({ ...f, drafts }))}
+              onOpen={onStart}
+              onJump={jump}
+            />
+          )}
           {selecting ? (
             <>
               <Button
@@ -408,7 +425,7 @@ export function Board() {
                   ...(pending?.column === col.name && tileById.get(pending.cardId)
                     ? [tileById.get(pending.cardId)!]
                     : []),
-                ].filter((t) => matchesFilters(t, filters));
+                ].filter((t) => matchesFilters(t, filters, draftIds));
                 return (
                   <DropColumn
                     key={col.name}

@@ -162,7 +162,7 @@ export function BoardFilterBar({
         onChange={(type) => onChange({ ...filters, type })}
         options={types.map((t) => ({ value: t, label: t }))}
       />
-      {(filters.repo || filters.assignee || filters.type || filters.query) && (
+      {(filters.repo || filters.assignee || filters.type || filters.query || filters.drafts) && (
         <button
           type="button"
           className="h-9 text-sm text-muted-foreground hover:text-foreground"

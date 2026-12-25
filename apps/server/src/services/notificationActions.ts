@@ -43,6 +43,14 @@ export interface KpiFact {
   researchMet: boolean;
 }
 
+/** An agent session as a notification sees it. `asking`/`seen`: see `CockpitSession`. */
+export interface SessionFact {
+  state: string;
+  waiting: boolean;
+  asking?: boolean | undefined;
+  seen?: boolean | undefined;
+}
+
 /** A `null` section could not be read right now: the row says so rather than guessing that the thing is gone. */
 export interface NotificationFacts {
   now: number;
@@ -52,7 +60,7 @@ export interface NotificationFacts {
   branchMr(repoId: string, branch: string): { iid: number; state: string } | null;
   job(jobId: string): { qaLinkOpenedAt: number | null } | null;
   readyBranches: ReadonlySet<string> | null;
-  sessions: ReadonlyMap<string, { state: string; waiting: boolean }> | null;
+  sessions: ReadonlyMap<string, SessionFact> | null;
   mismatches: ReadonlySet<string> | null;
   kpi: KpiFact | null;
 }
@@ -204,9 +212,14 @@ function forSession(
     return live('resolved', 'Session ended', [link('Open Cockpit', COCKPIT_URL)]);
   }
   if (subject.hasFiles) return live('actionable', null, [link('Review changes', url)]);
-  return session.waiting
-    ? live('actionable', 'Waiting for you', [link('Open session', url)])
-    : live('info', 'Agent is working', [link('Open session', url)]);
+  if (!session.waiting) return live('info', 'Agent is working', [link('Open session', url)]);
+  // A turn that simply ended asks nothing of you; once you have looked at it, it is handled.
+  if (session.asking === false) {
+    return session.seen
+      ? live('resolved', 'Seen', [link('Open session', url)])
+      : live('info', 'Turn finished', [link('Open session', url)]);
+  }
+  return live('actionable', 'Waiting for you', [link('Open session', url)]);
 }
 
 function forCard(
@@ -274,13 +287,17 @@ const STALE_AFTER_MS: Record<string, number> = {
   reply: DAY,
   approved: DAY,
   buildDone: DAY,
+  buildFinished: DAY,
+  pipelinePassed: DAY,
   slaWarn: 12 * HOUR,
   slaBreach: 3 * DAY,
   pipelineFailed: 3 * DAY,
   readyForMr: 3 * DAY,
   agentDone: HOUR,
+  chatUnmerged: HOUR,
   meetingStarted: HOUR,
   meetingTomorrow: DAY,
+  meetingDay: 12 * HOUR,
   reviewRequested: 3 * DAY,
   mismatch: 7 * DAY,
 };
@@ -296,13 +313,16 @@ export function categoryOf(event: string): NotificationCategory {
     case 'reviewRequested':
       return 'mr';
     case 'pipelineFailed':
+    case 'pipelinePassed':
       return 'pipeline';
     case 'slaWarn':
     case 'slaBreach':
       return 'sla';
     case 'buildDone':
+    case 'buildFinished':
       return 'build';
     case 'agentDone':
+    case 'chatUnmerged':
       return 'agent';
     default:
       return 'system';
@@ -325,6 +345,7 @@ function priorityOf(event: string, liveState: NotificationLive): NotificationPri
     case 'comment':
     case 'reply':
     case 'agentDone':
+    case 'chatUnmerged':
     case 'reviewRequested':
       return actionable ? 'high' : 'low';
     case 'readyForMr':

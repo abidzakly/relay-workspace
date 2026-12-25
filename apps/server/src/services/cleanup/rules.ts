@@ -38,7 +38,9 @@ export type CleanupAction =
   | { on: 'tmp'; name: string }
   | { on: 'fs'; root: string; rel: string }
   /** A bulk-start worktree: its folder and its workspace row. */
-  | { on: 'worktree'; workspaceId: string };
+  | { on: 'worktree'; workspaceId: string }
+  /** A leftover agent transcript or Slim backup, removed on the host (`chatStorage`). */
+  | { on: 'chat-leftover'; id: string };
 
 export interface PlannedCandidate extends CleanupCandidate {
   action: CleanupAction;
@@ -288,8 +290,8 @@ function attachmentDoneReason(
     if (db.resolvedThreads.has(row.refId)) return 'Its review thread is resolved';
     return null;
   }
-  // Files pasted into a Cockpit chat are read on the turn they were sent.
-  if (row.kind === 'session') return 'Sent in a Cockpit chat over a week ago';
+  // Files sent to an agent (Cockpit chat, Propose changes, plan answers, review notes) are read on the turn they went.
+  if (row.kind === 'session') return 'Sent to an agent over a week ago';
   if (row.kind === 'mr') {
     const state = db.mrState.get(row.refId);
     if (state === 'merged' || state === 'closed') return `Its MR is ${state}`;
@@ -380,6 +382,9 @@ export interface DataFacts {
   runs: ReadonlyMap<string, { status: string; endedAt: number | null }>;
   /** Run ids whose screenshots an open/fixing/fixed finding still points to. */
   runsInUse: ReadonlySet<string>;
+  /** `<findingId>` folders under `testbench-findings/` (images a tester attached). */
+  findingImages: (FsEntry & { findingId: string })[];
+  findingStates: ReadonlyMap<string, { status: string; updatedAt: number }>;
   /** `<fileKey>` folders under `figma/`. */
   figma: FsEntry[];
   /** `<cardId>` folders under `figma-cards/` (saved Figma snapshots of a card). */
@@ -469,6 +474,31 @@ export function dataCandidates(d: DataFacts): PlannedCandidate[] {
       category: 'evidence',
       tier: 'safe',
       label: `Test run ${e.runId.slice(0, 8)} screenshots`,
+      reason,
+      bytes: e.bytes,
+      where: 'Test Bench',
+      action: fs(d.dataDir, e.rel),
+    });
+  }
+
+  // Rule 9b: images attached to a finding. Kept while it is open, fixing or fixed (awaiting a retest).
+  for (const e of d.findingImages) {
+    const f = d.findingStates.get(e.findingId);
+    let reason: string | null = null;
+    if (!f) {
+      if (now - e.mtimeMs >= GRACE.evidenceOrphan) reason = 'Its finding was deleted';
+    } else if (
+      (f.status === 'verified' || f.status === 'wontfix') &&
+      now - f.updatedAt >= GRACE.evidenceDone
+    ) {
+      reason = `Finding ${f.status === 'wontfix' ? "marked won't fix" : 'verified'} ${ago(now, f.updatedAt)}`;
+    }
+    if (!reason) continue;
+    out.push({
+      id: `fs:data:${e.rel}`,
+      category: 'evidence',
+      tier: 'safe',
+      label: `Finding ${e.findingId.slice(0, 8)} images`,
       reason,
       bytes: e.bytes,
       where: 'Test Bench',

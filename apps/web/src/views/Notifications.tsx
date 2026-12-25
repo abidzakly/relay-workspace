@@ -60,6 +60,8 @@ import { useRepos } from '@/lib/settingsApi';
 import { cn } from '@/lib/utils';
 import { PageTitle } from '@/components/PageTitle';
 import { PageLoader, Spinner } from '@/components/loading';
+import { toast } from '@/components/toast';
+import { i18n } from '@/i18n';
 
 const EVENT_ICON: Record<NotificationItem['event'], LucideIcon> = {
   approved: CheckCircle2,
@@ -73,9 +75,13 @@ const EVENT_ICON: Record<NotificationItem['event'], LucideIcon> = {
   slaBreach: AlarmClock,
   readyForMr: GitBranch,
   agentDone: Bot,
+  chatUnmerged: Bot,
   meetingStarted: Video,
   meetingTomorrow: CalendarClock,
+  meetingDay: CalendarClock,
   reviewRequested: ScanEye,
+  buildFinished: Package,
+  pipelinePassed: CheckCircle2,
   test: Bell,
 };
 
@@ -281,7 +287,6 @@ export function Notifications() {
   const markAll = useMarkAllNotificationsRead();
   const dismiss = useDismissHandledNotifications();
   const [confirmDismiss, setConfirmDismiss] = useState(false);
-  const [cleared, setCleared] = useState<number | null>(null);
 
   const loaded = list.data?.pages.flatMap((p) => p.items) ?? [];
   // The server pages by time; priority order is applied within what is loaded (stable: newest first inside a level).
@@ -422,14 +427,6 @@ export function Notifications() {
         </div>
       </div>
 
-      <p role="status" aria-live="polite" className="text-sm text-muted-foreground empty:hidden">
-        {cleared === null
-          ? ''
-          : cleared === 0
-            ? 'Nothing left to clear.'
-            : `Cleared ${cleared} stale or handled ${cleared === 1 ? 'notification' : 'notifications'}.`}
-      </p>
-
       {(markAll.isError || dismiss.isError) && (
         <Alert variant="destructive">
           <AlertTitle>Could not update notifications</AlertTitle>
@@ -497,7 +494,11 @@ export function Notifications() {
               onClick={() =>
                 dismiss.mutate(repoId, {
                   onSuccess: ({ marked }) => {
-                    setCleared(marked);
+                    if (marked === 0) toast.info(i18n.t('toast.actions.nothingToClear'));
+                    else
+                      toast.success(
+                        i18n.t('toast.actions.notificationsCleared', { count: marked }),
+                      );
                     if (marked > 0)
                       emit({ level: 'tick', key: 'notification:read', repeatable: true });
                   },

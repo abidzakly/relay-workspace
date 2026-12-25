@@ -52,6 +52,10 @@ const EVENT_INFO: Record<NotificationEvent, EventInfo> = {
     label: 'Agent finished',
     description: 'A cockpit agent session finished its turn or waits for your input.',
   },
+  chatUnmerged: {
+    label: 'Chat PR not merged',
+    description: 'A chat agent stopped while its pull request was still open.',
+  },
   meetingStarted: {
     label: 'Meeting started',
     description:
@@ -61,9 +65,21 @@ const EVENT_INFO: Record<NotificationEvent, EventInfo> = {
     label: 'Key meeting tomorrow',
     description: 'A day before a Key meeting (Meetings: marked Key, or a title rule).',
   },
+  meetingDay: {
+    label: 'Day look-ahead',
+    description: "Each morning, the shape of the day's meetings (Settings > Google Calendar).",
+  },
   reviewRequested: {
     label: 'Review asked',
     description: 'Someone asked for your review or mentioned you on a merge request (Reviews).',
+  },
+  buildFinished: {
+    label: 'Build finished',
+    description: 'A local build (Builds) succeeded, failed or was stopped.',
+  },
+  pipelinePassed: {
+    label: 'Pipeline passed',
+    description: 'The pipeline of a tracked open MR passes.',
   },
 };
 

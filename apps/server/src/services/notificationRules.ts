@@ -1,5 +1,6 @@
 import {
   isTokenBot,
+  type JarvisReportSay,
   type NotificationEvent,
   type NotificationSubject,
   type RepoConfig,
@@ -57,6 +58,8 @@ export interface Candidate {
   repoId: string | null;
   /** What it is about: the notification center looks this up to decide what can still be done. null = nothing to look up. */
   subject: NotificationSubject | null;
+  /** What Jarvis's spoken report names (`jarvis.report`); absent = it says the title. */
+  say?: JarvisReportSay;
 }
 
 const mrSubject = (
@@ -105,6 +108,10 @@ export function snippet(text: string, max = 140): string {
 
 const mrLabel = (ctx: NotifyContext, iid: number): string => `${ctx.repo.name} !${iid}`;
 
+/** What Jarvis calls an MR out loud: its title, or "Demo App merge request 7" when the title is unknown ("!7"). */
+const spokenMr = (ctx: NotifyContext, iid: number, title: string): string =>
+  title === `!${iid}` ? `${ctx.repo.name} merge request ${iid}` : snippet(title, 80);
+
 function approvedCandidate(ctx: NotifyContext, iid: number, who: string, title: string): Candidate {
   return {
     repoId: ctx.repo.id,
@@ -117,6 +124,7 @@ function approvedCandidate(ctx: NotifyContext, iid: number, who: string, title: 
     title: `Approved · ${mrLabel(ctx, iid)}`,
     body: `${who} approved “${snippet(title, 100)}”`,
     tag: `approved:${ctx.repo.id}:${iid}`,
+    say: { name: spokenMr(ctx, iid, title), who },
   };
 }
 
@@ -153,6 +161,7 @@ function fromMergeRequest(ev: MergeRequestEvent, ctx: NotifyContext): Candidate[
         ? `${ev.actor} merged “${snippet(title, 100)}”`
         : `“${snippet(title, 100)}” was merged`,
       tag: `merged:${ctx.repo.id}:${ev.iid}`,
+      say: { name: spokenMr(ctx, ev.iid, title), ...(ev.actor ? { who: ev.actor } : {}) },
     },
   ];
 }
@@ -194,17 +203,35 @@ function fromNote(ev: NoteEvent, ctx: NotifyContext): Candidate[] {
       title: `${event === 'reply' ? 'Reply' : 'New comment'} · ${mrLabel(ctx, ev.mrIid)}`,
       body: text ? `${who}: ${text}` : `${who} commented on “${snippet(title, 100)}”`,
       tag: `note:${ctx.repo.id}:${ev.mrIid}`,
+      say: { name: spokenMr(ctx, ev.mrIid, title), who },
     },
   ];
 }
 
 function fromPipeline(ev: PipelineEvent, ctx: NotifyContext): Candidate[] {
-  if (ev.status !== 'failed' || ev.tag) return [];
+  if ((ev.status !== 'failed' && ev.status !== 'success') || ev.tag) return [];
   const mr = ctx.pipelineMrs[0];
   if (!mr) return []; // only pipelines of a tracked open MR
   const more = ctx.pipelineMrs.length > 1 ? ` (+${ctx.pipelineMrs.length - 1} more MRs)` : '';
+  const say = { name: `${ctx.repo.name} merge request ${mr.iid}` };
+  if (ev.status === 'success')
+    return [
+      {
+        repoId: ctx.repo.id,
+        url: mrPath(ctx.repo.id, mr.iid),
+        subject: mrSubject(ctx.repo.id, mr.iid, { pipelineId: ev.pipelineId }),
+        event: 'pipelinePassed',
+        key: `pipelinePassed:${ctx.repo.id}:${ev.pipelineId}`,
+        ttlMs: DAY,
+        title: `Pipeline passed · ${mrLabel(ctx, mr.iid)}`,
+        body: `“${snippet(mr.title, 100)}”${more}`,
+        tag: `pipeline:${ctx.repo.id}:${mr.iid}`,
+        say: { ...say, outcome: 'passed' },
+      },
+    ];
   return [
     {
+      say: { ...say, outcome: 'failed' },
       repoId: ctx.repo.id,
       url: mrPath(ctx.repo.id, mr.iid),
       subject: mrSubject(ctx.repo.id, mr.iid, { pipelineId: ev.pipelineId }),
@@ -397,5 +424,39 @@ export function uploadedCandidate(input: {
     tag: `uploaded:${input.jobId}`,
     repoId: input.repoId,
     subject: { kind: 'job', jobId: input.jobId },
+    say: { name: `${input.repoName}${version}`, outcome: 'done' },
+  };
+}
+
+/** A local build-queue job ended (not one a release started: the release reports itself). */
+export function buildFinishedCandidate(input: {
+  jobId: string;
+  repoId: string;
+  repoName: string;
+  /** What was built: the flavor, else the mode (`staging`, `production`…). */
+  what: string;
+  status: 'succeeded' | 'failed' | 'cancelled';
+  error: string | null;
+}): Candidate {
+  const outcome =
+    input.status === 'succeeded' ? 'passed' : input.status === 'failed' ? 'failed' : 'stopped';
+  const word = { passed: 'succeeded', failed: 'failed', stopped: 'was stopped' }[outcome];
+  const icon = { passed: '✅', failed: '✖', stopped: '⏹' }[outcome];
+  return {
+    event: 'buildFinished',
+    key: `build:${input.jobId}`,
+    ttlMs: DAY,
+    title: `${icon} ${input.repoName} ${input.what} build ${word}`,
+    body:
+      outcome === 'failed'
+        ? snippet(input.error ?? 'Open its log in Builds.', 200)
+        : outcome === 'passed'
+          ? 'The build finished. Open Builds for the artifact.'
+          : 'The build was cancelled.',
+    url: '/builds',
+    tag: `build:${input.jobId}`,
+    repoId: input.repoId,
+    subject: { kind: 'job', jobId: input.jobId },
+    say: { name: `${input.repoName} ${input.what}`, outcome },
   };
 }

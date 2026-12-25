@@ -3,7 +3,7 @@ import { lstat, readdir, realpath, rm } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import { IS_WINDOWS } from '../../util/platform';
 import { desc, eq, inArray } from 'drizzle-orm';
-import type { CleanupCandidate, CleanupResult, CleanupScan } from '@relay/shared';
+import type { ChatLeftover, CleanupCandidate, CleanupResult, CleanupScan } from '@relay/shared';
 import type { AuditWriter } from '../../audit/auditLog';
 import type { ConfigStore } from '../../config/store';
 import type { AppDb } from '../../db/open';
@@ -37,6 +37,7 @@ import {
   type MrFact,
   type PlannedCandidate,
 } from './rules';
+import { chatLeftoverCandidates } from './chatRules';
 
 /**
  * Storage cleanup (no AI). `scan()` gathers facts (DB, the Mac through the host, the server's data dir) and runs the
@@ -60,6 +61,8 @@ export interface CleanupDeps {
   log: Logger;
   dataDir: string;
   clonesRoot: string;
+  /** The chat home: transcripts of chats there count as Relay's own. */
+  chatHome?: () => string;
   now?: () => number;
 }
 
@@ -144,11 +147,16 @@ export class CleanupService {
       (a, b) => Number(a.category === 'git') - Number(b.category === 'git'),
     );
     const tmpNames: PlannedCandidate[] = [];
+    const chatLeft: PlannedCandidate[] = [];
     for (const c of ordered) {
       const a = c.action;
       try {
         if (a.on === 'tmp') {
           tmpNames.push(c);
+          continue;
+        }
+        if (a.on === 'chat-leftover') {
+          chatLeft.push(c);
           continue;
         }
         if (a.on === 'worktree') {
@@ -188,6 +196,8 @@ export class CleanupService {
         }
       }
     }
+
+    if (chatLeft.length > 0) await this.removeChatLeftovers(chatLeft, result);
 
     if (result.removed.length > 0 || result.failed.length > 0) {
       this.d.audit.write({
@@ -327,12 +337,53 @@ export class CleanupService {
       skipped.push({ where: 'Mac temp dir', reason: (e as Error).message });
     }
 
+    if (this.d.host.chatStorage) {
+      try {
+        const r = (await this.d.host.chatStorage({
+          op: 'leftovers',
+          ...this.chatHomeOp(),
+        })) as { items: ChatLeftover[] };
+        candidates.push(...chatLeftoverCandidates(r.items, now));
+      } catch (e) {
+        skipped.push({ where: 'Agent transcripts', reason: (e as Error).message });
+      }
+    }
+
     try {
       candidates.push(...dataCandidates(await this.dataFacts(now, db)));
     } catch (e) {
       skipped.push({ where: 'Dashboard data', reason: (e as Error).message });
     }
     return { candidates, skipped, scannedAt: now };
+  }
+
+  private chatHomeOp(): { chatHome?: string } {
+    const home = this.d.chatHome?.();
+    return home ? { chatHome: home } : {};
+  }
+
+  private async removeChatLeftovers(list: PlannedCandidate[], result: CleanupResult) {
+    const idOf = (c: PlannedCandidate) => (c.action as { id: string }).id;
+    try {
+      const r = (await this.d.host.chatStorage!({
+        op: 'remove-leftovers',
+        ...this.chatHomeOp(),
+        ids: list.map(idOf),
+      })) as { removed: string[]; failed: { item: string; reason: string }[] };
+      const failed = new Map(r.failed.map((f) => [f.item, f.reason]));
+      for (const c of list) {
+        const reason = failed.get(idOf(c));
+        if (reason !== undefined) {
+          result.failed.push({ id: c.id, label: c.label, reason });
+        } else {
+          result.removed.push({ id: c.id, label: c.label, bytes: c.bytes });
+          result.bytesFreed += c.bytes ?? 0;
+        }
+      }
+    } catch (e) {
+      for (const c of list)
+        result.failed.push({ id: c.id, label: c.label, reason: (e as Error).message });
+    }
   }
 
   private dbFacts(now: number): DbFacts {
@@ -482,6 +533,23 @@ export class CleanupService {
         .all()
         .map((r) => [r.id, { status: r.status, endedAt: r.endedAt }]),
     );
+    const findingImages: DataFacts['findingImages'] = [];
+    for (const findingId of await dirs(join(dataDir, 'testbench-findings'))) {
+      if (!RUN_ID_RE.test(findingId)) continue;
+      const e = await entry(dataDir, `testbench-findings/${findingId}`);
+      if (e) findingImages.push({ ...e, findingId });
+    }
+    const findingStates = new Map(
+      db
+        .select({
+          id: testFindings.id,
+          status: testFindings.status,
+          updatedAt: testFindings.updatedAt,
+        })
+        .from(testFindings)
+        .all()
+        .map((f) => [f.id, { status: f.status, updatedAt: f.updatedAt }]),
+    );
     const runsInUse = new Set(
       db
         .select({ path: testFindings.screenshotPath })
@@ -521,6 +589,8 @@ export class CleanupService {
       evidence,
       runs,
       runsInUse,
+      findingImages,
+      findingStates,
       figma,
       figmaCards,
       cards: known.cards,

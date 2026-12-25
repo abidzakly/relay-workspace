@@ -19,7 +19,7 @@ const MIN_ZOOM = 1.75;
 /** A narrow zone (the crane) is widened instead of blown up past this, so it keeps its context. */
 const MAX_ZOOM = 2.2;
 /** Matches the `.lens` transition in index.css, so the dialog unmounts after the shrink finishes. */
-const LEAVE_MS = 380;
+const LEAVE_MS = 240;
 const LENS_MAX_W = 448;
 
 /**
