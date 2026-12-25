@@ -1,92 +1,59 @@
 import { buildWorldLayout, observatoryPoses, type ObjectSpot } from '../environment/placement';
 import type { EnvLayout, Pose, V3 } from '../layout';
-import type { ObjectId } from '../registry';
+import { OBJECTS, type ObjectId } from '../registry';
+import { CENTRE_SLOT, HERO_CENTRE } from './stage';
 
 /**
- * The crystal world (Paper & Ink): one shared space for every environment. The twelve crystals hang on a tilted
- * ellipse around the core, like the words on a text ring orbit a crystal. The core is the Overview gateway (it was the
- * observatory and the ship); the small crystal in front is the helpers' bench (Cockpit). Metres; +z faces the camera.
+ * The crystal world (Paper & Ink), the revolving stage: every page is a crystal on one orbit (`stage.ts` places them
+ * each frame). Only the crystal in the centre ever opens, so every object's close-up, anchor and tooltip point are the
+ * centre slot: opening a page is always the camera pushing in on the hero. Metres; +z faces the camera.
  */
 
-/** The core's centre: Overview's destination. */
-export const CORE_CENTRE: V3 = [0, 1.75, -0.9];
-export const CORE_SCALE = 2.9;
-/** Every crystal hangs with its centre this far above its base. */
-export const CRYSTAL_CENTRE = 0.7;
-export const CRYSTAL_SCALE = 1.45;
+/** A crystal's rock is 1 m tall at scale 1; it hangs with its centre this far above its base. */
+export const CRYSTAL_CENTRE = 0.6;
+/** The hero's scale on stage (see `stage.ts`). */
+export const HERO_SCALE = 2.4;
 
-const WORLD: Pose = { pos: [0, 3.1, 11.6], look: [0, 0.9, -0.4], fov: 40 };
-const WORLD_NARROW: Pose = { pos: [0, 7, 25], look: [0, 0.6, 0], fov: 52 };
+const WORLD: Pose = { pos: [0, 2.3, 11.5], look: [0, 0.9, 0], fov: 38 };
+const WORLD_NARROW: Pose = { pos: [0, 3, 17], look: [0, 0.9, 0], fov: 50 };
 
-/** Clockwise from the left, the order of the main nav where it can be. */
-const RING: readonly ObjectId[] = [
-  'monitor',
-  'review',
-  'notes',
-  'kpi',
-  'plant',
-  'router',
-  'train',
-  'printer',
-  'ship',
-  'toolbox',
-  'cabinet',
-];
+const HERO: ObjectSpot = {
+  at: [CENTRE_SLOT[0], CENTRE_SLOT[2]],
+  y: CENTRE_SLOT[1],
+  rotY: 0,
+  height: HERO_CENTRE,
+  tip: HERO_SCALE * 0.55,
+  focus: { dist: 6.2, up: 0.3, fov: 38 },
+};
 
-const RX = 6.1;
-const RZ = 3.3;
-
-function ringSpot(i: number): ObjectSpot {
-  // Starts at the left, goes round the back to the right, then along the front.
-  const a = Math.PI + (i / RING.length) * Math.PI * 2;
-  const x = Math.cos(a) * RX;
-  const z = -Math.sin(a) * RZ - 0.6;
-  // A tilted orbit: higher at the back, lower at the front, with a little irregularity.
-  const y = -z * 0.18 + Math.sin(i * 2.3) * 0.25;
-  return {
-    at: [x, z],
-    y,
-    height: CRYSTAL_CENTRE,
-    tip: 0.75,
-    focus: { dist: 3.4, up: 0.35, fov: 38 },
-  };
-}
-
-const spots = Object.fromEntries(RING.map((id, i) => [id, ringSpot(i)])) as Record<
-  ObjectId,
-  ObjectSpot
->;
+const spots = Object.fromEntries(OBJECTS.map((o) => [o.id, HERO])) as Record<ObjectId, ObjectSpot>;
 
 const BASE = buildWorldLayout({
   world: WORLD,
   worldNarrow: WORLD_NARROW,
-  // Free to turn almost all the way round the core, never below the ring.
-  orbit: { yaw: [-1.4, 1.4], elevation: [0.05, 0.95], zoom: [0.45, 1.6] },
+  // The stage turns, not the camera: a little look-around, a zoom, never behind the stage.
+  orbit: { yaw: [-0.5, 0.5], elevation: [0.02, 0.6], zoom: [0.6, 1.4] },
   clip: [0.1, 200],
-  ground: () => 0,
+  ground: () => CENTRE_SLOT[1],
   spots,
 });
 
-const PIVOT: V3 = [0, 2.6, 7.5];
+/** The hero's centre, in world metres. */
+export const HERO_ANCHOR: V3 = [CENTRE_SLOT[0], CENTRE_SLOT[1] + HERO_CENTRE, CENTRE_SLOT[2]];
 
 export const CRYSTAL_LAYOUT: EnvLayout = {
   ...BASE,
-  // Bigger targets than the drawing, so a crystal far round the back is still easy to tap.
-  hit: Object.fromEntries(RING.map((id) => [id, [1.6, 1.6, 1.6] as V3])) as unknown as Record<
-    ObjectId,
-    V3
-  >,
   bench: {
-    place: { pos: [0, -0.9, 4.2], rotY: 0 },
-    anchor: [0, -0.9 + 0.45, 4.2],
-    tip: 0.5,
+    place: { pos: [...CENTRE_SLOT] as V3, rotY: 0 },
+    anchor: HERO_ANCHOR,
+    tip: HERO_SCALE * 0.55,
     hit: [1.2, 1.1, 1.2],
   },
   observatory: {
-    ...observatoryPoses({ pivot: PIVOT, ship: CORE_CENTRE, world: WORLD, shipDist: 6.5 }),
-    place: { pos: [CORE_CENTRE[0], CORE_CENTRE[1] - 1.2, CORE_CENTRE[2]], rotY: 0 },
-    anchor: CORE_CENTRE,
-    tip: 1.5,
+    ...observatoryPoses({ pivot: [0, 2.6, 7.5], ship: HERO_ANCHOR, world: WORLD, shipDist: 6.2 }),
+    place: { pos: [...CENTRE_SLOT] as V3, rotY: 0 },
+    anchor: HERO_ANCHOR,
+    tip: HERO_SCALE * 0.55,
     hit: [3, 3, 3],
   },
 };

@@ -8,6 +8,7 @@ import { NIGHT, PAPER, StudioEnvironment, useDarkTheme } from '@/workspace/cryst
 import { useQualityTier } from '@/workspace/environment/quality';
 import { useNarrow, useReducedMotion } from '@/workspace/useMedia';
 import { PageBackground } from '@/workspace/crystal/PageBackground';
+import { InkBackdrop } from '@/workspace/crystal/ink/InkBackdrop';
 import { AsciiScene } from './AsciiScene';
 import { CoreScene } from './CoreScene';
 import { PostFx } from './PostFx';
@@ -30,17 +31,23 @@ function subscribeHidden(onChange: () => void) {
 }
 
 /** Paper or night behind the core, a studio for the glass to reflect, and a key light for the emblem. */
-function Lighting({ dark }: { dark: boolean }) {
+export function Lighting({ dark }: { dark: boolean }) {
   return (
     <>
-      <PageBackground color={dark ? NIGHT : PAPER} />
+      <PageBackground color={dark ? NIGHT : PAPER} fog={false} />
       <StudioEnvironment dark={dark} />
-      <ambientLight intensity={dark ? 0.25 : 0.5} />
-      <directionalLight position={[4, 8, 6]} intensity={dark ? 0.9 : 1.6} />
+      <hemisphereLight
+        args={[dark ? '#8f86ff' : '#fffaf2', dark ? '#120f26' : '#d8d3ca', dark ? 0.35 : 0.7]}
+      />
       <directionalLight
-        position={[-6, 2, -4]}
-        intensity={0.6}
-        color={dark ? '#9b8cff' : '#dfe8ff'}
+        position={[4, 9, 6]}
+        intensity={dark ? 0.8 : 1.4}
+        color={dark ? '#d6d0ff' : '#fff4e6'}
+      />
+      <directionalLight
+        position={[-6, 3, -4]}
+        intensity={0.5}
+        color={dark ? '#9b8cff' : '#e4ecff'}
       />
     </>
   );
@@ -112,7 +119,7 @@ export function CoreCanvas({
         gl={{
           powerPreference: 'high-performance',
           toneMapping: ACESFilmicToneMapping,
-          toneMappingExposure: 1.15,
+          toneMappingExposure: 1,
         }}
         onCreated={({ gl }) => {
           // The page and emblem seen through the glass stay sharp near full size.
@@ -120,6 +127,7 @@ export function CoreCanvas({
         }}
       >
         <Lighting dark={dark} />
+        <InkBackdrop quality={quality} dark={dark} enabled={running} />
         <CoreScene
           dark={dark}
           quality={quality}

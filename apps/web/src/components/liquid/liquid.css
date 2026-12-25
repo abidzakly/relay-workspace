@@ -1,0 +1,51 @@
+/*
+ * Relay's glass is the classic frosted `.glass` (index.css: the card-coloured tint, the blur, the shadow), with two
+ * traits of Apple's Liquid Glass on every glass surface:
+ *
+ * - The rim of light: a fixed light, as on macOS, drawn as a crisp 1px line in place of the even white border:
+ *   brightest along the top, then the left, fainter at the right and bottom. It is the border's own colour per side,
+ *   so it stays a line and no surface needs `position: relative` or gives up its own `::before`.
+ * - The lens at the rim (Chromium only): each surface gets its own displacement map, built for its real size and
+ *   corner radius (`lens.ts`, `useLenses.ts`), so the page bends toward the edge like thick glass. It bends the
+ *   blurred pane (blur first, then the lens); the other way round, the edge band would show the page sharp.
+ *
+ * More contrast, less transparency or Lightweight mode keep index.css's solid card and get neither.
+ *
+ * Layering: `.glass` is a Tailwind utility, so these rules live in the utilities layer too, and
+ * `.glass:is(:not([class*='bg-']), [class*='bg-'])` (every `.glass`, weighed one class heavier) outweighs it.
+ */
+
+@layer utilities {
+  :where(html) .glass:is(:not([class*='bg-']), [class*='bg-']) {
+    --lg-rim: rgb(255 255 255 / 0.75);
+    --lg-rim-side: rgb(255 255 255 / 0.55);
+    --lg-rim-far: rgb(255 255 255 / 0.3);
+    border-color: var(--lg-rim) var(--lg-rim-far) var(--lg-rim-far) var(--lg-rim-side);
+  }
+
+  /* Dream: a dimmer rim, around the classic border's own strength there. */
+  :where(html.dark) .glass:is(:not([class*='bg-']), [class*='bg-']) {
+    --lg-rim: rgb(255 255 255 / 0.26);
+    --lg-rim-side: rgb(255 255 255 / 0.16);
+    --lg-rim-far: rgb(255 255 255 / 0.07);
+  }
+
+  :where(html.liquid-refract) .glass:is(:not([class*='bg-']), [class*='bg-']) {
+    -webkit-backdrop-filter: var(--glass-blur) var(--lg-lens,);
+    backdrop-filter: var(--glass-blur) var(--lg-lens,);
+  }
+
+  /* More contrast, less transparency, Lightweight mode: index.css's solid card, its even border, no lens. */
+  @media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
+    :where(html) .glass:is(:not([class*='bg-']), [class*='bg-']) {
+      border-color: var(--glass-border);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+  :where(html[data-lite]) .glass:is(:not([class*='bg-']), [class*='bg-']) {
+    border-color: var(--glass-border);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}

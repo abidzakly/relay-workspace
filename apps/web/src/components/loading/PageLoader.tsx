@@ -1,15 +1,17 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
-import { SkeletonCards, SkeletonLines, SkeletonRows } from './Skeleton';
-import { Spinner } from './Spinner';
+import { LoadBar, LoadStage, rise, useSlowSteps, type LoadStep } from './Living';
+import { SkeletonCards, SkeletonLines, SkeletonPage, SkeletonRows } from './Skeleton';
 
 type SkeletonShape = 'rows' | 'cards' | 'lines';
 
 interface PageLoaderProps {
   /** What Relay is doing, in its own words ("Reading your reviews…"). Defaults to "Loading…". */
   label?: ReactNode;
-  /** The shape of what is coming. Without one, the loader takes the stage on its own (a page still loading). */
+  /** The load's own story, step by step. Without it, the label is followed by the shared "still at it" lines. */
+  steps?: LoadStep[];
+  /** The shape of what is coming. Without one, a whole page's outline (a page whose code is still loading). */
   skeleton?: SkeletonShape | ReactNode;
   /** How many rows or cards the skeleton draws. */
   count?: number;
@@ -17,22 +19,17 @@ interface PageLoaderProps {
 }
 
 /**
- * A page or section that is still loading: the mark, a serif caption, and the content's outline below it.
- * It appears after a short delay, so a quick load never flashes it.
+ * A page or section that is still loading: a red-pen bar creeping along its top, a serif caption that steps on when
+ * the load runs long, and the outline of what is coming. It appears after a short delay, so a quick load never
+ * flashes it. Without a `skeleton` (a page whose code is still on its way) it draws a whole page's outline.
  */
-export function PageLoader({ label, skeleton, count, className }: PageLoaderProps) {
+export function PageLoader({ label, steps, skeleton, count, className }: PageLoaderProps) {
   const { t } = useTranslation();
-  const caption = label ?? t('shell.loading');
-  if (skeleton === undefined) {
-    return (
-      <div role="status" aria-live="polite" className={cn('ld-page ld-stage', className)}>
-        <Spinner className="size-12" />
-        <p className="ld-caption text-lg">{caption}</p>
-      </div>
-    );
-  }
+  const slow = useSlowSteps(label ?? t('shell.loading'));
   const shape =
-    skeleton === 'rows' ? (
+    skeleton === undefined ? (
+      <SkeletonPage />
+    ) : skeleton === 'rows' ? (
       <SkeletonRows count={count} />
     ) : skeleton === 'cards' ? (
       <SkeletonCards count={count} />
@@ -46,13 +43,13 @@ export function PageLoader({ label, skeleton, count, className }: PageLoaderProp
       role="status"
       aria-live="polite"
       aria-busy="true"
-      className={cn('ld-page grid gap-3', className)}
+      className={cn('ld-page relative grid gap-3 pt-2', className)}
     >
-      <p className="flex items-center gap-2.5">
-        <Spinner className="size-5" />
-        <span className="ld-caption text-base">{caption}</span>
-      </p>
-      {shape}
+      <LoadBar loading edge="top" />
+      <LoadStage steps={steps ?? slow} captionClassName="ld-caption text-base" />
+      <div className="ld-rise" style={rise(1)}>
+        {shape}
+      </div>
     </div>
   );
 }

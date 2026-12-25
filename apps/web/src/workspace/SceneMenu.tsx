@@ -9,7 +9,7 @@ import type { TFunction } from 'i18next';
 import { navLabel } from '@/i18n/labels';
 import { useUnreadNotifications } from '@/lib/notificationApi';
 import { cn } from '@/lib/utils';
-import { OBJECTS, type ObjectId } from './registry';
+import { OBJECTS, type ObjectId, type PickId } from './registry';
 import type { SceneData, Tone } from './signals';
 import type { EnvId } from './envFor';
 import { thingIn } from './objects/names';
@@ -62,12 +62,15 @@ export function SceneMenu({
   env,
   layout,
   onHover,
+  active,
 }: {
   data: SceneData;
   /** Names the thing as this environment draws it (the screen-reader label). */
   env: EnvId;
   layout: 'dock' | 'grid';
   onHover?: (id: ObjectId | null) => void;
+  /** The dock marks the page whose crystal stands in the centre of the stage. */
+  active?: PickId | null;
 }) {
   const unread = useUnreadNotifications().data?.unread ?? 0;
   const features = useFeatures();
@@ -135,6 +138,9 @@ export function SceneMenu({
   // Switched-off features leave the menu (Settings > General > Features).
   const entries = all.filter((e) => pathEnabled(e.to, features));
 
+  const isActive = (e: Entry) =>
+    active != null && (e.object === active || (active === 'bench' && e.key === 'cockpit'));
+
   const show = (entry: Entry | null) => () => {
     setHint(entry);
     onHover?.(entry?.object ?? null);
@@ -167,14 +173,19 @@ export function SceneMenu({
           <li key={e.key} className="shrink-0">
             <Link
               to={e.to}
+              data-tour={`scene:${e.to}`}
               aria-label={e.ariaLabel}
+              aria-current={dock && isActive(e) ? 'true' : undefined}
               onMouseEnter={show(e)}
               onFocus={show(e)}
               onBlur={show(null)}
               className={cn(
                 'relative flex items-center gap-2 outline-none focus-visible:ring-2 focus-visible:ring-ring',
                 dock
-                  ? 'tactile w-18 flex-col justify-center gap-0.5 rounded-full py-1.5 hover:bg-foreground hover:text-background md:size-11 md:py-0'
+                  ? cn(
+                      'tactile w-18 flex-col justify-center gap-0.5 rounded-full py-1.5 hover:bg-foreground hover:text-background md:size-11 md:py-0',
+                      isActive(e) && 'bg-foreground/10 ring-1 ring-foreground/25',
+                    )
                   : 'group h-full items-start border-b border-hairline px-1 py-5 transition-colors hover:bg-accent/40 sm:px-4',
               )}
             >

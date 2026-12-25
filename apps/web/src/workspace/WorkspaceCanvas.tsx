@@ -8,6 +8,8 @@ import { isStowed, type EnvId } from './envFor';
 import { FpsWatch } from './environment/FpsWatch';
 import { capTier, nextCap, useQualityTier, type QualityTier } from './environment/quality';
 import { CrystalWorld } from './crystal/CrystalWorld';
+import { liveOffsets } from './crystal/drift';
+import { useStageStore } from './crystal/stage';
 import { CRYSTAL_LAYOUT } from './crystal/layout';
 import { NIGHT, PAPER, StudioEnvironment, useDarkTheme } from './crystal/studio';
 import { PageBackground } from './crystal/PageBackground';
@@ -28,6 +30,7 @@ import {
   sampleFlight,
   type CameraState,
   type FlightPlan,
+  type FlightStyle,
 } from './world/cameraMachine';
 import { CELEBRATION_S } from './world/useCelebration';
 import type { SceneData } from './signals';
@@ -40,6 +43,8 @@ export interface WorkspaceCanvasProps {
   /** The page is already open: move the camera without a flight (nobody sees it). */
   instant: boolean;
   highlighted: PickId | null;
+  /** Which object the tooltip is pinned over (the hovered one, else the centre of the stage). */
+  tipFor: PickId | null;
   /** The object of the next job: it glows like a hovered one, but gets no tooltip. */
   nudge: PickId | null;
   /** The way into Overview asked for (route state): through the observatory, or not. */
@@ -50,6 +55,8 @@ export interface WorkspaceCanvasProps {
   narrow: boolean;
   /** The first look at the world: the camera settles and the avatar looks up, once. */
   arrive: boolean;
+  /** How flights are flown; only the tour's overture sets it. */
+  flight?: FlightStyle;
   onHover: (id: PickId | null) => void;
   onProject: (at: { x: number; y: number } | null) => void;
   onPick: (id: PickId, touch: boolean) => void;
@@ -69,7 +76,7 @@ const DPR: Record<QualityTier, number | [number, number]> = {
   medium: [1, 1.5],
   low: [1, 1.25],
 };
-/** Smooth motion: the foil shader is one pass per crystal, so a full 60 is affordable. `FpsWatch` still steps down. */
+/** Smooth motion: the world floats all the time, so a full 60. `FpsWatch` still steps down. */
 const IDLE_FPS = 60;
 /**
  * The glass pass draws the scene behind the crystals again. At full size the emblem and the page stay sharp through
@@ -113,11 +120,14 @@ interface OrbitState {
   dragging: boolean;
 }
 
+/** Pixels of sideways drag that turn the stage by one crystal. */
+const STAGE_DRAG_PX = 170;
+
 const TYPING = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), .xterm';
 
 /**
- * Look around the world: drag (mouse or one finger) turns and tilts, the wheel or a pinch zooms, arrow keys and +/-
- * do the same from the keyboard, double-click or 0 resets. Limited, so the world never gets lost. Only in the wide shot:
+ * Look around the world: a sideways drag (mouse or one finger) or ←/→ turns the stage, a vertical drag tilts a little,
+ * the wheel, a pinch or +/- zoom, double-click or 0 resets. Limited, so the world never gets lost. Only in the wide shot:
  * at an object the page has the input.
  */
 function useOrbitInput(wide: Pose, enabled: boolean, layout: EnvLayout) {
@@ -138,6 +148,7 @@ function useOrbitInput(wide: Pose, enabled: boolean, layout: EnvLayout) {
     const pointers = new Map<number, { x: number; y: number }>();
     let pinch = 0;
     let moved = 0;
+    let dragX = 0;
     const set = (o: Orbit) => {
       s.goal = clampOrbit(wide, o, layout.orbit);
       invalidate();
@@ -170,7 +181,10 @@ function useOrbitInput(wide: Pose, enabled: boolean, layout: EnvLayout) {
       if (moved < 4) return;
       s.dragging = true;
       el.style.cursor = 'grabbing';
-      set({ ...s.goal, yaw: s.goal.yaw - dx * 0.006, pitch: s.goal.pitch + dy * 0.004 });
+      // A sideways drag turns the stage (one crystal per STAGE_DRAG_PX); a little tilt follows the vertical.
+      dragX += dx;
+      useStageStore.getState().setDrag(-dragX / STAGE_DRAG_PX);
+      set({ ...s.goal, pitch: s.goal.pitch + dy * 0.002 });
     };
     const up = (e: PointerEvent) => {
       pointers.delete(e.pointerId);
@@ -179,24 +193,34 @@ function useOrbitInput(wide: Pose, enabled: boolean, layout: EnvLayout) {
         s.dragging = false;
         el.style.cursor = '';
       }
+      if (pointers.size === 0 && dragX !== 0) {
+        dragX = 0;
+        useStageStore.getState().release();
+      }
     };
     const wheel = (e: WheelEvent) => {
       if (!on.current) return;
       e.preventDefault();
       set({ ...s.goal, zoom: s.goal.zoom * Math.exp(e.deltaY * 0.0012) });
     };
-    const dbl = () => on.current && reset();
+    const dbl = () => {
+      // A double-click on the canvas resets the view; it must not leave a word selected in the tooltip or HUD.
+      window.getSelection()?.removeAllRanges();
+      if (on.current) reset();
+    };
     const key = (e: KeyboardEvent) => {
       if (!on.current || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
       const t = e.target;
       if (t instanceof Element && t.closest(TYPING)) return;
       if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
       const g = s.goal;
+      // ←/→ turn the stage: the crystal on that side comes to the centre.
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        useStageStore.getState().step(e.key === 'ArrowLeft' ? -1 : 1);
+        return;
+      }
       const step: Record<string, Orbit> = {
-        ArrowLeft: { ...g, yaw: g.yaw + 0.15 },
-        ArrowRight: { ...g, yaw: g.yaw - 0.15 },
-        ArrowUp: { ...g, pitch: g.pitch + 0.1 },
-        ArrowDown: { ...g, pitch: g.pitch - 0.1 },
         '+': { ...g, zoom: g.zoom / 1.12 },
         '=': { ...g, zoom: g.zoom / 1.12 },
         '-': { ...g, zoom: g.zoom * 1.12 },
@@ -246,10 +270,12 @@ function CameraRig({
   arrive,
   onArrive,
   onState,
+  style,
 }: Pick<
   WorkspaceCanvasProps,
   'focus' | 'instant' | 'reducedMotion' | 'narrow' | 'arrive' | 'onArrive'
 > & {
+  style?: FlightStyle;
   layout: EnvLayout;
   via: 'observatory' | null;
   onState?: (state: CameraState) => void;
@@ -266,6 +292,8 @@ function CameraRig({
   const current = useRef<Pose>(focus ? layout.focus[focus] : wide);
   const state = useRef<CameraState>(focus ? 'object-focus' : 'world');
   const sway = useRef({ x: 0, y: 0 });
+  // A slow drift of the camera itself, as if held by someone breathing: fades out while dragging or flying.
+  const idle = useRef({ t: 0, k: 0 });
   const first = useRef(true);
   const look = useRef(new Vector3());
   const orbit = useOrbitInput(wide, focus === null, layout);
@@ -312,7 +340,7 @@ function CameraRig({
   useFrame((_, dt) => {
     const f = flight.current;
     if (f) {
-      const s = sampleFlight(f.from, f.plan, performance.now() - f.start);
+      const s = sampleFlight(f.from, f.plan, performance.now() - f.start, style);
       current.current = s.pose;
       setState(s.state);
       if (s.done) {
@@ -347,18 +375,26 @@ function CameraRig({
     const swayOn = !focus && !reducedMotion && !o.dragging;
     sway.current.x = MathUtils.damp(sway.current.x, swayOn ? pointer.x : 0, 2.5, dt);
     sway.current.y = MathUtils.damp(sway.current.y, swayOn ? pointer.y : 0, 2.5, dt);
+    idle.current.k = MathUtils.damp(idle.current.k, swayOn ? 1 : 0, 1.5, dt);
+    if (!reducedMotion) idle.current.t += Math.min(dt, 0.1);
     applyPose();
   });
 
   function applyPose() {
     const o = orbit.current;
     const w = o.weight;
+    // Idle drift: a slow wander round the core and a gentle dolly, on unrelated periods so it never loops visibly.
+    const it = idle.current.t;
+    const ik = idle.current.k;
+    const idleYaw = (Math.sin(it * 0.071) * 0.11 + Math.sin(it * 0.029 + 1.3) * 0.07) * ik;
+    const idlePitch = Math.sin(it * 0.053 + 0.7) * 0.035 * ik;
+    const idleZoom = Math.sin(it * 0.041 + 2.1) * 0.035 * ik;
     const p = orbitPose(
       current.current,
       {
-        yaw: o.now.yaw * w,
-        pitch: o.now.pitch * w,
-        zoom: 1 + (o.now.zoom - 1) * w,
+        yaw: o.now.yaw * w + idleYaw,
+        pitch: o.now.pitch * w + idlePitch,
+        zoom: 1 + (o.now.zoom - 1) * w + idleZoom,
       },
       layout.orbit,
     );
@@ -401,7 +437,13 @@ function Projector({
       id === 'observatory' ? layout.observatory : id === 'bench' ? layout.bench : null;
     const a = gateway ? gateway.anchor : layout.anchors[id as ObjectId];
     const lift = gateway ? gateway.tip : layout.tipLift[id as ObjectId];
-    const at = project(camera, size, [a[0], a[1] + lift, a[2]]);
+    // The crystals drift: follow this one's live offset, so the tooltip stays on it.
+    const o = liveOffsets.get(id);
+    const at = project(camera, size, [
+      a[0] + (o?.x ?? 0),
+      a[1] + lift + (o?.y ?? 0),
+      a[2] + (o?.z ?? 0),
+    ]);
     const l = last.current;
     if (!l || Math.abs(l.x - at.x) > 1 || Math.abs(l.y - at.y) > 1) {
       last.current = at;
@@ -507,7 +549,7 @@ export function WorkspaceCanvas(props: WorkspaceCanvasProps) {
           antialias: true,
           powerPreference: 'high-performance',
           toneMapping: ACESFilmicToneMapping,
-          toneMappingExposure: 1.15,
+          toneMappingExposure: 1,
         }}
         // Drags turn the camera; the browser must not scroll or zoom the page instead.
         style={{ touchAction: 'none' }}
@@ -527,16 +569,20 @@ export function WorkspaceCanvas(props: WorkspaceCanvasProps) {
           narrow={narrow}
           arrive={props.arrive}
           onArrive={props.onArrive}
+          style={props.flight}
         />
         <Projector
-          id={focus === null ? highlighted : null}
+          id={focus === null ? props.tipFor : null}
           layout={layout}
           onProject={props.onProject}
         />
         {/* The generated crystals load once; until then the page colour fills the canvas. */}
         <Suspense fallback={null}>
           <CrystalWorld
+            reducedMotion={reducedMotion}
             data={data}
+            env={env}
+            narrow={narrow}
             handlers={handlers}
             quality={quality}
             dark={dark}

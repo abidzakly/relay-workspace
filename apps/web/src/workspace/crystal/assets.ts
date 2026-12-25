@@ -18,7 +18,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
  */
 export const CRYSTALS_URL = '/models/crystals.glb';
 export const EMBLEMS_URL = '/models/emblems.glb';
-/** The foil shader computes its own surface; only the pixel sprite is a texture. */
+/** The glass is a physical material; only the pixel sprite is a texture. */
 const PIXEL_URL = '/textures/pixel-crystal.png';
 
 export type RockName =

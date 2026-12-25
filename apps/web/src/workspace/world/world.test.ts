@@ -111,3 +111,14 @@ describe('destinations', () => {
     expect(new Set(OBJECTS.map((o) => o.destination)).size).toBe(OBJECTS.length);
   });
 });
+
+describe('flight style', () => {
+  it('a scale stretches every leg, and the default is unchanged', () => {
+    const plan = planFlight(LAYOUT, WIDE, 'monitor', false);
+    const ms = planMs(plan);
+    expect(sampleFlight(WIDE, plan, ms + 1).done).toBe(true);
+    expect(sampleFlight(WIDE, plan, ms + 1, { scale: 2 }).done).toBe(false);
+    expect(sampleFlight(WIDE, plan, ms * 2 + 1, { scale: 2 }).done).toBe(true);
+    expect(sampleFlight(WIDE, plan, 100)).toEqual(sampleFlight(WIDE, plan, 100, {}));
+  });
+});
